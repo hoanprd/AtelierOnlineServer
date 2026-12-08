@@ -1,0 +1,297 @@
+/**
+ * Atelier Online JP v3.15.3 (jp.nhnpa.SJAO) - Frida PoC Hook for MuMu Player 12 (Android 12)
+ *
+ * Dual-Layer Hook:
+ *   Layer A (Java ART - works 100% natively on MuMu x86_64 even when libil2cpp.so runs via ARM64 translator!):
+ *     - Allows cleartext HTTP (bypasses Android 9+/12 targetSdk=29 cleartext block)
+ *     - Hooks com.unity3d.player.UnityWebRequest constructor & java.net.URL(String)
+ *       to redirect all gameapi / asset URLs -> http://127.0.0.1:18180 (via adb reverse tcp:18180)
+ *     - Hooks UnityPlayer.UnitySendMessage to observe/bypass Java auth callbacks if any
+ *   Layer B (Native IL2CPP - automatically activates on native ARM64/ARMv7 devices):
+ *     - Hooks UnityWebRequest.InternalSetUrl & migrate.AuthenticationManager.LoginCallback / get_ID
+ */
+
+"use strict";
+
+// Uses adb reverse tcp:18180 tcp:18180 -> works reliably without Windows Firewall issues!
+const LOCAL_SERVER_ORIGIN = "http://127.0.0.1:18180";
+const LOCAL_AUTH_ID = "LOCAL_MUMU_USER_001";
+
+function rewriteUrl(orig) {
+  if (!orig) return null;
+
+  // Game API hosts -> local /aoserver/nat/api/...
+  const apiMatch = orig.match(/^https?:\/\/(?:gameapi\.atelier-online\.jp|alpha-ao\.hangame\.co\.jp|dev-ao\.hangame\.co\.jp|dev-ao-plan\.nhn-playart\.com|aoforest\.work)(\/.*)$/i);
+  if (apiMatch) {
+    return LOCAL_SERVER_ORIGIN + apiMatch[1];
+  }
+
+  // Asset / Webview hosts -> local /webview/... or /assets/...
+  const assetMatch = orig.match(/^https?:\/\/asset\.atelier-online\.jp(\/.*)$/i);
+  if (assetMatch) {
+    const path = assetMatch[1];
+    if (path.startsWith("/webview/")) {
+      return LOCAL_SERVER_ORIGIN + path;
+    }
+    return LOCAL_SERVER_ORIGIN + "/assets" + path;
+  }
+
+  return null;
+}
+
+// ============================================================================
+// LAYER A: Java ART Hooks (100% native on MuMu x86_64 + Android 12)
+// ============================================================================
+function installJavaHooks() {
+  if (!Java.available) {
+    console.log("[AO-JAVA] Waiting for Java ART runtime...");
+    const timer = setInterval(function () {
+      if (Java.available) {
+        clearInterval(timer);
+        installJavaHooks();
+      }
+    }, 100);
+    return;
+  }
+
+  Java.perform(function () {
+    console.log("[AO-JAVA] Installing Java ART hooks (arch=" + Process.arch + ")...");
+
+    // 1) Bypass Android 9+/12 Cleartext HTTP restriction (targetSdk=29)
+    try {
+      const NSP = Java.use("android.security.NetworkSecurityPolicy");
+      NSP.isCleartextTrafficPermitted.overload().implementation = function () {
+        return true;
+      };
+      NSP.isCleartextTrafficPermitted.overload("java.lang.String").implementation = function (host) {
+        return true;
+      };
+      console.log("[AO-JAVA] Hooked NetworkSecurityPolicy.isCleartextTrafficPermitted -> true");
+    } catch (e) {
+      console.log("[AO-JAVA] NetworkSecurityPolicy hook note: " + e);
+    }
+
+    // 2) Hook com.unity3d.player.UnityWebRequest constructor (Unity 2017.4 Android HTTP transport!)
+    try {
+      const UWR = Java.use("com.unity3d.player.UnityWebRequest");
+      UWR.$init.overloads.forEach(function (ov) {
+        ov.implementation = function () {
+          for (let i = 0; i < arguments.length; i++) {
+            if (typeof arguments[i] === "string" && arguments[i].indexOf("http") === 0) {
+              const orig = arguments[i];
+              const rewritten = rewriteUrl(orig);
+              if (rewritten) {
+                console.log("[AO-UWR] REDIRECT: " + orig + "  -->  " + rewritten);
+                arguments[i] = rewritten;
+              } else {
+                console.log("[AO-UWR] PASS:     " + orig);
+              }
+            }
+          }
+          return ov.apply(this, arguments);
+        };
+      });
+      console.log("[AO-JAVA] Hooked com.unity3d.player.UnityWebRequest.$init (" + UWR.$init.overloads.length + " overloads)");
+    } catch (e) {
+      console.log("[AO-JAVA] UnityWebRequest Java hook error: " + e);
+    }
+
+    // 3) Backup hook on java.net.URL(String) for any other Java HTTP/WebView/SDK calls
+    try {
+      const URL = Java.use("java.net.URL");
+      const urlCtor = URL.$init.overload("java.lang.String");
+      urlCtor.implementation = function (spec) {
+        if (spec) {
+          const rewritten = rewriteUrl(spec);
+          if (rewritten) {
+            console.log("[AO-URL] REDIRECT: " + spec + "  -->  " + rewritten);
+            return urlCtor.call(this, rewritten);
+          }
+        }
+        return urlCtor.call(this, spec);
+      };
+      console.log("[AO-JAVA] Hooked java.net.URL(String)");
+    } catch (e) {
+      console.log("[AO-JAVA] java.net.URL hook note: " + e);
+    }
+
+    // 4) Observe UnitySendMessage (captures Google Play / NHN / native Java -> C# callbacks)
+    try {
+      const UnityPlayer = Java.use("com.unity3d.player.UnityPlayer");
+      UnityPlayer.UnitySendMessage.implementation = function (obj, method, param) {
+        console.log("[AO-USM] UnitySendMessage(" + obj + ", " + method + ", " + param + ")");
+        return this.UnitySendMessage(obj, method, param);
+      };
+      console.log("[AO-JAVA] Hooked UnityPlayer.UnitySendMessage");
+    } catch (e) {
+      console.log("[AO-JAVA] UnitySendMessage hook note: " + e);
+    }
+  });
+}
+
+// ============================================================================
+// LAYER B: Native IL2CPP Hooks (only when Process.arch matches native ARM binary)
+// ============================================================================
+const OFFSETS = {
+  arm64: {
+    uwr_internal_set_url: 0x11720BC,
+    auth_get_id: 0x18013B8,
+    auth_authenticate: 0x180228C,
+    auth_login_cb: 0x1802668
+  },
+  arm: {
+    uwr_internal_set_url: 0xD958B0,
+    auth_get_id: 0x1550FDC,
+    auth_authenticate: 0x1552298,
+    auth_login_cb: 0x15527A0
+  }
+};
+
+function installNativeIl2CppHooksIfMatchingArch() {
+  if (Process.arch !== "arm64" && Process.arch !== "arm") {
+    console.log("[AO-NATIVE] Running under x86_64 emulator (" + Process.arch + ") -> using Java ART layer (skipping native ARM Interceptor).");
+    return;
+  }
+
+  const ptrSize = Process.pointerSize;
+  const lenOff = ptrSize * 2;
+  const charsOff = lenOff + 4;
+  const rva = OFFSETS[Process.arch];
+
+  function readStr(p) {
+    if (!p || p.isNull()) return null;
+    try {
+      const n = p.add(lenOff).readS32();
+      if (n < 0 || n > 8192) return null;
+      return n === 0 ? "" : p.add(charsOff).readUtf16String(n);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function attach(base) {
+    const strNewAddr = Module.findExportByName("libil2cpp.so", "il2cpp_string_new");
+    if (!strNewAddr) return;
+    const strNew = new NativeFunction(strNewAddr, "pointer", ["pointer"]);
+    const mkStr = (s) => strNew(Memory.allocUtf8String(s));
+
+    Interceptor.attach(base.add(rva.uwr_internal_set_url), {
+      onEnter(args) {
+        const orig = readStr(args[1]);
+        const rw = rewriteUrl(orig);
+        if (rw) {
+          console.log("[AO-IL2CPP-URL] REDIRECT: " + orig + " --> " + rw);
+          args[1] = mkStr(rw);
+        }
+      }
+    });
+
+    Interceptor.attach(base.add(rva.auth_login_cb), {
+      onEnter(args) {
+        if (args[1].toInt32() === 0 || !readStr(args[2])) {
+          console.log("[AO-IL2CPP-AUTH] Forcing LoginCallback(true, " + LOCAL_AUTH_ID + ")");
+          args[1] = ptr(1);
+          args[2] = mkStr(LOCAL_AUTH_ID);
+        }
+      }
+    });
+
+    Interceptor.attach(base.add(rva.auth_get_id), {
+      onLeave(retval) {
+        if (!readStr(retval)) retval.replace(mkStr(LOCAL_AUTH_ID));
+      }
+    });
+
+    console.log("[AO-NATIVE] Installed native IL2CPP hooks @ " + base);
+  }
+
+  const m = Process.findModuleByName("libil2cpp.so");
+  if (m) {
+    attach(m.base);
+  } else {
+    let done = false;
+    ["android_dlopen_ext", "dlopen"].forEach((name) => {
+      const fn = Module.findExportByName(null, name);
+      if (!fn) return;
+      Interceptor.attach(fn, {
+        onEnter(args) { this.p = args[0].isNull() ? "" : args[0].readCString(); },
+        onLeave() {
+          if (!done && this.p && this.p.indexOf("libil2cpp.so") !== -1) {
+            const mod = Process.findModuleByName("libil2cpp.so");
+            if (mod) { done = true; attach(mod.base); }
+          }
+        }
+      });
+    });
+  }
+}
+
+function disableBoehmGcUnmap() {
+  // Unity 2017.4 IL2CPP Boehm GC defaults GC_unmap_threshold=6 -> mprotect on remap
+  // triggers SIGSEGV (SI_KERNEL) in MuMu x86_64 libtcb.so ARM64 translator.
+  try {
+    const setenvAddr = Module.findExportByName("libc.so", "setenv");
+    if (setenvAddr) {
+      const setenv = new NativeFunction(setenvAddr, "int", ["pointer", "pointer", "int"]);
+      const k1 = Memory.allocUtf8String("GC_UNMAP_THRESHOLD");
+      const v0 = Memory.allocUtf8String("0");
+      const k2 = Memory.allocUtf8String("GC_FORCE_UNMAP_ON_GCOLLECT");
+      const r1 = setenv(k1, v0, 1);
+      const r2 = setenv(k2, v0, 1);
+      console.log("[AO-GCFIX] setenv GC_UNMAP_THRESHOLD=0 (" + r1 + "), GC_FORCE_UNMAP_ON_GCOLLECT=0 (" + r2 + ")");
+    }
+  } catch (e) {
+    console.log("[AO-GCFIX] setenv failed: " + e.message);
+  }
+
+  let tries = 0;
+  const timer = setInterval(function () {
+    tries++;
+    try {
+      const ranges = Process.enumerateRanges("r--");
+      let il2cppBase = null;
+      for (let i = 0; i < ranges.length; i++) {
+        const r = ranges[i];
+        if (r.file && r.file.path && r.file.path.indexOf("/arm64/libil2cpp.so") !== -1 && r.file.offset === 0) {
+          il2cppBase = r.base;
+          break;
+        }
+      }
+      if (il2cppBase) {
+        const pThresh = il2cppBase.add(0x24b5900);
+        const pForce = il2cppBase.add(0x2584120);
+        const rThresh = Process.findRangeByAddress(pThresh);
+        if (rThresh && rThresh.protection.indexOf("w") !== -1) {
+          const oldThresh = Memory.readS32(pThresh);
+          Memory.writeS32(pThresh, 0);
+          let oldForce = -1;
+          try {
+            const rForce = Process.findRangeByAddress(pForce);
+            if (rForce && rForce.protection.indexOf("w") !== -1) {
+              oldForce = Memory.readS32(pForce);
+              Memory.writeS32(pForce, 0);
+            }
+          } catch (_) {}
+          console.log(
+            "[AO-GCFIX] libil2cpp.so @ " + il2cppBase +
+            ": GC_unmap_threshold " + oldThresh + " -> 0, GC_force_unmap_on_gcollect " + oldForce + " -> 0"
+          );
+          clearInterval(timer);
+          return;
+        }
+      }
+    } catch (_) {}
+    if (tries >= 60) {
+      console.log("[AO-GCFIX] Timeout polling for arm64/libil2cpp.so rw range");
+      clearInterval(timer);
+    }
+  }, 500);
+}
+
+setImmediate(function () {
+  console.log("[AO-HOOK] Script loaded! Target=" + LOCAL_SERVER_ORIGIN + " Arch=" + Process.arch);
+  disableBoehmGcUnmap();
+  // Delay slightly after spawn/resume so Android 12 ART + APK ClassLoader finish init
+  setTimeout(installJavaHooks, 1500);
+  installNativeIl2CppHooksIfMatchingArch();
+});

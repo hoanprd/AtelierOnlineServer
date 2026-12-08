@@ -1,0 +1,21 @@
+# .NET build & IDE artifacts
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Runtime SQLite databases
+*.db
+*.db-shm
+*.db-wal
+data/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Reproducible / oversized binaries (>100MB GitHub limit)
+CustomBundles/
+tools/frida/
+tools/dump_arm64/
