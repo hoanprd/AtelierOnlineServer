@@ -1,129 +1,79 @@
-# Báo cáo Phiên làm việc — AOPrivateServer (Khôi phục Tutorial Phần 1–7 → Chương 1 & Xác minh Trực tiếp M1–M2)
+# Báo cáo Phiên làm việc — AOPrivateServer (2026-12-09: Khôi phục Voice JP Thật, Fix Crash `mprotect+8`, Sửa Area 99 & Xác minh Live M1 → M3 → Học viện M4)
 
-> **Cập nhật lúc:** 2026-12-08 23:18 (+07:00)  
-> **Kết quả tổng thể:** Đã hoàn thiện phần mã nguồn server `.NET 9` + pipeline đóng gói **`2,093` Custom AssetBundles** (kể cả **`571` voice ADV FSB5 PCM16**, `00_field_title.dat`, `adv_bg_texture_*.dat`, `MapArea_99_001.dat`, `spawnlist_99_001.dat`) để chạy luồng **`SkipForceTutorial: false`** từ Character Creation → Tutorial → Chương 1; xác minh thực tế trên MuMu Player 12 **M1 (Tạo nhân vật `アクア`)** và **M2 (`MQ_01_020` qua Prologue → Atelier → Voice `eOrder: 98` → Lựa chọn → Lớp học gặp Bergamot)**, và khoanh vùng nguyên nhân crash native `mprotect+8` của Boehm GC dưới bộ dịch ARM64 `libtcb.so` để phiên kế xử lý nốt và nghiệm thu M2–M7.
-
----
-
-## 1. Các Phát hiện Đối chiếu Ngược từ 5 Nguồn Tư liệu OG
-
-### Phase 3 (Title → Login → Asset Check 100% → MasterData)
-1. **`title/user/Oauth` (`APITitleUserOauth__PostProcess` & `Menu_Title___MenuUpdate_m__7`):**
-   * `USER` bắt buộc non-null; **`USER.URL` bắt buộc phải là `""`** (empty string, không được `null` vì `null != ""` mở cửa sổ Refund EOS).
-2. **`title/user/Exchange` & `title/server/Status`:**
-   * `title/user/Exchange` đọc `USER_ID` từ part `req` (`UserExchangeRequest`), không phải `ses`.
-   * `URL.ASS` bỏ `/` ở cuối (`http://127.0.0.1:18180/assets`) vì client tự nối `"/Android/"`.
-3. **Giải mã 100% `FileManager` & Manifest `assetHeader.dat` / `AssetVersion\version.dat`:**
-   * PBKDF2-HMAC-SHA1 (`327` vòng, `salt="jIH1XFsFaxbiIe1a"`, `password="EO87fRAJE7F2DVlv"`) + AES-256-CBC (PKCS7) + GZip UTF-8 JSON.
-   * Xác minh 100% (`2,361/2,361`) bundle `timing != 0` và `required == 1` (38/38 MasterData, 51/51 `timing=1`) đã có đủ trong `files/Caches` với 0 sai lệch MD5.
-
-### Phase 4 (3D Academy, Starter State & Tutorial)
-1. **Xác minh chính xác chỉ số `[Key(n)]` kế thừa từ `*Formatter__Serialize` (`exportAOJP.c`):**
-   * `WealthInfo : PossessionInfo` chỉ tuần tự hóa **2 phần tử**: `[0]=DF`, `[1]=CHG { [0]=PRC, [1]=GVN }` (`PossessionInfo.CNT` có `[IgnoreMember]`, client tự tính tổng từ `CHG`).
-   * `QuestDetail : QuestBase : ResponseDetailBase` có đúng **35 phần tử (`0..34`)**.
-   * `EquipFavorite : EquipData` có **8 phần tử (`0..7`)**; `PartyItemInfo.EnableItem : ResponseBase` có **2 phần tử (`0..1`)**.
-2. **Phát hiện dữ liệu mẫu server gốc ngay trong APK (`AssetRipperExportFinal\ExportedProject\Assets\Resources\tutorialserverdata\`):**
-   * Tìm thấy `PartyInfo.json`, `PartyInv.json`, `AlchemyInfo.json` chứa cấu trúc khởi tạo chuẩn OG (Protagonist `DF=1` + Sorel `DF=3`, Anise Hyssop `DF=4`, Cresson `DF=5`, Angelica `DF=6`, vật phẩm & trang bị ID `1..23`), kết hợp đối chiếu `item.json` thay áo mẫu `30029999` (`Tシャツ`) bằng **đồng phục Học viện chuẩn OG `30020001` (♂) / `30020002` (♀)**.
-3. **Xác minh các điều kiện tránh NRE/Exception trong `AcademyLauncher`, `GameStateManager`, `GameUtil`:**
-   * `AcademyLauncher.<Init>m__0` tìm nhân vật chính `x.DF == 1` trong `PTY.MMB` (không check null).
-   * `HomeEnter.GB.GI` bắt buộc là Dictionary rỗng non-null (`AcademyLauncher.Init` duyệt `GB.GI.Values` không check null).
-   * `HuntStatus.STS` bắt buộc là List rỗng non-null (`AcademyLauncher.UpdateTreasureBadge` đọc `STS.Count`).
-   * `PartyMember.CD_V` bắt buộc có **9 phần tử** (`GameUtil.ConvertFromEquipData` kiểm tra độ dài `< 8` và tự cấp `new int[9]` khi `null`; mảng 7 phần tử gây `IndexOutOfRangeException` ở lượt chạy 1 — đã sửa lên 9 phần tử).
-   * Khi Quest Chương 1 (`100001001`) ở trạng thái đang thực hiện (`EQuestSTT.Ordering = 3`, `EQuestSTP.TryTarget = 2`), client gọi thêm `POST /aoserver/nat/api/home/quest2/Show` (`QuestShowResponse`) — đã triển khai và vượt qua hoàn toàn.
-4. **Bảng 60 `eTutorial` ↔ `DF` & Hiện trạng `ADV/mq_01_020.dat`:**
-   * Trích đủ 60 ánh xạ `eTutorial` ↔ `DF` từ `Tutorial_Define..cctor`.
-   * Kiểm tra `files/Caches` xác nhận bộ cache gốc đến từ tài khoản Chapter 28 (có `Academy.unity`, `m02_academy.dat`, `ADV/mq_28_010..040`, nhưng **chưa có `ADV/mq_01_020.dat`**). Do đó server hỗ trợ cờ cấu hình `"SkipForceTutorial": true` trong `appsettings.json` để đánh dấu hoàn thành 31 forced tutorial (`0..30`), mở khóa `Academy_CharaManager.InitLocation()` vào thẳng **3D Academy**, đồng thời vẫn triển khai đầy đủ `com/tuto/Finish` lưu SQLite để bật lại Opening/Tutorial bất cứ lúc nào sau khi repack `ADV/mq_01_020.dat`.
+> **Cập nhật lúc:** 2026-12-09 23:16 (+07:00)  
+> **Kết quả tổng thể:** Đã khắc phục dứt điểm **toàn bộ 5 lỗi chặn** từ phiên trước và kiểm thử thực tế trên MuMu Player 12:
+> 1. Khôi phục **`571/571` audio voice JP thật** (không còn file im lặng 0.05s) + nâng âm lượng `STREAM_MUSIC` của MuMu lên `90/100` (FMOD `48000 Hz ACTIVE`).
+> 2. Vá triệt để native crash **Boehm GC `mprotect+8` (`SIGSEGV SI_KERNEL`)** trực tiếp trên `libil2cpp.so` của MuMu (**`0` crash trong >40 phút chơi liên tục**).
+> 3. Khắc phục **`369` portrait/icon nhân vật thiếu** (như Hiệu trưởng Joneswort `1001_00`), sửa **collider nhặt đồ Area 99**, và sửa **bước đi `ADVMoveObj` trong `MQ_01_040`**.
+> 4. **Nghiệm thu Live liên tục M1 → M2 → M3** (KHÔNG skip Tạo nhân vật `パーズ`): qua toàn bộ Prologue lớp học (`DF=1`), thu thập Uni, gặp Joneswort, chiến đấu Puni & Wolf (ném Uni, Anise Heal-All, Sorel + Heroine 2-Chain Skill cut-in, drop `獣の皮`), xong `MQ_01_080` → **`com/tuto/Finish` (`DF=16`)** → **`home/Enter` (`TUTO=3`)** trở về **3D Academy tại `MQ_01_090`** (`0` `[CATCH-ALL]` chưa xử lý).
 
 ---
 
-## 2. Các Thay đổi Mã nguồn Đã Thực hiện
+## 1. Danh sách File Thay đổi / Bổ sung
 
-* **[AoFileCrypto.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Assets/AoFileCrypto.cs)** *(mới)*: Port chuẩn `FileManager` + `AoAssetStore` phục vụ `/assets/{**assetPath}`.
-* **[AcademyModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/AcademyModels.cs)** *(mới)*: Toàn bộ model MessagePack 0-based strongly-typed cho `PTY`, `INV`, `WTH`, `GT`, `REG`, `ALC`, `PNT`, `DMS`, `QuestSummaryResponse`, `QuestShowRequest`/`Response`, `HuntStatusResponse`, `TutorialFinishRequest`/`Response`, `MissionTitleResponse`.
-* **[StarterStateBuilder.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/StarterStateBuilder.cs)** *(mới)*: Xây dựng dữ liệu khởi tạo chuẩn OG (nhân vật chính mặc đồng phục Học viện `30020001`/`30020002` + 4 đồng đội `DF=3..6`, 13 trang bị + 10 vật phẩm, 10,000 Cole / 3,000 Ether, cổng Academy/Orbeus, Area `1`/`99`, Alchemy Lv 1, Quest `100001001` `STT=3`, bảng 31 forced tutorial DF).
-* **[CommonModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/CommonModels.cs)**: Gắn kiểu mạnh toàn bộ 16 trường `ResponseDataCommon`, khởi tạo mặc định `HomeGachaBadgeInfo.GI = new()`.
-* **[PlayerDatabase.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Storage/PlayerDatabase.cs)**: Thêm cột ngoại hình (tự migrate) và bảng `player_tutorials` (`GetCompletedTutorialDfs`, `MarkTutorialFinished`).
-* **[appsettings.json](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.json)**: Thêm tùy chọn `"SkipForceTutorial": true`.
-* **[Program.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Program.cs)**: Triển khai hoàn chỉnh 18 endpoint từ `title/server/Info` tới `home/Enter`, `home/quest2/Fill`, `home/quest2/Summary`, `home/quest2/Show`, `com/hunt/Status`, `com/tuto/Summary`, `com/tuto/Finish`, `com/mission/Title`.
-* **[run_mumu_poc.ps1](file:///E:/PostGitHub/AOPrivateServer/scripts/run_mumu_poc.ps1)** & **[HANDOFF.md](file:///E:/PostGitHub/AOPrivateServer/HANDOFF.md)**: Cập nhật cổng `16416`, `reverse/forward` và lộ trình Phase 5.
-* **Build verification:** `dotnet build AOPrivateServer.sln` — **`0 Warning(s), 0 Error(s)`**.
+| File | Trạng thái | Tóm tắt Thay đổi |
+|---|---|---|
+| [build_tutorial_bundles.py](file:///E:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py) | Đã sửa | Encode **`571/571` voice `.m4a` JP thật** sang mono 24 kHz PCM16 `FSB5`; thêm `build_chara_icon_bundles` (**`369`** portrait/icon); sửa `MapArea_99_001.dat` (spawn/collider/183 GO Area-1); vá `MQ_01_040` `eOrder 60` (`["1", "0"]`). Tổng **`2,462` custom bundles** (`6,369` manifest entries). |
+| [patch_mumu_libil2cpp.py](file:///E:/PostGitHub/AOPrivateServer/scripts/patch_mumu_libil2cpp.py) | **Mới** | Script `--apply` / `--restore` vá 6 offset ARM64 trong `/data/app/.../jp.nhnpa.SJAO-.../lib/arm64/libil2cpp.so`, tự sao lưu gốc tại `/data/local/tmp/libil2cpp.so.orig`. |
+| [ao_frida_hook.js](file:///E:/PostGitHub/AOPrivateServer/hooks/ao_frida_hook.js) | Đã sửa | Cập nhật `disableBoehmGcUnmap()` kiểm tra mỗi `10ms` trên dải `r-x`/`r--`, vá memory fallback 5 offset + biến `GC_unmap_threshold` / `GC_force_unmap_on_gcollect`. |
+| [tutorial_ch1_plan.md](file:///E:/PostGitHub/AOPrivateServer/docs/tutorial_ch1_plan.md) | **Mới** | Bản kế hoạch chi tiết M1–M7 (`docs/tutorial_ch1_plan.md` và artifact). |
+| [HANDOFF.md](file:///E:/PostGitHub/AOPrivateServer/HANDOFF.md) | Đã sửa | Cập nhật trạng thái mới nhất (M1–M3 xong, dừng ngay đầu M4 `MQ_01_090`), hướng dẫn patch & tọa độ UI MuMu `960x540`. |
+| [docs/screenshots/](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/) | Cập nhật | Bổ sung ảnh nghiệm thu live `m1_chara_create_live.png`, `m2_mq01_020_done.png`, `m3_area99_tutorial.png`, `m3_wolf_win.png`, `m4_academy_return_mq01_090.png`. |
 
----
-
-## 3. Bằng chứng Kiểm thử Trực tiếp trên MuMu Player 12
-
-Luồng kiểm thử cuối (Run 4, PID `6484`, **0 Unity Errors / 0 Exceptions** khi tải vào 3D Academy):
-1. `title/server/Info` → `title/server/Status` → `title/user/Exchange` → `title/user/Oauth` → màn hình Title `Start`
-2. Nhấn `Start` → `title/user/Login` → `GET /assets/Android/assetHeader.dat` (`HIT`, `0 B` cần tải) → nạp MasterData → `com/tuto/Summary` (`flags=31`) → `home/Enter` (`PTY.MMB=5, INV.EQU=13, INV.RCK=10, WTH=5, REG=2`) → `home/quest2/Fill` → `home/quest2/Summary` → `com/hunt/Status` → `home/quest2/Show` (`DF=100001001, STT=3`)
-3. Hiển thị **Popup nhận Quest Chương 1** (`オルビュースの探索` — `Ether x100`, vật phẩm ★★, `Academy Pt x100`) → Nhấn `受注` → **3D Royal Academy hoàn chỉnh** với 5 nhân vật 3D (nhân vật chính ngồi đọc sách bên cầu thang trái trong đồng phục Học viện `30020002`, Cresson, Sorel, Anise Hyssop, Angelica), HUD `Lv 1 アトリエ / 10,000 Cole / 3,000 Ether`, Quest Guide `「アカデミー正門前」に行く` và Menu đáy + Banner `1章 オルビュースの探索`.
-
-````carousel
-![Title Screen sau title/user/Oauth — Ver 3.15.3 USER ID 1](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/title_start.png)
-<!-- slide -->
-![3D Character Creation chuẩn OG sau home/salon/Info](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/chara_create_3d.png)
-<!-- slide -->
-![FILE LOADING 100.00% & nạp xong MasterData (OG TIPS)](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/asset_load_100pct.png)
-<!-- slide -->
-![Popup nhận Quest Chương 1 オルビュースの探索 sau home/quest2/Show](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/academy_quest_popup.png)
-<!-- slide -->
-![3D Royal Academy hoàn chỉnh — 0 lỗi Unity, nhân vật chính mặc đồng phục Học viện 30020002 + 4 đồng đội 3D](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/academy_3d.png)
-<!-- slide -->
-![3D Academy với Menu đáy mở rộng (調合 / リュック / パーティ / でかける) & Quest Guide hoạt động](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/academy_menu.png)
-<!-- slide -->
-![Quest Board mở ra phát hiệu ứng 1章 オルビュースの探索 sau com/mission/Title](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/academy_quest.png)
-````
+*(Build verify cuối phiên: `dotnet build E:\PostGitHub\AOPrivateServer\AOPrivateServer.sln` → **`0 Warning(s), 0 Error(s)`**.)*
 
 ---
 
-## 4. Các Vấn đề / Lỗi Đã Gặp & Hạng mục Kế tiếp (Phase 5)
+## 2. Chi tiết Các Vấn đề / Lỗi Đã Gặp, Nguyên nhân & Cách Xử lý
 
-* **Lỗi đã gặp & đã xử lý dứt điểm trong phiên:**
-  1. `IndexOutOfRangeException at GameUtil.ConvertFromEquipData` (Run 1): Do `PartyMember.CD_V` chỉ có 7 phần tử thay vì 9 → sửa `[0,0,0,0,0,0,0,0,0]`, hết lỗi hoàn toàn.
-  2. `NullReferenceException at APIQuestShow.PostProcess` (Run 3): Khi đặt Quest Chương 1 ở `STT = 3`, client tự gọi `home/quest2/Show` → bổ sung endpoint `home/quest2/Show` (`QuestShowResponse`), hết lỗi hoàn toàn.
-  3. Nhân vật chính mặc T-shirt mẫu `30029999` (Run 2): Đổi sang đồng phục Học viện chuẩn OG `30020001`/`30020002` từ `item.json` → hiển thị đúng đồng phục Học viện 3D.
-* **Hạng mục mở rộng tiếp theo (Phase 5):**
-  1. Khắc phục 1 NRE khi mở sâu bảng Quest (`QuestListWindow.Init(QuestSummary, BannerInfo, DegreeMissionInfo[], ...)`) và bổ sung `home/quest2/Start`, `Achieve`, `Deliver`.
-  2. Triển khai các sub-menu `パーティ` (`home/party/*`), `リュック` (`com/inventory/*`), `調合` (`home/alchemy/*`), và **ra Field 3D (`でかける` → `home/gate/Info` → `explore/field/Enter` → Gathering → Battle)**.
-  3. Xây tool repack AssetBundle Unity `2017.4.40f1` cho `ADV/mq_01_020.dat` và các Map/Voice/BGM thiếu từ `atelier_online_data_unpack` để có thể bật `"SkipForceTutorial": false` chơi trọn vẹn Opening/Tutorial từ đầu.
+### 2.1. Không nghe thấy âm thanh thoại nhân vật khi test
+- **Nguyên nhân:** (1) Phiên trước đóng gói 571 bundle voice `Sound/Vo/ADV/*` bằng dữ liệu PCM16 **tĩnh 0.05s** để tránh NRE; (2) Kênh âm thanh media `STREAM_MUSIC` trên MuMu Player 12 bị đặt ở mức **`0/100`**.
+- **Cách xử lý:**
+  - Dùng `imageio_ffmpeg` (`ffmpeg-win-x86_64-v9.0.2.exe`) giải mã song song **`.m4a` thật** từ `E:\PostGitHub\atelier_online_data_unpack\public\audios\voices` sang raw mono 24 kHz PCM16 và đóng gói vào container `FSB5` (`freq_idx=6`) cho **`571/571` file** (`0` fallback im lặng).
+  - Nâng âm lượng `STREAM_MUSIC` trên MuMu 12 lên **`90/100`**, kiểm tra `dumpsys media.audio_flinger` xác nhận FMOD AudioTrack ở trạng thái `48000 Hz, -5 dB, ACTIVE` khi thoại chạy.
+
+### 2.2. Crash native `SIGSEGV (SI_KERNEL)` tại `mprotect+8` (`libtcb.so`)
+- **Nguyên nhân:** Kiểm tra ASM trong `lib/arm64-v8a/libil2cpp.so` phát hiện `GC_unmap_old` (`0x11fea58`) hardcode hằng số ngưỡng **`-6` (`movz w26, #0xfffa`)** và được `GC_finish_collection` gọi vô điều kiện qua `bl 0x11fea58` tại `0x120019c` — nên việc chỉ ghi `0` vào `GC_unmap_threshold` (`0x24b5900`) không ngăn được `mprotect()` gây crash dưới bộ dịch x86_64→ARM64 `libtcb.so`.
+- **Cách xử lý:** Tạo `scripts/patch_mumu_libil2cpp.py` vá thẳng trên đĩa (và giữ fallback trong `hooks/ao_frida_hook.js`) 6 vị trí:
+  - `0x11fea58` (`GC_unmap_old`), `0x11feb58` (`GC_unmap`), `0x11febf4` (`GC_remap`), `0x11fecbc` (`GC_unmap_gap`) → `RET` (`0xd65f03c0`).
+  - `0x120019c` (`bl GC_unmap_old`) → `NOP` (`0xd503201f`).
+  - `0x24a5900` (file offset của `.data VA 0x24b5900`) → `0`.
+  - **Kết quả:** **0 crash SIGSEGV** qua suốt hơn 40 phút test liên tục từ Title → Tạo nhân vật → Prologue → Area 99 → Academy.
+
+### 2.3. Collider `PickUp_001` ở Area 99 không tự kích hoạt khi mới vào map
+- **Nguyên nhân:** Trong `MapArea_99_001.dat`, `Game_MA_TutorialColl` đặt `m_eMultiConditionCheck = 1` (OR mode với list quest trống → return sớm) và `m_hitIsOnce = 1` (tự hủy khi spawn).
+- **Cách xử lý:** Cập nhật `build_maparea_99_001` đặt cả 4 collider tutorial về `m_hitIsOnce = 0`, `m_waitSec_NextHit = 0.5`, `m_eMultiConditionCheck = 0`; đồng bộ `PlayerSpawnPos` (`(-7.55, 0.0, 2.0)`), `PickUp_001` (`(-7.52, 0.5, -1.0)` size `(6, 4, 4)`), và tắt `183` GameObject của Area 1 (`Academy_Cloce|AreaChanger_`).
+
+### 2.4. Kẹt loading quay cỏ 4 lá tại dòng 3 của `MQ_01_040`
+- **Nguyên nhân:** Texture chân dung Hiệu trưởng Joneswort (`Icon/Chara/icon_chara_all/icon_chara_all_1001_00.dat`) và nhiều `icon_chara_all_*` / `bustup_*` / `face_*` bị thiếu khỏi `files/Caches`, làm `ADV/TalkWindow` treo vĩnh viễn.
+- **Cách xử lý:** Thêm `build_chara_icon_bundles()` dùng template `icon_chara_all_1002_00.dat` + nguồn PNG trong `atelier_online_data_unpack\public\img\icon_chara\Texture2D` đóng gói thêm **`369` bundle**. Đã verify `[ASSET HIT]` live cho `1001_00`, `1002_01`, `0002`, `0004_02`, `0004_03`.
+
+### 2.5. Kẹt di chuyển nhân vật Joneswort trong `MQ_01_040` sau khi hiện chân dung
+- **Nguyên nhân:** Đối chiếu `exportAOJP.c` (`ADV_ScriptNPCMove__Init`, `ADVMoveObj__Update`): `MQ_01_040` có lệnh `eOrder: 60` (`['-2', '-7.55', '0.02', '2.77', '1.3']`) thiếu `vsParam[5..6]`, nên `m_bUseAgent` mặc định `= 1` (chạy NavMeshAgent), trong khi NavMesh bake sẵn của `MapArea_01_001` kết thúc ở cổng `z=3.19` còn Joneswort đứng sau cổng `z=5.5` nên không tìm được đường đi tới `z=2.77`.
+- **Cách xử lý:** Trong `build_adv_bundles`, nối `["1", "0"]` (`bWait=1, bUseAgent=0`) vào `eOrder 60` của `mq_01_040` để dùng `eSimpleMove` giống `MQ_01_050/060`. Đã verify live Joneswort đi mượt qua cổng và hoàn tất thoại.
 
 ---
 
-## 5. Phase 5 — Triển khai Full Tutorial (`SkipForceTutorial: false`) → Chương 1 & Xác minh M1–M2
+## 3. Bằng chứng Kiểm thử Live (M1 → M3 → Đầu M4 `MQ_01_090`)
 
-### 5.1. Những việc đã hoàn thành & Build Verify
-1. **Pipeline Repack Custom AssetBundles ([build_tutorial_bundles.py](file:///E:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py)):**
-   * Đóng gói **2,093 bundle UnityFS (LZ4)** vào `CustomBundles/` không chạm vào `files/Caches` gốc (`1,468` ADV, `50` Tutorial/Banner/ADV-BG texture gồm `adv_bg_texture_0001.dat`/`0013.dat` và `banner_gacha_event_tutorial.dat`, `4` `UI_Field_Title` gồm `00_field_title.dat` với UILabel Academy `"アカデミー"`/`"王立学術学園"`, `spawnlist_99_001.dat`, `maparea_99_001.dat` tắt 181 GameObject Area-1, và **`571` AudioClip voice ADV `Sound/Vo/ADV/*`** dạng FSB5 PCM16 tĩnh 0.05s).
-   * Đã verify `py_compile`, rebuild `2,093` bundle trong `13.87s`, và decode vòng lặp `Sound/Vo/ADV/MQ_01_020/heroine_m_001.dat` bằng `UnityPy` (`4460` WAV bytes).
-   * [AoFileCrypto.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Assets/AoFileCrypto.cs) (`AoAssetStore`) nạp toàn bộ thành **`6,000` entries** trong `AssetVersion\version.dat` (`custom=2095, omittedMissing=13249`).
-2. **Mở rộng Protocol, DB, Game State & ~40 Endpoint Server:**
-   * [AcademyModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/AcademyModels.cs): thêm `PresentCharaInfoData`, `PresentInfoData`, chỉnh `PresentListData.LIST` & `DailyMissionInfoData.LST`.
-   * [CommonModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/CommonModels.cs): gắn kiểu mạnh cho `HomeEnterData.LOGIN_BONUS`, `BNRS`, `TTL`.
-   * [TutorialAndFieldModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/TutorialAndFieldModels.cs) *(mới)*: model MessagePack 0-based cho Friend, Banner, MissionDaily, LoginBonus, ExploreRoom/Field/Spot/Gate, BattleStart/Finish, Alchemy, Forge/Composite, Gacha, Quest2, PartyItem/Equip (`CharaDetailExactData`), PresentReceive.
-   * [PlayerDatabase.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Storage/PlayerDatabase.cs): thêm cột `state_json`, `GetStateJson`, `SaveStateJson`, `ResetPlayer`, `ResetAllPlayers`; giữ `name=""`, `gender=0` khi `title/user/Create` để mở Character Creation.
-   * [StarterStateBuilder.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/StarterStateBuilder.cs) & [PlayerStateService.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs) *(mới)*: quest `100001001` dùng điều kiện `REG` chuẩn `quest.json`, parser `SpawnList_{areaId:D2}_001.txt`, và state persistence cho toàn bộ Tutorial/Field/Battle/Alchemy/Forge/Gacha/Quest/Party/Present.
-   * [Program.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Program.cs) & [appsettings.json](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.json): bật `"SkipForceTutorial": false`, nối ~40 route gameplay mới + `POST /admin/reset`.
-   * **Build verification cuối phiên:** `dotnet build E:\PostGitHub\AOPrivateServer\AOPrivateServer.sln` — **`0 Warning(s), 0 Error(s)`**.
-3. **Bằng chứng Xác minh Live trên MuMu Player 12 (M1 & M2):**
-   * **M1:** Character Creation mới tinh (`GEN=0` → chọn tên `アクア`, `GEN=2`).
-   * **M2 (`MQ_01_020`):** Vượt màn hình đen sau Prologue nhờ `00_field_title.dat`, hiển thị `adv_bg_texture_0001.dat` + Peppermint tại Atelier, vượt đứng `eOrder: 98` (`heroine_m_001`) với **0 `DownloadVoice` NRE**, qua lựa chọn `"「朝か……」"` vào Lớp học (`adv_bg_texture_0006.dat` + Peppermint + cô Bergamot).
+> **Lưu ý quan trọng khi dừng phiên:** Ngay cuối phiên, sau khi kết thúc `MQ_01_080` (`Battle_010`), game đã **tự động gửi `POST /aoserver/nat/api/com/tuto/Finish` (`DF=16`) → `home/Enter` (`TUTO=3`)** và **trở về thành công 3D Academy, tự mở `MQ_01_090` với cô Bergamot** ([m4_academy_return_mq01_090.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m4_academy_return_mq01_090.png)). Không có bất kỳ route `[CATCH-ALL]` hay exception chặn luồng nào xảy ra.
 
-````carousel
-![M1 — Tạo nhân vật mới アクア (GEN=2) trước khi vào Prologue](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/m1_chara_create.png)
-<!-- slide -->
-![M2 — Cảnh Atelier trong MQ_01_020 với 00_field_title.dat, adv_bg_texture_0001.dat và Peppermint](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/m2_atelier_bg2.png)
-<!-- slide -->
-![M2 — Cảnh Lớp học MQ_01_020 sau lựa chọn "朝か……" và voice eOrder 98, gặp cô Bergamot](C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/m2_classroom_bergamot.png)
-````
+- [m1_chara_create_live.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m1_chara_create_live.png) — M1: 3D Character Creation `パーズ` (♀, không skip)
+- [m2_mq01_020_done.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m2_mq01_020_done.png) — M2: Hoàn tất `MQ_01_020` → `com/tuto/Finish` (`DF=1`), vào Area 99
+- [m3_area99_tutorial.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m3_area99_tutorial.png) — M3: Wolf Combat Tutorial (Sorel 1-Chain Skill Cut-In)
+- [m3_wolf_win.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m3_wolf_win.png) — M3: Kết thúc trận Wolf (`WIN` + drop `獣の皮`)
+- [m4_academy_return_mq01_090.png](file:///E:/PostGitHub/AOPrivateServer/docs/screenshots/m4_academy_return_mq01_090.png) — M3→M4: `DF=16` hoàn tất, `home/Enter` trở về 3D Academy tại `MQ_01_090`
 
-### 5.2. Vấn đề Đã Sửa vs Tác nhân Chặn Bàn giao cho Phiên Kế tiếp
+---
 
-| Hạng mục | Nguyên nhân & Cách xử lý / Hiện trạng |
-|---|---|
-| `POST /admin/reset` lỗi SQL | `PlayerDatabase.cs` từng tham chiếu cột `updated_at` không tồn tại ở bảng `players` → Đã bỏ khỏi `SaveStateJson`/`ResetPlayer`, verify `{"ok":true}`. |
-| Màn hình đen sau Prologue trong `MQ_01_020` | Lệnh `eFIELD_PICTURE '0'` chờ `00_field_title.dat` và `adv_bg_texture_0001.dat` → Đã đóng gói đủ 2 bundle trong `build_tutorial_bundles.py`. |
-| Đứng thoại `eOrder: 98` (`ScriptVoiceADVPlayer`) | `Sound/Vo/ADV/*` vắng mặt làm `AssetLoader.Load` gọi `cb(true)` trên queue rỗng → `DownloadVoice` NRE trước khi clear `m_sLoadADVVoice`, giữ `IsPlayADVVoice() == true` mãi. Đã sửa dứt điểm bằng 571 bundle FSB5 PCM16 tĩnh 0.05s (**0 NRE trong logcat**). |
-| **Blocker ĐANG CÒN:** Native crash `SIGSEGV (SI_KERNEL)` tại `mprotect+8` | Dưới bộ dịch ARM64 `libtcb.so` của MuMu 12, Boehm GC trong `libil2cpp.so` (`0x11ed248..0x11fec54`, `GC_remap`) gọi `mprotect(..., PROT_READ\|PROT_WRITE)` gây SIGSEGV (`pid 4928`, `pid 5445`, `pid 6009` ngay cuối `MQ_01_020` trước `com/tuto/Finish` `DF=1`). Đã thêm `disableBoehmGcUnmap()` trong [ao_frida_hook.js](file:///E:/PostGitHub/AOPrivateServer/hooks/ao_frida_hook.js) (ghi `0x24b5900` `6 -> 0` thành công) nhưng `0x11fec54` vẫn gọi `mprotect` ở `143s` — có thể vì `GC_init` chạy trước timer 500ms hoặc còn đường dẫn `mprotect` khác cần patch sớm hơn / chuyển thử ABI `armeabi-v7a`. |
+## 4. Trạng thái DB Bàn giao & Kế hoạch Tiếp tục Phiên Sau (M4 → M7)
 
-### 5.3. Việc Cần Làm Tiếp theo (Phiên Kế tiếp)
-1. **Xử lý triệt để crash `mprotect+8` trên MuMu 12:** kiểm tra `0x11fca68..0x11ff400` trong `lib/arm64-v8a/libil2cpp.so` (patch `GC_unmap`/`GC_remap` hoặc `setenv` trước khi `libil2cpp` gọi `JNI_OnLoad`/constructor) hoặc thử cài `--abi armeabi-v7a` để tránh bộ dịch 64-bit `libtcb.so`.
-2. **Nghiệm thu Live hết chuỗi M2 → M7 (`SkipForceTutorial: false`):** hoàn tất `MQ_01_020` (`DF=1`) → Area 99 (`MapArea_99_001` -> `DF=16`) → Alchemy (`10490001`) → Gacha/Forge/Equip → Quest Board (`Main11_Quest`, `300001003`) → Area 1 clear `100001001` → `Main13_ManualItem` → `Main14_Present` → **mở khóa Chương 2 `100002001` (`出会い`)**.
+- **DB SQLite (`src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db`):**
+  - `players`: `ID=1`, `CD=AO854425`, `GUID=local-mumu-default-guid`, `NA=パーズ`, `GEN=2`.
+  - `player_tutorials`: `DF=1`, `DF=5`, `DF=16` (`TUTO=3`).
+  - `quests`: `(100001001, STT=3, STP=2)`, `(300001003, 2, 1)`, `(300001001, 2, 1)`, `(300001002, 2, 1)`.
+- **Không cần reset DB** ở phiên sau nếu muốn tiếp tục luôn từ **M4**: khi khởi động lại server + Frida (`run_frida_poc.py --seconds 0`), client sẽ vào thẳng 3D Academy tại `MQ_01_090` để test nốt:
+  1. **M4:** `MQ_01_090` → Giả kim `10490001` (`home/alchemy/*`) → `MQ_01_100`.
+  2. **M5:** Poppy Gacha (`Main07_Gacha*`) → Composite (`Main09`) → Equip (`Main10`).
+  3. **M6:** Quest Board (`Main11_Quest`, 0 NRE `QuestListWindow.Init`, nhận `300001003` & xuất phát).
+  4. **M7:** Area 1 (`MapArea_01_001`) → clear Chapter 1 `100001001` → `Main12..14` → mở Chapter 2 `100002001` (`出会い`).

@@ -227,8 +227,9 @@ function installNativeIl2CppHooksIfMatchingArch() {
 }
 
 function disableBoehmGcUnmap() {
-  // Unity 2017.4 IL2CPP Boehm GC defaults GC_unmap_threshold=6 -> mprotect on remap
-  // triggers SIGSEGV (SI_KERNEL) in MuMu x86_64 libtcb.so ARM64 translator.
+  // Unity 2017.4 IL2CPP Boehm GC hardcodes threshold -6 in GC_unmap_old (0x11fea58)
+  // and calls mprotect(PROT_NONE / PROT_READ|PROT_WRITE), triggering SIGSEGV (SI_KERNEL)
+  // inside MuMu x86_64 libtcb.so ARM64 translator.
   try {
     const setenvAddr = Module.findExportByName("libc.so", "setenv");
     if (setenvAddr) {
@@ -244,48 +245,111 @@ function disableBoehmGcUnmap() {
     console.log("[AO-GCFIX] setenv failed: " + e.message);
   }
 
+  const codePatches = [
+    { offset: 0x11fea58, expected: 0xa9ba6ffc, patch: 0xd65f03c0, label: "GC_unmap_old -> RET" },
+    { offset: 0x11feb58, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_unmap -> RET" },
+    { offset: 0x11febf4, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_remap -> RET" },
+    { offset: 0x11fecbc, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_unmap_gap -> RET" },
+    { offset: 0x120019c, expected: 0x97fffa2f, patch: 0xd503201f, label: "bl GC_unmap_old -> NOP" }
+  ];
+
   let tries = 0;
+  let codePatched = false;
+  let dataPatched = false;
+
+  function findIl2cppBase() {
+    const ranges = Process.enumerateRanges("r-x").concat(Process.enumerateRanges("r--"));
+    for (let i = 0; i < ranges.length; i++) {
+      const r = ranges[i];
+      if (r.file && r.file.path && r.file.path.indexOf("/arm64/libil2cpp.so") !== -1) {
+        return r.base.sub(r.file.offset);
+      }
+    }
+    return null;
+  }
+
   const timer = setInterval(function () {
     tries++;
     try {
-      const ranges = Process.enumerateRanges("r--");
-      let il2cppBase = null;
-      for (let i = 0; i < ranges.length; i++) {
-        const r = ranges[i];
-        if (r.file && r.file.path && r.file.path.indexOf("/arm64/libil2cpp.so") !== -1 && r.file.offset === 0) {
-          il2cppBase = r.base;
-          break;
-        }
-      }
+      const il2cppBase = findIl2cppBase();
       if (il2cppBase) {
-        const pThresh = il2cppBase.add(0x24b5900);
-        const pForce = il2cppBase.add(0x2584120);
-        const rThresh = Process.findRangeByAddress(pThresh);
-        if (rThresh && rThresh.protection.indexOf("w") !== -1) {
-          const oldThresh = Memory.readS32(pThresh);
-          Memory.writeS32(pThresh, 0);
-          let oldForce = -1;
-          try {
-            const rForce = Process.findRangeByAddress(pForce);
-            if (rForce && rForce.protection.indexOf("w") !== -1) {
-              oldForce = Memory.readS32(pForce);
-              Memory.writeS32(pForce, 0);
+        if (!codePatched) {
+          const rCheck = Process.findRangeByAddress(il2cppBase.add(0x11fe000));
+          const rCheck2 = Process.findRangeByAddress(il2cppBase.add(0x1200000));
+          if (rCheck && rCheck2) {
+            try {
+              const pageOffsets = [0x11fe000, 0x1200000];
+              for (let p = 0; p < pageOffsets.length; p++) {
+                const pageAddr = il2cppBase.add(pageOffsets[p]);
+                const origRange = Process.findRangeByAddress(pageAddr);
+                const origProt = origRange ? origRange.protection : "r-x";
+                Memory.protect(pageAddr, 0x1000, "rw-");
+                for (let j = 0; j < codePatches.length; j++) {
+                  const cp = codePatches[j];
+                  if ((cp.offset & ~0xfff) !== pageOffsets[p]) continue;
+                  const target = il2cppBase.add(cp.offset);
+                  const oldVal = Memory.readU32(target) >>> 0;
+                  if (oldVal === cp.expected) {
+                    Memory.writeU32(target, cp.patch >>> 0);
+                    const newVal = Memory.readU32(target) >>> 0;
+                    console.log(
+                      "[AO-GCFIX] Patched " + cp.label + " @ +" +
+                      "0x" + cp.offset.toString(16) +
+                      ": old=0x" + oldVal.toString(16) +
+                      " -> new=0x" + newVal.toString(16)
+                    );
+                  } else if (oldVal === (cp.patch >>> 0)) {
+                    console.log("[AO-GCFIX] Already patched " + cp.label + " @ +0x" + cp.offset.toString(16));
+                  } else {
+                    console.log(
+                      "[AO-GCFIX] Unexpected opcode at +0x" + cp.offset.toString(16) +
+                      ": old=0x" + oldVal.toString(16) + " (expected 0x" + cp.expected.toString(16) + ")"
+                    );
+                  }
+                }
+                Memory.protect(pageAddr, 0x1000, origProt.indexOf("x") !== -1 ? "r-x" : origProt);
+              }
+              codePatched = true;
+            } catch (e) {
+              console.log("[AO-GCFIX] Code patch error at try " + tries + ": " + e.message);
             }
-          } catch (_) {}
-          console.log(
-            "[AO-GCFIX] libil2cpp.so @ " + il2cppBase +
-            ": GC_unmap_threshold " + oldThresh + " -> 0, GC_force_unmap_on_gcollect " + oldForce + " -> 0"
-          );
+          }
+        }
+
+        if (!dataPatched) {
+          const pThresh = il2cppBase.add(0x24b5900);
+          const pForce = il2cppBase.add(0x2584120);
+          const rThresh = Process.findRangeByAddress(pThresh);
+          if (rThresh && rThresh.protection.indexOf("w") !== -1) {
+            const oldThresh = Memory.readS32(pThresh);
+            Memory.writeS32(pThresh, 0);
+            let oldForce = -1;
+            try {
+              const rForce = Process.findRangeByAddress(pForce);
+              if (rForce && rForce.protection.indexOf("w") !== -1) {
+                oldForce = Memory.readS32(pForce);
+                Memory.writeS32(pForce, 0);
+              }
+            } catch (_) {}
+            console.log(
+              "[AO-GCFIX] libil2cpp.so @ " + il2cppBase +
+              ": GC_unmap_threshold " + oldThresh + " -> 0, GC_force_unmap_on_gcollect " + oldForce + " -> 0"
+            );
+            dataPatched = true;
+          }
+        }
+
+        if (codePatched && dataPatched) {
           clearInterval(timer);
           return;
         }
       }
     } catch (_) {}
-    if (tries >= 60) {
-      console.log("[AO-GCFIX] Timeout polling for arm64/libil2cpp.so rw range");
+    if (tries >= 1500) {
+      console.log("[AO-GCFIX] Timeout polling arm64/libil2cpp.so (code=" + codePatched + ", data=" + dataPatched + ")");
       clearInterval(timer);
     }
-  }, 500);
+  }, 10);
 }
 
 setImmediate(function () {

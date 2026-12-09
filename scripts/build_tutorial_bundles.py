@@ -25,9 +25,12 @@ import json
 import os
 import re
 import struct
+import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import imageio_ffmpeg
 from PIL import Image
 import UnityPy
 from UnityPy.streams import EndianBinaryReader
@@ -35,11 +38,13 @@ from UnityPy.streams import EndianBinaryReader
 
 DEFAULT_CACHE_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches")
 DEFAULT_ADV_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\adv")
+DEFAULT_VOICES_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\voices")
 DEFAULT_SPAWN_99 = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt")
 DEFAULT_TUTORIAL_IMG_DIR = Path(r"E:\PostGitHub\AO\Assets\Resources\tutorial")
 DEFAULT_BG_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\bg_texture")
 DEFAULT_FIELD_TITLE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\field_title\Texture2D")
 DEFAULT_GACHA_BANNER_PNG = Path(r"E:\PostGitHub\AO\Assets\Resources\AssetBundles\ui\banner\banner_gacha_tutorial_l.png")
+DEFAULT_CHARA_ICON_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\icon_chara\Texture2D")
 DEFAULT_OUT_DIR = Path(r"E:\PostGitHub\AOPrivateServer\CustomBundles")
 DEFAULT_VERSION_LIST = Path(
     r"C:\Users\DELL\.gemini\antigravity\brain\a0c34c44-2b99-4d66-8777-bf42b2938bfa\scratch\version_list.json"
@@ -93,6 +98,15 @@ def build_adv_bundles(
             continue
 
         src = json.loads(src_json.read_text(encoding="utf-8"))
+        orders = src.get("vOrderList", [])
+        if stem_low == "mq_01_040":
+            # MapArea_99_001 uses MapArea_01_001's baked NavMesh which stops at the gate (z=3.19).
+            # Joneswort spawns behind the gate (z=5.5) and walks to z=2.77; pass bWait=1, bUseAgent=0
+            # (matching OG MQ_01_050/060) so ADVMoveObj uses eSimpleMove instead of NavMeshAgent.
+            for o in orders:
+                if o.get("eOrder") == 60 and len(o.get("vsParam", [])) == 5:
+                    o["vsParam"] = o["vsParam"] + ["1", "0"]
+
         env = UnityPy.load(tpl_bytes)
 
         lower_dat = rel_dat.lower()
@@ -102,7 +116,7 @@ def build_adv_bundles(
             if obj.type.name == "MonoBehaviour":
                 tree = obj.read_typetree()
                 tree["m_Name"] = src.get("m_Name", src_json.stem)
-                tree["vOrderList"] = src.get("vOrderList", [])
+                tree["vOrderList"] = orders
                 obj.save_typetree(tree)
             elif obj.type.name == "AssetBundle":
                 tree = obj.read_typetree()
@@ -201,6 +215,85 @@ def build_texture_bundles(
         built += 1
 
     return built
+
+
+def _pack_single_chara_icon(job: tuple[str, Path, bytes, Path]) -> tuple[str, dict]:
+    vl_path, png_path, tpl_bytes, out_dir = job
+    rel_dat = f"{vl_path}.dat"
+    out_name = md5_hex(rel_dat)
+    lower_dat = rel_dat.lower()
+    asset_container = f"assets/assetbundles/{vl_path.lower()}.png"
+    tex_name = png_path.stem
+
+    env = UnityPy.load(tpl_bytes)
+    img = Image.open(png_path).convert("RGBA")
+
+    for obj in env.objects:
+        if obj.type.name == "Texture2D":
+            d = obj.read()
+            d.m_Name = tex_name
+            d.image = img
+            d.save()
+        elif obj.type.name == "AssetBundle":
+            tree = obj.read_typetree()
+            tree["m_Name"] = lower_dat
+            tree["m_AssetBundleName"] = lower_dat
+            tree["m_Container"] = [[asset_container, pair[1]] for pair in tree["m_Container"]]
+            obj.save_typetree(tree)
+
+    rename_single_cab(env, lower_dat)
+    out_bytes = env.file.save(packer="lz4")
+    (out_dir / out_name).write_bytes(out_bytes)
+    return vl_path, {
+        "md5File": out_name,
+        "contentHash": md5_hex(out_bytes),
+        "size": len(out_bytes),
+        "timing": 0,
+        "required": 0,
+    }
+
+
+def build_chara_icon_bundles(
+    cache_dir: Path,
+    chara_icon_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> int:
+    tpl_path = cache_dir / md5_hex("Icon/Chara/icon_chara_all/icon_chara_all_1002_00.dat")
+    if not tpl_path.exists():
+        raise FileNotFoundError(f"Missing CharaIcon template bundle: {tpl_path}")
+    if not chara_icon_dir.exists():
+        return 0
+    tpl_bytes = tpl_path.read_bytes()
+
+    jobs: list[tuple[str, Path, bytes, Path]] = []
+    for png in sorted(chara_icon_dir.glob("*.png")):
+        stem = png.stem
+        if stem.startswith("icon_chara_all_"):
+            default_vl = f"Icon/Chara/icon_chara_all/{stem}"
+        elif stem.startswith("icon_chara_bustup_"):
+            default_vl = f"Icon/Chara/icon_bustup/{stem}"
+        elif stem.startswith("icon_chara_face_"):
+            default_vl = f"Icon/Chara/{stem}"
+        else:
+            continue
+
+        vl_path = vl_all_paths.get(default_vl.lower(), default_vl)
+        out_name = md5_hex(f"{vl_path}.dat")
+        if (cache_dir / out_name).exists():
+            continue
+        jobs.append((vl_path, png, tpl_bytes, out_dir))
+
+    if not jobs:
+        return 0
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(_pack_single_chara_icon, jobs))
+
+    for vl_path, entry in results:
+        manifest[vl_path] = entry
+    return len(results)
 
 
 def build_field_title_bundles(
@@ -380,10 +473,10 @@ def build_maparea_99_001(
     assert tr_sys["m_LocalPosition"] == {"x": 0.0, "y": 0.0, "z": 0.0}, f"Unexpected System pos: {tr_sys}"
 
     # Set PlayerSpawnPos (GO 419 -> tr 1056, and PlayerSpawnPos(1) GO 415 -> tr 1052)
-    # matching MapArea_99_001.prefab PlayerSpawnPos (1) = (-7.55, 0, -0.5)
+    # Spawn slightly north of PickUp_001 so Player enters PickUp_001 AFTER Field_001 (t_0004) closes
     for tr_pid in (1056, 1052):
         tr = scene.objects[tr_pid].read_typetree()
-        tr["m_LocalPosition"] = {"x": -7.55, "y": 0.0, "z": -0.5}
+        tr["m_LocalPosition"] = {"x": -7.55, "y": 0.0, "z": 2.0}
         scene.objects[tr_pid].save_typetree(tr)
 
     # Template Game_MA_TutorialColl MonoBehaviour (GO 481 Field_Fairy -> MB 2097, type_id 59)
@@ -392,12 +485,12 @@ def build_maparea_99_001(
 
     # Repurpose the 4 AreaNameColl objects under System(919) into OG TutorialColl triggers
     # Exact positions verified from MapArea_99_001.prefab:
-    #   PickUp_001: (-7.52, 0.5, -0.5)   eTutorialCondition.Pickup001 = 2
+    #   PickUp_001: (-7.52, 0.5, -1.0)   eTutorialCondition.Pickup001 = 2 (south of spawn z=2.0)
     #   PickUp_004: ( 0.22, 0.5, -10.91) eTutorialCondition.Pickup004 = 16, Prev=2, Next=1
     #   Battle_002: ( 8.73, 0.5, -9.63)  eTutorialCondition.Battle002 = 12, Prev=15, Next=-1
     #   Battle_004: (25.25, 0.5, -3.91)  eTutorialCondition.Battle004 = 10, Prev=8,  Next=-1
     coll_specs = [
-        (154, 1657, 1907, "PickUp_001", (-7.52, 0.5, -0.5), (6.0, 4.0, 6.0), 2, -1, -1),
+        (154, 1657, 1907, "PickUp_001", (-7.52, 0.5, -1.0), (6.0, 4.0, 4.0), 2, -1, -1),
         (38, 1632, 1845, "PickUp_004", (0.22, 0.5, -10.91), (5.0, 4.0, 5.0), 16, 2, 1),
         (119, 1650, 1888, "Battle_002", (8.73, 0.5, -9.63), (6.0, 4.0, 8.0), 12, 15, -1),
         (155, 1658, 1908, "Battle_004", (25.25, 0.5, -3.91), (8.0, 4.0, 8.0), 10, 8, -1),
@@ -431,20 +524,20 @@ def build_maparea_99_001(
         new_mb["m_GameObject"] = {"m_FileID": 0, "m_PathID": go_pid}
         new_mb["m_Enabled"] = 1
         new_mb["m_Name"] = ""
-        new_mb["m_hitIsOnce"] = 1
-        new_mb["m_waitSec_NextHit"] = 0.0
+        new_mb["m_hitIsOnce"] = 0
+        new_mb["m_waitSec_NextHit"] = 0.5
         new_mb["m_eTutorialKind"] = kind
         new_mb["m_eConditionPrev"] = prev_k
         new_mb["m_eConditionNext"] = next_k
         new_mb["m_eConditionItem"] = -1
         new_mb["m_clsConditionQuestList"] = []
         new_mb["m_eQuestAction"] = 0
-        new_mb["m_eMultiConditionCheck"] = 1
+        new_mb["m_eMultiConditionCheck"] = 0
         o_mb.save_typetree(new_mb)
 
     # Deactivate Area 1-specific triggers & spawners so Area 99 only uses SpawnList_99_001
     deactivate_re = re.compile(
-        r"^(Field_Fairy|Tutorial_Present|CarriageColl|0001\d{4}_|0028\d{4}_|800\d+_|900000001_|100011003_|200001\d+_|AreaNameColl)"
+        r"^(Field_Fairy|Tutorial_Present|CarriageColl|Academy_Cloce|AreaChanger_|0001\d{4}_|0028\d{4}_|800\d+_|900000001_|100011003_|200001\d+_|AreaNameColl)"
     )
     deactivated = 0
     for pid, obj in scene.objects.items():
@@ -488,9 +581,9 @@ def build_maparea_99_001(
     print(f"  MapArea_99_001.dat built: {len(out_bytes):,} bytes (deactivated {deactivated} Area-1 GOs)")
 
 
-def build_silent_fsb5_pcm16(seed: bytes, nsamp: int = 2208) -> bytes:
-    """Build a valid 0.05s silent FMOD FSB5 PCM16 sample (44100 Hz, 1ch)."""
-    data_sz = nsamp * 2
+def pack_fsb5_pcm16(pcm: bytes, seed: bytes, sample_rate: int = 24000, freq_idx: int = 6) -> tuple[bytes, int, int]:
+    """Wrap raw mono PCM16 LE samples into an FMOD FSB5 container."""
+    nsamp = len(pcm) // 2
     fsb_hdr = struct.pack(
         "<4sIIIIIIII16s8s",
         b"FSB5",
@@ -498,30 +591,76 @@ def build_silent_fsb5_pcm16(seed: bytes, nsamp: int = 2208) -> bytes:
         1,
         8,
         0,
-        data_sz,
+        len(pcm),
         2,
         0,
         0,
         hashlib.md5(seed).digest(),
         b"\x00" * 8,
     )
-    sh_val = (0) | (8 << 1) | (0 << 5) | (0 << 6) | (nsamp << 34)
-    return fsb_hdr + struct.pack("<Q", sh_val) + (b"\x00" * data_sz)
+    sh_val = (0) | (freq_idx << 1) | (0 << 5) | (0 << 6) | (nsamp << 34)
+    return fsb_hdr + struct.pack("<Q", sh_val) + pcm, nsamp, sample_rate
+
+
+def build_silent_fsb5_pcm16(seed: bytes, nsamp: int = 2208) -> bytes:
+    """Build a valid 0.05s silent FMOD FSB5 PCM16 sample (44100 Hz, 1ch)."""
+    fsb, _, _ = pack_fsb5_pcm16(b"\x00" * (nsamp * 2), seed, sample_rate=44100, freq_idx=8)
+    return fsb
+
+
+def build_fsb5_pcm16_from_m4a(
+    ffmpeg_exe: str,
+    m4a_path: Path | None,
+    seed: bytes,
+    sample_rate: int = 24000,
+    freq_idx: int = 6,
+) -> tuple[bytes, int, int, bool]:
+    """Transcode a source .m4a voice clip into mono PCM16 FSB5 (24000 Hz), with silent fallback."""
+    if m4a_path is not None and m4a_path.exists():
+        try:
+            pcm = subprocess.check_output(
+                [
+                    ffmpeg_exe,
+                    "-v",
+                    "error",
+                    "-i",
+                    str(m4a_path),
+                    "-f",
+                    "s16le",
+                    "-acodec",
+                    "pcm_s16le",
+                    "-ac",
+                    "1",
+                    "-ar",
+                    str(sample_rate),
+                    "-",
+                ]
+            )
+            if len(pcm) >= 2:
+                fsb, nsamp, sr = pack_fsb5_pcm16(pcm, seed, sample_rate=sample_rate, freq_idx=freq_idx)
+                return fsb, nsamp, sr, True
+        except Exception as exc:
+            print(f"  [WARN] ffmpeg failed for {m4a_path.name}: {exc}")
+    return build_silent_fsb5_pcm16(seed), 2208, 44100, False
 
 
 def build_adv_voice_bundles(
     cache_dir: Path,
+    voices_dir: Path,
     out_dir: Path,
     vl_all_paths: dict[str, str],
     manifest: dict[str, dict],
-) -> int:
-    """Build silent PCM16 AudioClip bundles for missing Ch.1/Tutorial ADV voice entries."""
+) -> tuple[int, int]:
+    """Build real PCM16 AudioClip bundles from JP .m4a voices for missing Ch.1/Tutorial ADV entries."""
     tpl_path = cache_dir / md5_hex("Sound/Vo/ADV/MQ_28_040/hero_m_229.dat")
     if not tpl_path.exists():
         raise FileNotFoundError(f"Missing ADV voice template bundle: {tpl_path}")
     tpl_bytes = tpl_path.read_bytes()
 
-    built = 0
+    voice_map = {p.stem.lower(): p for p in voices_dir.glob("*.m4a")} if voices_dir.exists() else {}
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    jobs: list[tuple[str, str, str, str, str, Path | None]] = []
     for vl_path in sorted(vl_all_paths.values()):
         parts = vl_path.split("/")
         if len(parts) < 5:
@@ -541,16 +680,39 @@ def build_adv_voice_bundles(
             continue
 
         lower_dat = rel_dat.lower()
-        new_cab = "CAB-" + md5_hex(lower_dat)
         clip_name = vl_path.rsplit("/", 1)[-1]
-        fsb_pcm = build_silent_fsb5_pcm16(lower_dat.encode("utf-8"))
+        m4a_path = voice_map.get(clip_name.lower())
+        jobs.append((vl_path, rel_dat, lower_dat, out_name, clip_name, m4a_path))
+
+    def decode_job(job: tuple[str, str, str, str, str, Path | None]):
+        _, _, lower_dat, out_name, _, m4a_path = job
+        return out_name, build_fsb5_pcm16_from_m4a(ffmpeg_exe, m4a_path, lower_dat.encode("utf-8"))
+
+    decoded_by_name: dict[str, tuple[bytes, int, int, bool]] = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for out_name, res in pool.map(decode_job, jobs):
+            decoded_by_name[out_name] = res
+
+    real_count = 0
+    silent_count = 0
+    for vl_path, _, lower_dat, out_name, clip_name, _ in jobs:
+        fsb_pcm, nsamp, sr, is_real = decoded_by_name[out_name]
+        if is_real:
+            real_count += 1
+        else:
+            silent_count += 1
+
+        new_cab = "CAB-" + md5_hex(lower_dat)
 
         env = UnityPy.load(tpl_bytes)
         for obj in env.objects:
             if obj.type.name == "AudioClip":
                 t = obj.read_typetree()
                 t["m_Name"] = clip_name
-                t["m_Length"] = 2208 / 44100.0
+                t["m_Frequency"] = sr
+                t["m_Channels"] = 1
+                t["m_BitsPerSample"] = 16
+                t["m_Length"] = nsamp / float(sr)
                 t["m_CompressionFormat"] = 0
                 t["m_Resource"]["m_Source"] = f"archive:/{new_cab}/{new_cab}.resource"
                 t["m_Resource"]["m_Offset"] = 0
@@ -586,20 +748,21 @@ def build_adv_voice_bundles(
             "timing": 0,
             "required": 0,
         }
-        built += 1
 
-    return built
+    return real_count, silent_count
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--adv-dir", type=Path, default=DEFAULT_ADV_DIR)
+    parser.add_argument("--voices-dir", type=Path, default=DEFAULT_VOICES_DIR)
     parser.add_argument("--spawn99", type=Path, default=DEFAULT_SPAWN_99)
     parser.add_argument("--img-dir", type=Path, default=DEFAULT_TUTORIAL_IMG_DIR)
     parser.add_argument("--bg-texture-dir", type=Path, default=DEFAULT_BG_TEXTURE_DIR)
     parser.add_argument("--field-title-dir", type=Path, default=DEFAULT_FIELD_TITLE_DIR)
     parser.add_argument("--gacha-banner", type=Path, default=DEFAULT_GACHA_BANNER_PNG)
+    parser.add_argument("--chara-icon-dir", type=Path, default=DEFAULT_CHARA_ICON_DIR)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--version-list", type=Path, default=DEFAULT_VERSION_LIST)
     args = parser.parse_args()
@@ -620,6 +783,11 @@ def main() -> None:
     )
     print(f"Built {tex_count} Tutorial/Banner/ADV-BG texture bundles.")
 
+    chara_icon_count = build_chara_icon_bundles(
+        args.cache_dir, args.chara_icon_dir, args.out_dir, vl_all_paths, manifest
+    )
+    print(f"Built {chara_icon_count} missing Character Portrait/Icon bundles.")
+
     ft_count = build_field_title_bundles(
         args.cache_dir, args.field_title_dir, args.out_dir, vl_all_paths, manifest
     )
@@ -630,8 +798,10 @@ def main() -> None:
 
     build_maparea_99_001(args.cache_dir, args.out_dir, manifest)
 
-    vo_count = build_adv_voice_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
-    print(f"Built {vo_count} Tutorial/Ch.1 ADV voice bundles.")
+    vo_real, vo_silent = build_adv_voice_bundles(
+        args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest
+    )
+    print(f"Built {vo_real + vo_silent} Tutorial/Ch.1/Ch.2 ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
 
     manifest_out = {
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
