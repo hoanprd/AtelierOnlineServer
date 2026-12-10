@@ -42,6 +42,7 @@ DEFAULT_VOICES_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audi
 DEFAULT_SPAWN_99 = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt")
 DEFAULT_TUTORIAL_IMG_DIR = Path(r"E:\PostGitHub\AO\Assets\Resources\tutorial")
 DEFAULT_BG_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\bg_texture")
+DEFAULT_STILL_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\still_texture")
 DEFAULT_FIELD_TITLE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\field_title\Texture2D")
 DEFAULT_GACHA_BANNER_PNG = Path(r"E:\PostGitHub\AO\Assets\Resources\AssetBundles\ui\banner\banner_gacha_tutorial_l.png")
 DEFAULT_CHARA_ICON_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\icon_chara\Texture2D")
@@ -217,13 +218,12 @@ def build_texture_bundles(
     return built
 
 
-def _pack_single_chara_icon(job: tuple[str, Path, bytes, Path]) -> tuple[str, dict]:
-    vl_path, png_path, tpl_bytes, out_dir = job
+def _pack_single_texture2d(job: tuple[str, Path, bytes, Path, str]) -> tuple[str, dict]:
+    vl_path, png_path, tpl_bytes, out_dir, tex_name = job
     rel_dat = f"{vl_path}.dat"
     out_name = md5_hex(rel_dat)
     lower_dat = rel_dat.lower()
     asset_container = f"assets/assetbundles/{vl_path.lower()}.png"
-    tex_name = png_path.stem
 
     env = UnityPy.load(tpl_bytes)
     img = Image.open(png_path).convert("RGBA")
@@ -253,6 +253,42 @@ def _pack_single_chara_icon(job: tuple[str, Path, bytes, Path]) -> tuple[str, di
     }
 
 
+def build_still_texture_bundles(
+    cache_dir: Path,
+    still_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> int:
+    tpl_path = cache_dir / md5_hex("Banner/01_Home/banner_home_call_00001.dat")
+    if not tpl_path.exists():
+        raise FileNotFoundError(f"Missing Texture2D template bundle: {tpl_path}")
+    if not still_dir.exists():
+        return 0
+    tpl_bytes = tpl_path.read_bytes()
+
+    jobs: list[tuple[str, Path, bytes, Path, str]] = []
+    for png in sorted(still_dir.glob("Still_Texture_*.png")):
+        suffix = png.stem.replace("Still_Texture_", "").lower()
+        vl_key = f"adv/adv_still_texture/adv_still_texture_{suffix}"
+        vl_path = vl_all_paths.get(vl_key, f"ADV/ADV_Still_Texture/adv_still_texture_{suffix}")
+        out_name = md5_hex(f"{vl_path}.dat")
+        if (cache_dir / out_name).exists():
+            continue
+        tex_name = vl_path.rsplit("/", 1)[-1]
+        jobs.append((vl_path, png, tpl_bytes, out_dir, tex_name))
+
+    if not jobs:
+        return 0
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(_pack_single_texture2d, jobs))
+
+    for vl_path, entry in results:
+        manifest[vl_path] = entry
+    return len(results)
+
+
 def build_chara_icon_bundles(
     cache_dir: Path,
     chara_icon_dir: Path,
@@ -267,7 +303,7 @@ def build_chara_icon_bundles(
         return 0
     tpl_bytes = tpl_path.read_bytes()
 
-    jobs: list[tuple[str, Path, bytes, Path]] = []
+    jobs: list[tuple[str, Path, bytes, Path, str]] = []
     for png in sorted(chara_icon_dir.glob("*.png")):
         stem = png.stem
         if stem.startswith("icon_chara_all_"):
@@ -283,13 +319,13 @@ def build_chara_icon_bundles(
         out_name = md5_hex(f"{vl_path}.dat")
         if (cache_dir / out_name).exists():
             continue
-        jobs.append((vl_path, png, tpl_bytes, out_dir))
+        jobs.append((vl_path, png, tpl_bytes, out_dir, stem))
 
     if not jobs:
         return 0
 
     with ThreadPoolExecutor(max_workers=8) as ex:
-        results = list(ex.map(_pack_single_chara_icon, jobs))
+        results = list(ex.map(_pack_single_texture2d, jobs))
 
     for vl_path, entry in results:
         manifest[vl_path] = entry
@@ -760,6 +796,7 @@ def main() -> None:
     parser.add_argument("--spawn99", type=Path, default=DEFAULT_SPAWN_99)
     parser.add_argument("--img-dir", type=Path, default=DEFAULT_TUTORIAL_IMG_DIR)
     parser.add_argument("--bg-texture-dir", type=Path, default=DEFAULT_BG_TEXTURE_DIR)
+    parser.add_argument("--still-texture-dir", type=Path, default=DEFAULT_STILL_TEXTURE_DIR)
     parser.add_argument("--field-title-dir", type=Path, default=DEFAULT_FIELD_TITLE_DIR)
     parser.add_argument("--gacha-banner", type=Path, default=DEFAULT_GACHA_BANNER_PNG)
     parser.add_argument("--chara-icon-dir", type=Path, default=DEFAULT_CHARA_ICON_DIR)
@@ -782,6 +819,11 @@ def main() -> None:
         args.cache_dir, args.img_dir, args.bg_texture_dir, args.gacha_banner, args.out_dir, vl_all_paths, manifest
     )
     print(f"Built {tex_count} Tutorial/Banner/ADV-BG texture bundles.")
+
+    still_count = build_still_texture_bundles(
+        args.cache_dir, args.still_texture_dir, args.out_dir, vl_all_paths, manifest
+    )
+    print(f"Built {still_count} ADV Still texture bundles.")
 
     chara_icon_count = build_chara_icon_bundles(
         args.cache_dir, args.chara_icon_dir, args.out_dir, vl_all_paths, manifest

@@ -27,8 +27,10 @@ public sealed class PlayerGameState
 /// </summary>
 public sealed class PlayerStateService
 {
-    private const string SpawnListDir = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\spawnlist";
+    private const string SpawnListDir = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList";
+    private const string EnemyMasterPath = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\master\enemy.json";
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = false };
+    private static readonly Lazy<(HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind)> EnemyLookup = new(LoadEnemyLookup);
 
     private readonly PlayerDatabase _db;
     private readonly object _lock = new();
@@ -44,6 +46,7 @@ public sealed class PlayerStateService
     }
 
     private static string NowExprUtcPlus11() => DateTime.UtcNow.AddHours(11).ToString("yyyy-MM-dd HH:mm:ss");
+    private static string NowJstString() => DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss");
 
     private static int GetItemCategory(int df) => df switch
     {
@@ -176,7 +179,7 @@ public sealed class PlayerStateService
 
         var recipes = new List<RecipeInfoData>();
         int[] vl1Recipes = [10490001, 20090001];
-        int[] vl2Recipes = [10340001, 10350001, 10790001, 10830001, 10840001, 10860001, 10890001, 30010003, 30020001, 30020002, 30020003, 30020004];
+        int[] vl2Recipes = [10340001, 10350001, 10790001, 10830001, 10840001, 10860001, 30010003, 30020001, 30020002, 30020003, 30020004];
         foreach (var df in vl1Recipes)
             recipes.Add(new RecipeInfoData { DF = df, VL = 1, NEW = 1, NUM = 0, GFDT = string.Empty });
         foreach (var df in vl2Recipes)
@@ -203,10 +206,10 @@ public sealed class PlayerStateService
                     MSG = "アカデミー入学おめでとうございます！",
                     ICON = 1,
                     EPR = "2099-12-31 23:59:59",
-                    SND = "アカデミー",
+                    SND = NowJstString(),
                     ITEM = [new PresentItemInfoData { DF = 50010001, CNT = 1, QTY = 50, TRT = 0 }],
                     WTH = [new PresentWealthInfoData { DF = 1, CNT = 1000 }],
-                    CHR = []
+                    CHR = null
                 }
             ],
             Quests =
@@ -271,7 +274,41 @@ public sealed class PlayerStateService
                 var loaded = JsonSerializer.Deserialize<PlayerGameState>(json, JsonOpts);
                 if (loaded is not null && loaded.Party.MMB is { Count: > 0 })
                 {
+                    loaded.Recipes.RemoveAll(r => r.DF == 10890001);
+                    var presentPatched = false;
+                    foreach (var p in loaded.Presents)
+                    {
+                        if (!DateTime.TryParse(p.SND, out _))
+                        {
+                            p.SND = NowJstString();
+                            presentPatched = true;
+                        }
+                        if (!DateTime.TryParse(p.EPR, out _))
+                        {
+                            p.EPR = "2099-12-31 23:59:59";
+                            presentPatched = true;
+                        }
+                        if (p.ITEM is { Length: 0 })
+                        {
+                            p.ITEM = null;
+                            presentPatched = true;
+                        }
+                        if (p.WTH is { Length: 0 })
+                        {
+                            p.WTH = null;
+                            presentPatched = true;
+                        }
+                        if (p.CHR is { Length: 0 })
+                        {
+                            p.CHR = null;
+                            presentPatched = true;
+                        }
+                    }
                     SyncInventoryCounts(loaded.Inventory);
+                    if (presentPatched)
+                    {
+                        SaveLocked(acc.Id, loaded);
+                    }
                     _states[acc.Id] = loaded;
                     return loaded;
                 }
@@ -447,6 +484,60 @@ public sealed class PlayerStateService
         };
     }
 
+    private static (HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind)
+        LoadEnemyLookup()
+    {
+        var valid = new HashSet<int>();
+        var byKc = new Dictionary<(int Kind, int Category), int>();
+        var byKind = new Dictionary<int, int>();
+
+        if (!File.Exists(EnemyMasterPath))
+        {
+            return (valid, byKc, byKind);
+        }
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(EnemyMasterPath));
+        if (!doc.RootElement.TryGetProperty("m_vList", out var list))
+        {
+            return (valid, byKc, byKind);
+        }
+
+        foreach (var item in list.EnumerateArray())
+        {
+            if (!item.TryGetProperty("DF", out var dfEl) || !dfEl.TryGetInt32(out var df) || df <= 0) continue;
+            valid.Add(df);
+
+            if (item.TryGetProperty("eKind", out var ekEl) && ekEl.TryGetInt32(out var ek))
+            {
+                if (!byKind.TryGetValue(ek, out var prevK) || df < prevK)
+                {
+                    byKind[ek] = df;
+                }
+                if (item.TryGetProperty("iCategory", out var catEl) && catEl.TryGetInt32(out var cat))
+                {
+                    var key = (ek, cat);
+                    if (!byKc.TryGetValue(key, out var prevKc) || df < prevKc)
+                    {
+                        byKc[key] = df;
+                    }
+                }
+            }
+        }
+
+        return (valid, byKc, byKind);
+    }
+
+    private static int ResolveEnemyDf(int pos, int eKind, int sub)
+    {
+        var (validDfs, byKindCat, byKind) = EnemyLookup.Value;
+        if (pos >= 1_000_000 && validDfs.Contains(pos)) return pos;
+        var simpleDf = eKind * 100 + sub;
+        if (validDfs.Contains(simpleDf)) return simpleDf;
+        if (byKindCat.TryGetValue((eKind, sub), out var kcDf)) return kcDf;
+        if (byKind.TryGetValue(eKind, out var kDf)) return kDf;
+        return validDfs.Contains(3101) || validDfs.Count == 0 ? 3101 : simpleDf;
+    }
+
     private FieldDataPayload ParseSpawnListForArea(int areaId)
     {
         var spt = new List<PickupSpotData>();
@@ -484,6 +575,8 @@ public sealed class PlayerStateService
 
                     case 3: // EnemySpot: eKind/sub/lv/12bits/5bits/...
                     {
+                        // Skip inactive event/quest-specific boss spawns (pos >= 100_000) so they do not pile up at gates
+                        if (pos >= 100_000) break;
                         var segs = meta.Split('/');
                         var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
                         var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
@@ -492,7 +585,7 @@ public sealed class PlayerStateService
                         {
                             NO = pos,
                             POS = pos,
-                            DF = eKind * 100 + sub,
+                            DF = ResolveEnemyDf(pos, eKind, sub),
                             LV = lv,
                             RP = string.Empty
                         });
@@ -549,7 +642,7 @@ public sealed class PlayerStateService
         };
     }
 
-    public (FieldDataPayload Field, QuestSummaryData Quests, UnlockAreaListData Areas) OnEnterField(PlayerAccount acc, int areaId)
+    public (FieldDataPayload Field, QuestSummaryData? QuestDelta, UnlockAreaListData Areas) OnEnterField(PlayerAccount acc, int areaId)
     {
         var targetArea = areaId > 0 ? areaId : 1;
         lock (_lock)
@@ -563,6 +656,8 @@ public sealed class PlayerStateService
                 areas.Add(new UnlockAreaInfoData { DF = targetArea });
                 s.Areas.LIST = [.. areas];
             }
+
+            var changedQuests = new List<QuestDetailData>();
 
             // Chapter 1 Main Quest 100001001 ("オルビュースの探索") completes upon entering Area 1
             if (targetArea == 1)
@@ -578,13 +673,20 @@ public sealed class PlayerStateService
                     {
                         ch1.REG[0].NOW = Math.Max(1, ch1.REG[0].BDR);
                     }
-                    ch1.STT = 4; // EQuestSTT.Reportable / Clearable
-                    ch1.STP = 3;
+                    ch1.STT = 4; // EQuestSTT.Acheive
+                    ch1.STP = 3; // EQuestSTP.OnAcheive
+                    ch1.CLR = 1;
+                    changedQuests.Add(ch1);
+
+                    GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems: null, changedQuests);
                 }
             }
 
             SaveLocked(acc.Id, s);
-            return (BuildFieldData(targetArea), new QuestSummaryData { LIST = [.. s.Quests] }, s.Areas);
+            QuestSummaryData? questDelta = changedQuests.Count > 0
+                ? new QuestSummaryData { LIST = [.. changedQuests] }
+                : null;
+            return (BuildFieldData(targetArea), questDelta, s.Areas);
         }
     }
 
@@ -776,7 +878,7 @@ public sealed class PlayerStateService
         }
     }
 
-    public (BattleFinishData Data, InventoryListData InvAdd, PartyInfoData Party, QuestSummaryData Quests, WealthListData Wealth)
+    public (BattleFinishData Data, InventoryListData InvAdd, PartyInfoData Party, QuestSummaryData? QuestDelta, WealthListData Wealth)
         FinishBattle(PlayerAccount acc, BattleFinishRequest? req)
     {
         var hasActive = _activeBattleEnemy.TryGetValue(acc.Id, out var active);
@@ -837,6 +939,7 @@ public sealed class PlayerStateService
             }
 
             var achieves = new List<BattleFinishAchieveData>();
+            QuestSummaryData? questDelta = null;
             var puniQuest = s.Quests.FirstOrDefault(q => q.DF == 300001003);
             if (puniQuest is not null && puniQuest.STT == 3 && (!isWolf || areaId == 1))
             {
@@ -845,10 +948,13 @@ public sealed class PlayerStateService
                     puniQuest.ENM[0].NOW = Math.Min(puniQuest.ENM[0].BDR, puniQuest.ENM[0].NOW + killCount);
                     if (puniQuest.ENM[0].NOW >= puniQuest.ENM[0].BDR)
                     {
-                        puniQuest.STT = 4;
+                        puniQuest.STT = 4; // EQuestSTT.Acheive
                         puniQuest.STP = 3;
+                        puniQuest.CLR = 1;
+                        AddWealthLocked(s, df: 2, delta: 200);
                         achieves.Add(new BattleFinishAchieveData { NAME = puniQuest.NAME });
                     }
+                    questDelta = new QuestSummaryData { LIST = [puniQuest] };
                 }
             }
 
@@ -865,7 +971,7 @@ public sealed class PlayerStateService
                 SKL = [],
                 MRS = null
             };
-            return (data, MakeInvAdd(dropItem), s.Party, new QuestSummaryData { LIST = [.. s.Quests] }, s.Wealth);
+            return (data, MakeInvAdd(dropItem), s.Party, questDelta, s.Wealth);
         }
     }
 
@@ -1177,7 +1283,7 @@ public sealed class PlayerStateService
 
     #region Quests, Party, Presents
 
-    public (QuestStartData Data, QuestSummaryData Quests) StartQuest(PlayerAccount acc, int questDf, int tutoDf)
+    public (QuestStartData Data, QuestSummaryData? QuestDelta) StartQuest(PlayerAccount acc, int questDf, int tutoDf)
     {
         lock (_lock)
         {
@@ -1206,11 +1312,12 @@ public sealed class PlayerStateService
                     LT = string.Empty
                 }
             };
-            return (startData, new QuestSummaryData { LIST = [.. s.Quests] });
+            QuestSummaryData? questDelta = q is not null ? new QuestSummaryData { LIST = [q] } : null;
+            return (startData, questDelta);
         }
     }
 
-    public (QuestDeliverData Data, QuestSummaryData Quests, WealthListData Wealth, InventoryListData Inventory)
+    public (QuestDeliverData Data, QuestSummaryData QuestDelta, WealthListData Wealth, InventoryListData Inventory)
         DeliverQuest(PlayerAccount acc, int questDf, long[] itemIds)
     {
         lock (_lock)
@@ -1227,8 +1334,8 @@ public sealed class PlayerStateService
             {
                 q.DLV[0].NOW = q.DLV[0].BDR;
             }
-            q.STT = 5;
-            q.STP = 4;
+            q.STT = 4; // EQuestSTT.Acheive
+            q.STP = 3; // EQuestSTP.OnAcheive
             q.CLR = 1;
             AddWealthLocked(s, df: 2, delta: 200);
             SaveLocked(acc.Id, s);
@@ -1238,11 +1345,11 @@ public sealed class PlayerStateService
                 QST = new QuestInfoData { DF = q.DF, NAME = q.NAME, DESC = q.DESC, ST = NowExprUtcPlus11(), LT = string.Empty },
                 PNT = new QuestDeliverPresentData { CNT = s.Presents.Count }
             };
-            return (data, new QuestSummaryData { LIST = [.. s.Quests] }, s.Wealth, s.Inventory);
+            return (data, new QuestSummaryData { LIST = [q] }, s.Wealth, s.Inventory);
         }
     }
 
-    public (QuestSummaryData Quests, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents)
+    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents)
         AchieveQuest(PlayerAccount acc, int questDf)
     {
         lock (_lock)
@@ -1250,63 +1357,33 @@ public sealed class PlayerStateService
             var s = GetOrLoadLocked(acc);
             var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
             var invAddItems = new List<InventoryInfoData>();
+            var changed = new List<QuestDetailData>();
+            var alreadyCleared = q?.CLR == 1;
 
             if (q is not null)
             {
-                q.STT = 5;
-                q.STP = 4;
+                q.STT = 4; // EQuestSTT.Acheive
+                q.STP = 3; // EQuestSTP.OnAcheive
                 q.CLR = 1;
+                if (!alreadyCleared)
+                {
+                    changed.Add(q);
+                }
             }
 
             if (questDf == 100001001)
             {
-                // OG Chapter 1 Clear Reward: EXP Potion Small (50010001) x1 + Ether (DF=2) x100
-                var rewardPotion = CreateInventoryItem(++s.NextItemId, 50010001, 50, qty: 50, plc: 2);
-                s.Inventory.RCK ??= [];
-                s.Inventory.RCK.Add(rewardPotion);
-                invAddItems.Add(rewardPotion);
-                AddWealthLocked(s, df: 2, delta: 100);
-
-                // Unlock Chapter 2 Main Quest 100002001 ("出会い")
-                if (!s.Quests.Any(x => x.DF == 100002001))
-                {
-                    s.Quests.Insert(0, MakeQuest(
-                        df: 100002001,
-                        name: "出会い",
-                        desc: "「ソレル」を誘って出かけよう",
-                        categ: 1,
-                        type: 5017,
-                        questNo: "1",
-                        stt: 3,
-                        stp: 2,
-                        talk: [new QuestConditionsData { DF = 0, BDR = 1, NOW = 0, QTY = 0, kind = 0 }]));
-                }
-
-                // Guarantee at least 1 unreceived present if Main14_Present (DF=44) not finished
-                if (s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
-                {
-                    s.Presents.Add(new PresentInfoData
-                    {
-                        ID = 1002,
-                        TTL = "第1章クリア記念プレゼント",
-                        MSG = "第1章「オルビュースの探索」クリアおめでとうございます！",
-                        ICON = 1,
-                        EPR = "2099-12-31 23:59:59",
-                        SND = "アカデミー",
-                        ITEM = [new PresentItemInfoData { DF = 50010001, CNT = 1, QTY = 50, TRT = 0 }],
-                        WTH = [new PresentWealthInfoData { DF = 1, CNT = 500 }],
-                        CHR = []
-                    });
-                }
+                GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems, changed);
             }
-            else if (questDf == 300001003)
+            else if (questDf == 300001003 && !alreadyCleared)
             {
                 AddWealthLocked(s, df: 2, delta: 200);
             }
 
             SaveLocked(acc.Id, s);
+            QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
             return (
-                new QuestSummaryData { LIST = [.. s.Quests] },
+                questDelta,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
@@ -1314,7 +1391,57 @@ public sealed class PlayerStateService
         }
     }
 
-    public (QuestGiveupData Data, QuestSummaryData Quests) GiveupQuest(PlayerAccount acc, int questDf)
+    /// <summary>
+    /// Idempotently grants Chapter 1 (100001001) OG clear rewards, unlocks Chapter 2 (100002001),
+    /// and seeds the Chapter 1 completion present if Main14_Present (DF=44) has not been completed.
+    /// </summary>
+    private void GrantChapter1ClearRewardsAndUnlockCh2Locked(
+        PlayerAccount acc,
+        PlayerGameState s,
+        List<InventoryInfoData>? invAddItems,
+        List<QuestDetailData> changedQuests)
+    {
+        if (!s.Quests.Any(x => x.DF == 100002001))
+        {
+            // OG Chapter 1 Clear Reward: EXP Potion Small (50010001) x1 (QTY=50) + Ether (DF=2) x100
+            var rewardPotion = CreateInventoryItem(++s.NextItemId, 50010001, 50, qty: 50, plc: 2);
+            s.Inventory.RCK ??= [];
+            s.Inventory.RCK.Add(rewardPotion);
+            invAddItems?.Add(rewardPotion);
+            AddWealthLocked(s, df: 2, delta: 100);
+
+            var ch2 = MakeQuest(
+                df: 100002001,
+                name: "出会い",
+                desc: "「ソレル」を誘って出かけよう",
+                categ: 1,
+                type: 5017,
+                questNo: "1",
+                stt: 3,
+                stp: 2,
+                talk: [new QuestConditionsData { DF = 0, BDR = 1, NOW = 0, QTY = 0, kind = 0 }]);
+            s.Quests.Insert(0, ch2);
+            changedQuests.Add(ch2);
+        }
+
+        if (s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
+        {
+            s.Presents.Add(new PresentInfoData
+            {
+                ID = 1002,
+                TTL = "第1章クリア記念プレゼント",
+                MSG = "第1章「オルビュースの探索」クリアおめでとうございます！",
+                ICON = 1,
+                EPR = "2099-12-31 23:59:59",
+                SND = NowJstString(),
+                ITEM = [new PresentItemInfoData { DF = 50010001, CNT = 1, QTY = 50, TRT = 0 }],
+                WTH = [new PresentWealthInfoData { DF = 1, CNT = 500 }],
+                CHR = null
+            });
+        }
+    }
+
+    public (QuestGiveupData Data, QuestSummaryData? QuestDelta) GiveupQuest(PlayerAccount acc, int questDf)
     {
         lock (_lock)
         {
@@ -1326,7 +1453,42 @@ public sealed class PlayerStateService
                 q.STP = 1;
             }
             SaveLocked(acc.Id, s);
-            return (new QuestGiveupData { GV = 1 }, new QuestSummaryData { LIST = [.. s.Quests] });
+            QuestSummaryData? questDelta = q is not null ? new QuestSummaryData { LIST = [q] } : null;
+            return (new QuestGiveupData { GV = 1 }, questDelta);
+        }
+    }
+
+    /// <summary>
+    /// Ensures <c>s.Party.ITM</c> is non-null with valid <c>MANU</c>, <c>AUTO</c>, and <c>ENB</c>
+    /// populated from battle-usable items in the player's inventory.
+    /// </summary>
+    private static PartyItemInfoData EnsurePartyItemInfoLocked(PlayerGameState s)
+    {
+        s.Party.ITM ??= new PartyItemInfoData();
+        s.Party.ITM.MANU ??= new PartyItemManualInfoData();
+        s.Party.ITM.MANU.LIM = Math.Max(4, s.Party.ITM.MANU.LIM);
+        s.Party.ITM.MANU.LIST ??= [];
+        s.Party.ITM.AUTO ??= [];
+
+        s.Party.ITM.ENB = (s.Inventory.RCK ?? [])
+            .Concat(s.Inventory.CON ?? [])
+            .Where(x => x.CATEG is 12 or 13 or 14 or 15 or 16)
+            .GroupBy(x => (x.DF, x.CATEG))
+            .Select(g => g.Key)
+            .OrderBy(k => k.DF)
+            .Select(k => new PartyItemEnableData { DF = k.DF, CATEG = k.CATEG })
+            .ToList();
+
+        return s.Party.ITM;
+    }
+
+    public (PartyItemInfoData Itm, PartyInfoData Party, InventoryListData Inv) GetPartyItemInfo(PlayerAccount acc)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var itm = EnsurePartyItemInfoLocked(s);
+            return (itm, s.Party, s.Inventory);
         }
     }
 
@@ -1335,19 +1497,18 @@ public sealed class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            s.Party.ITM ??= new PartyItemInfoData { MANU = new PartyItemManualInfoData { LIM = 4, LIST = [] }, AUTO = [], ENB = [] };
-            s.Party.ITM.MANU ??= new PartyItemManualInfoData { LIM = 4, LIST = [] };
+            var itm = EnsurePartyItemInfoLocked(s);
 
             if (req?.ITEM is not null)
             {
-                s.Party.ITM.MANU.LIST = req.ITEM
+                itm.MANU!.LIST = req.ITEM
                     .Where(x => x.DF > 0)
                     .Select(x => new PartyItemData { NO = x.NO, DF = x.DF, CNT = Math.Max(1, x.CNT) })
                     .ToList();
             }
             if (req?.AI is not null)
             {
-                s.Party.ITM.AUTO = req.AI
+                itm.AUTO = req.AI
                     .Where(x => x.DF > 0)
                     .Select(x => new PartyItemData { NO = x.NO, DF = x.DF, CNT = Math.Max(1, x.CNT) })
                     .ToList();
@@ -1358,7 +1519,7 @@ public sealed class PlayerStateService
             }
 
             SaveLocked(acc.Id, s);
-            return (s.Party.ITM, s.Party);
+            return (itm, s.Party);
         }
     }
 
@@ -1458,7 +1619,7 @@ public sealed class PlayerStateService
             var toReceive = s.Presents.Where(p => targetSet.Contains(p.ID)).ToList();
             foreach (var p in toReceive)
             {
-                foreach (var it in p.ITEM)
+                foreach (var it in p.ITEM ?? [])
                 {
                     var cnt = Math.Max(1, it.CNT);
                     for (var c = 0; c < cnt; c++)
@@ -1469,11 +1630,11 @@ public sealed class PlayerStateService
                         added.Add(created);
                     }
                 }
-                foreach (var w in p.WTH)
+                foreach (var w in p.WTH ?? [])
                 {
                     AddWealthLocked(s, w.DF, w.CNT);
                 }
-                prd.Add(new PresentReceiveItemResultData { ID = p.ID, REASON = 0 });
+                // OG PresentManager.CreateReceivedMessage treats PRD as failed items (valid REASON keys: 97, 113, 99999).
                 s.Presents.Remove(p);
             }
 
@@ -1498,6 +1659,45 @@ public sealed class PlayerStateService
             s.Wealth.LIST.Add(entry);
         }
         entry.CHG.GVN = Math.Max(0, entry.CHG.GVN + delta);
+    }
+
+    public PlayerInfoData GetPlayerInfo(PlayerAccount acc)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == 1) ?? s.Party.MMB![0];
+            var cdv = new int[9];
+            if (mmb.CD_V is { Length: > 0 })
+            {
+                Array.Copy(mmb.CD_V, cdv, Math.Min(9, mmb.CD_V.Length));
+            }
+
+            return new PlayerInfoData
+            {
+                UID = acc.Id,
+                UCD = acc.Code,
+                NA = acc.Name,
+                TTL = new DegreeInfoData { DF = 1, STP = 1 },
+                CMT = string.Empty,
+                LAR = 1,
+                LAT = NowJstString(),
+                LLT = NowJstString(),
+                LV = mmb.LV,
+                LVCAP = mmb.LVCAP,
+                DF = mmb.DF,
+                MK = mmb.MK ?? new AppearanceInfoData(),
+                GRD = mmb.GRD,
+                EXP = mmb.EXP,
+                FDM = mmb.FDM,
+                EQU = mmb.EQU ?? new EquipDataModel(),
+                SUB = [],
+                INV = s.Inventory.EQU ?? [],
+                CD_EQU = mmb.CD_EQU ?? new EquipDataModel(),
+                CD_V = cdv,
+                TTLS = []
+            };
+        }
     }
 
     #endregion

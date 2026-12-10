@@ -1447,4 +1447,40 @@ public class PresentReceiveResponse : ResponseData<PresentReceiveData>
 {
 }
 
+[MessagePackObject]
+public class PlayerInfoData
+{
+    // UserDetailBase [0..7]
+    [Key(0)] public long UID { get; set; }
+    [Key(1)] public string UCD { get; set; } = string.Empty;
+    [Key(2)] public string NA { get; set; } = string.Empty;
+    [Key(3)] public DegreeInfoData? TTL { get; set; }
+    [Key(4)] public string CMT { get; set; } = string.Empty;
+    [Key(5)] public int LAR { get; set; }
+    [Key(6)] public string LAT { get; set; } = string.Empty;
+    [Key(7)] public string LLT { get; set; } = string.Empty;
+
+    // UserDetail [8..19]
+    [Key(8)] public int LV { get; set; } = 1;
+    [Key(9)] public int LVCAP { get; set; } = 20;
+    [Key(10)] public int DF { get; set; } = 1;
+    [Key(11)] public AppearanceInfoData MK { get; set; } = new();
+    [Key(12)] public int GRD { get; set; } = 2;
+    [Key(13)] public int EXP { get; set; }
+    [Key(14)] public int FDM { get; set; }
+    [Key(15)] public EquipDataModel EQU { get; set; } = new();
+    [Key(16)] public List<SubEquipData> SUB { get; set; } = [];
+    [Key(17)] public List<InventoryInfoData> INV { get; set; } = [];
+    [Key(18)] public EquipDataModel CD_EQU { get; set; } = new();
+    [Key(19)] public int[] CD_V { get; set; } = new int[9];
+
+    // PlayerInfo [20]
+    [Key(20)] public DegreeInfoData[] TTLS { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ProfileInfoResponse : ResponseData<PlayerInfoData>
+{
+}
+
 #endregion

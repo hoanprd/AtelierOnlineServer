@@ -517,7 +517,7 @@ app.MapPost("/aoserver/nat/api/home/Enter", async (HttpRequest req) =>
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
         PTY = pty,
-        QST = qst,
+        QST = null, // OG delta-only: full list comes via quest2/Summary API; avoids re-queuing QuestAcheiveManager
         WTH = wth,
         GT = gt,
         PNT = pnt,
@@ -539,7 +539,7 @@ app.MapPost("/aoserver/nat/api/home/Enter", async (HttpRequest req) =>
             TTL = new DegreeInfoData()
         }
     };
-    Console.WriteLine($"    [RESP] HomeEnter -> ID={account.Id}, NA={account.Name}, PTY.MMB={pty.MMB?.Count}, INV.RCK={inv.RCK?.Count}, PNT={pnt.CNT}, QST={qst.LIST.Length}, TUTO={tuto.LIST.Length}");
+    Console.WriteLine($"    [RESP] HomeEnter -> ID={account.Id}, NA={account.Name}, PTY.MMB={pty.MMB?.Count}, INV.RCK={inv.RCK?.Count}, PNT={pnt.CNT}, QST_STORED={qst.LIST.Length} (QST=null), TUTO={tuto.LIST.Length}");
     return MsgPackResult(resp);
 });
 
@@ -559,10 +559,10 @@ app.MapPost("/aoserver/nat/api/home/quest2/Fill", async (HttpRequest req) =>
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
-        QST = qst,
+        QST = null,
         DMS = dms
     };
-    Console.WriteLine($"    [RESP] Quest2Fill -> ID={account.Id}, QST={qst.LIST.Length}");
+    Console.WriteLine($"    [RESP] Quest2Fill -> ID={account.Id}, QST_STORED={qst.LIST.Length} (QST=null)");
     return MsgPackResult(resp);
 });
 
@@ -582,7 +582,7 @@ async Task<IResult> HandleQuestSummary(HttpRequest req)
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
-        QST = qst,
+        QST = null,
         DMS = dms,
         API = qst
     };
@@ -781,16 +781,23 @@ app.MapPost("/aoserver/nat/api/explore/room/Leave", async (HttpRequest req) =>
 // Helper removed because Request body was already read in each endpoint; keep shared responder cleanly:
 IResult BuildFieldEnterPayload(PlayerAccount account, int scnt, int areaId, string tag, string extra = "")
 {
-    var (field, qst, reg) = stateSvc.OnEnterField(account, areaId);
-    Console.WriteLine($"    [RESP] {tag}{extra} -> Area={areaId}, SPT={field.SPT.Length}, ENS={field.ENS.Length}, GIM={field.GIM.Length}, NPC={field.NPC.Length}");
+    var (field, qstDelta, reg) = stateSvc.OnEnterField(account, areaId);
+    var (pty, inv, wth, gt, _, alc, pnt, _) = stateSvc.GetHomeSnapshot(account);
+    Console.WriteLine($"    [RESP] {tag}{extra} -> Area={areaId}, SPT={field.SPT.Length}, ENS={field.ENS.Length}, GIM={field.GIM.Length}, NPC={field.NPC.Length}, QST_DELTA={qstDelta?.LIST?.Length ?? 0}");
     return MsgPackResult(new FieldEnterResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
-        QST = qst,
+        PTY = pty,
+        QST = qstDelta,
+        WTH = wth,
+        GT = gt,
+        PNT = pnt,
+        ALC = alc,
         REG = reg,
+        INV = inv,
         API = field
     });
 }
@@ -1275,7 +1282,7 @@ async Task<IResult> HandleQuestAchieve(HttpRequest req)
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
     var (qst, invAdd, wth, pnt) = stateSvc.AchieveQuest(account, parsed?.DF ?? 0);
-    Console.WriteLine($"    [RESP] QuestAchieve (DF={parsed?.DF}) -> activeQuests={string.Join(",", qst.LIST.Select(q => $"{q.DF}:{q.STT}"))}");
+    Console.WriteLine($"    [RESP] QuestAchieve (DF={parsed?.DF}) -> deltaQuests={string.Join(",", (qst?.LIST ?? []).Select(q => $"{q.DF}:{q.STT}"))}");
     return MsgPackResult(new ResponseDataCommon
     {
         ERR = 0,
@@ -1353,8 +1360,28 @@ async Task<IResult> HandlePartyInfo(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/party/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/Info", HandlePartyInfo);
-app.MapPost("/aoserver/nat/api/home/party/item/Info", HandlePartyInfo);
-app.MapPost("/aoserver/nat/api/explore/field/party/item/Info", HandlePartyInfo);
+
+async Task<IResult> HandlePartyItemInfo(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (itm, pty, inv) = stateSvc.GetPartyItemInfo(account);
+    Console.WriteLine($"    [RESP] PartyItemInfo -> MANU={itm.MANU?.LIST?.Count ?? 0}, AUTO={itm.AUTO?.Count ?? 0}, ENB={itm.ENB?.Count ?? 0}");
+    return MsgPackResult(new PartyItemChooseResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
+        API = itm
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/item/Info", HandlePartyItemInfo);
+app.MapPost("/aoserver/nat/api/explore/field/party/item/Info", HandlePartyItemInfo);
 app.MapPost("/aoserver/nat/api/home/party/equip/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/equip/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/home/party/member/Info", HandlePartyInfo);
@@ -1371,6 +1398,7 @@ async Task<IResult> HandlePartyItemChoose(HttpRequest req)
     var (_, scnt) = db.BumpSession(account.Id);
     var (itm, pty) = stateSvc.ChoosePartyItems(account, parsed);
     var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+    Console.WriteLine($"    [RESP] PartyItemChoose -> MANU={itm.MANU?.LIST?.Count ?? 0}, TUTO={parsed?.TUTO?.DF ?? 0}");
     return MsgPackResult(new PartyItemChooseResponse
     {
         ERR = 0,
@@ -1378,6 +1406,7 @@ async Task<IResult> HandlePartyItemChoose(HttpRequest req)
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
         PTY = pty,
+        INV = stateSvc.GetInventory(account),
         TUTO = tuto,
         API = itm
     });
@@ -1469,7 +1498,26 @@ app.MapPost("/aoserver/nat/api/home/present/Receive", async (HttpRequest req) =>
     });
 });
 
-// 22) Local Dev Reset Endpoint
+// 22) Player Profile Info (used by Game_UI_GateMap.CheckDegreeOFHardMode when opening GateMap)
+app.MapPost("/aoserver/nat/api/com/profile/Info", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var info = stateSvc.GetPlayerInfo(account);
+    Console.WriteLine($"    [RESP] ComProfileInfo -> ID={account.Id}, TTLS={info.TTLS.Length}");
+    return MsgPackResult(new ProfileInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = info
+    });
+});
+
+// 23) Local Dev Reset Endpoint
 app.MapPost("/admin/reset", () =>
 {
     stateSvc.ResetAll();

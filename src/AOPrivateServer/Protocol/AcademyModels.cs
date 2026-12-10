@@ -343,9 +343,9 @@ public class PresentInfoData
     [Key(3)] public int ICON { get; set; }
     [Key(4)] public string EPR { get; set; } = string.Empty;
     [Key(5)] public string SND { get; set; } = string.Empty;
-    [Key(6)] public PresentItemInfoData[] ITEM { get; set; } = [];
-    [Key(7)] public PresentWealthInfoData[] WTH { get; set; } = [];
-    [Key(8)] public PresentCharaInfoData[] CHR { get; set; } = [];
+    [Key(6)] public PresentItemInfoData[]? ITEM { get; set; }
+    [Key(7)] public PresentWealthInfoData[]? WTH { get; set; }
+    [Key(8)] public PresentCharaInfoData[]? CHR { get; set; }
 }
 
 [MessagePackObject]
