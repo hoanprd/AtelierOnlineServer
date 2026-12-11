@@ -1,8 +1,8 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Private Server
 
-> **Cập nhật lúc:** 2026-12-10 23:23 (+07:00)  
-> **Trạng thái hiện tại:** **HOÀN TẤT & NGHIỆM THU LIVE 100% M1 → M7 (Tạo nhân vật `パーズ` → Prologue → Area 99 → Alchemy → Gacha/Forge/Equip → Quest Board → Area 1 Clear Chương 1 `100001001` → Mở Chương 2 `100002001` `出会い` + Hoàn tất `Main12/13/14` & Điều khiển Tự do trên Area 1).**  
-> **Kiểm chứng cuối:** `dotnet build E:\PostGitHub\AOPrivateServer\AOPrivateServer.sln` đạt **`0 Warning(s), 0 Error(s)`**; phiên chạy cuối trên MuMu 12 (`task-4767` + `task-4769`) ghi nhận **`0` `[CATCH-ALL]`**, **`0` `[ASSET MISS]`**, và **`0` exception** trong logcat Unity.  
+> **Cập nhật lúc:** 2026-12-12 00:25 (+07:00)  
+> **Trạng thái hiện tại:** **ĐÃ KHẮC PHỤC ĐỦ 10 VẤN ĐỀ CHUẨN OG & HOÀN THIỆN HỆ THỐNG DÃ NGOẠI ALBUS (`00_field_title`, đồ tân thủ `30029999`, trigger `Battle_002`, 35 BGM, 2,439 Icons, không ép nhận Ch.2, party khởi đầu 1 nhân vật, khay item `LIM=2` rỗng, bỏ đồng hồ vương miện ảo, toàn bộ API dã ngoại `gimmick/Activate`, `item/Heal|Cure|Sprinkle`, `npc/quest/Talk`, `inventory/Summary|Drop`, `battle/Join`, `party/member/Show`, AreaDrops & session map) + RESET SẠCH DB & CLIENT PLAYERPREFS.**  
+> **Kiểm chứng cuối:** `dotnet build E:\PostGitHub\AOPrivateServer\AOPrivateServer.sln` đạt **`0 Warning(s), 0 Error(s)`** trong `12.22s`; smoke-test `AOPrivateServer.exe` đạt `/health` `200 OK`, `[ASSET OVERLAY]` `entries=8974 (custom=5069, omittedMissing=10278)`, `custom=5062` bundles trên đĩa, các bundle `Sound/Music/m27_normalbattle.dat`, `Icon/Item/icon_item_10490001.dat`, `Icon/Item/icon_item_30029999.dat`, `Game/UI/MapArea/UI_Field_Title/00_field_title.dat` đều trả `200` chuẩn `UnityFS` qua `GET /assets/...`; `ao_private.db` đã xóa sạch (`BinDbExists=False`, `SrcDbExists=False`), `jp.nhnpa.SJAO.v2.playerprefs.xml` không còn trên MuMu (`su 0 ls -la`), `MuMuCachesCount=4282` giữ nguyên vẹn. *(Sẵn sàng để người dùng mở Launcher & playtest lại từ Tạo nhân vật tới Map Albus.)*  
 > **Tài liệu liên quan:** Kế hoạch chi tiết ([docs/tutorial_ch1_plan.md](file:///E:/PostGitHub/AOPrivateServer/docs/tutorial_ch1_plan.md)) | Báo cáo phiên ([docs/session_report.md](file:///E:/PostGitHub/AOPrivateServer/docs/session_report.md)).
 
 ---
@@ -36,14 +36,15 @@
 | **ADB Ports** | `127.0.0.1:16416` | Lưu ý dùng `adb.exe -P 5037 nodaemon server` khi chạy từ automation để giữ `forward tcp:27042` & `reverse tcp:18180` không bị drop giữa các lệnh. |
 | **Patch Boehm GC** | `scripts/patch_mumu_libil2cpp.py` | Đã vá 6 offset ARM64 trên đĩa (`/data/local/tmp/libil2cpp.so.orig` là backup gốc) + fallback trong `hooks/ao_frida_hook.js`. |
 | **Frida** | PC `16.7.19` / MuMu `/data/local/tmp/frida-server` | **Không nâng lên Frida 17**. |
-| **SQLite DB hiện tại** | `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` | **Player ID=1** (`AO854425`, `NA=パーズ`, `GEN=2`).<br>**`player_tutorials`:** `[1, 5, 16, 17, 18, 19, 20, 24, 25, 26, 29, 44]` (**`12` flag đã xong**).<br>**`Quests`:** `100001001` (`STT=4, STP=3, CLR=1`), `100002001` (`出会い`, `STT=3, STP=2, CLR=0`), `300001003` (`STT=3, STP=2`), `300001001` (`STT=2, STP=1`), `300001002` (`STT=2, STP=1`).<br>**`Presents`:** `[]` (`1001` đã nhận xong, Call `11,000`). **KHÔNG xóa DB này nếu tiếp tục chơi từ Chương 2.** |
+| **SQLite DB & Client Prefs hiện tại** | `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db`<br>`/data/data/jp.nhnpa.SJAO/shared_prefs/jp.nhnpa.SJAO.v2.playerprefs.xml` | **ĐÃ RESET CẢ 2 (`BinDbExists=False`, `SrcDbExists=False`, `v2.playerprefs.xml` đã xóa)** để vào thẳng Tạo nhân vật 3D với dữ liệu khởi đầu chuẩn OG (đồ tân thủ `30029999`, 1 nhân vật chính, `ITM.MANU.LIM=2` rỗng, `SkipForceTutorial=false`, `MuMuCachesCount=4282` nguyên vẹn). |
+| **UI Launcher (WinForms)** | [Launch-AOServer.bat](file:///E:/PostGitHub/AOPrivateServer/Launch-AOServer.bat)<br>[AOPrivateServer.Launcher](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/AOPrivateServer.Launcher.csproj) | Desktop `.NET 9` WinForms Control Center (`AutoScaleMode.Dpi`, button tự giãn không cắt chữ): `Start All & Play`, `Stop All`, Server (`Start`/`Stop`/`Restart`/`Rebuild`/`/health`/Port/`SkipForceTutorial`), MuMu & Frida (`Auto-Detect`/`Mở MuMu`/`Setup ADB & Frida`/`Spawn`/`Attach`/`Force-Stop`/`Xóa Client Prefs`), SQLite (`Backup`/`Restore`/`Reset Data` tự xóa luôn `v2.playerprefs.xml`), và 3 tab log UTF-8. |
 
 ---
 
 ## 4. Tóm tắt Kỹ thuật & Các Fix Đã Đưa vào Source
 
 1. **`AoAssetStore` & Custom Bundles (`CustomBundles` + `scripts/build_tutorial_bundles.py`):**
-   * Đã đóng gói **`2,588` custom bundles** / **`6,495` manifest entries** (`custom=2590`, `omittedMissing=12757`), bao gồm voice JP (`571/571`), ADV scripts, textures và **`126` bundle `ADV_Still_Texture`**.
+   * Đã đóng gói **`5,062` custom bundles** / **`8,974` manifest entries** (`custom=5069`, `omittedMissing=10278`), bao gồm voice JP (`571/571`), **`35` BGM (`Sound/Music/*`)**, **`2,439` Icon bundles** (`Icon/Item/`, `Icon/Item_S/`, `Icon/Enemy/`, `Icon/Wealth/`), `00_field_title` (`UI_Field_Title` chuẩn `アカデミー / 王立学術学園`), trigger `Battle_002` dời sang đông cầu, ADV scripts, textures và **`126` bundle `ADV_Still_Texture`**.
 2. **Protocol & Gameplay Fixes (`src/AOPrivateServer/Protocol/`, `Program.cs`, `Game/PlayerStateService.cs`):**
    * **M4 Alchemy (`PlayerStateService.cs`):** Loại bỏ công thức CBT-only `10890001` gây NRE `RecipeListWindow.<GetNewRecipeNum>m__4`.
    * **Area 1 Load (`Program.cs` & `PlayerStateService.cs`):** Bổ sung `PTY`, `WTH`, `GT`, `PNT`, `ALC`, `INV` trong `BuildFieldEnterPayload`; thêm `LoadEnemyLookup` + `ResolveEnemyDf` từ `enemy.json` và lọc boss event `pos >= 100_000` trong `ParseSpawnListForArea` (`SPT=52, ENS=30, GIM=11, NPC=9`).
@@ -72,10 +73,16 @@ Lưu tại [docs/screenshots/](file:///E:/PostGitHub/AOPrivateServer/docs/screen
 
 ---
 
-## 6. Lệnh Khởi chạy Nhanh (Nếu Tiếp tục Mở Rộng Sang Chương 2+)
+## 6. Cách Khởi chạy (Qua UI Launcher hoặc Lệnh Nhanh)
 
+### Cách A — Dùng UI Launcher (Khuyên dùng)
+1. Double-click **`E:\PostGitHub\AOPrivateServer\Launch-AOServer.bat`** (hoặc chạy `dotnet run --project E:\PostGitHub\AOPrivateServer\src\AOPrivateServer.Launcher`).
+2. Bấm **`▶ Start All & Play`** để tự động nhận MuMu 12 -> cấu hình `adb reverse`/`forward` + `frida-server` -> bật `AOPrivateServer` -> chờ `/health` -> khởi chạy game kèm Frida hook.
+3. Khi cần test lại từ bước Tạo nhân vật, bấm **`Reset Data (Tạo lại NV)`** trên giao diện — Launcher sẽ tự dừng Server/Game, xóa `ao_private.db` (tùy chọn backup) **và** xóa file `jp.nhnpa.SJAO.v2.playerprefs.xml` trên MuMu (reset cờ `FIRST_GEN_CHOOSED` + `USERID/UUID`, giữ nguyên 100% thư mục `Caches`). Có thể bấm **`Xóa Client Prefs`** riêng nếu chỉ muốn reset PlayerPrefs trên MuMu.
+
+### Cách B — Lệnh Thủ công (PowerShell)
 ```powershell
-# 1. Giữ ADB server ổn định + kết nối MuMu 12 Clone 1 + port forward/reverse + frida-server
+# 1. Kết nối MuMu 12 Clone 1 + port forward/reverse + frida-server
 $adb = "E:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe"
 & $adb connect 127.0.0.1:16416
 & $adb -s 127.0.0.1:16416 reverse tcp:18180 tcp:18180

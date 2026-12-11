@@ -38,6 +38,7 @@ from UnityPy.streams import EndianBinaryReader
 
 DEFAULT_CACHE_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches")
 DEFAULT_ADV_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\adv")
+DEFAULT_MUSICS_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\musics")
 DEFAULT_VOICES_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\voices")
 DEFAULT_SPAWN_99 = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt")
 DEFAULT_TUTORIAL_IMG_DIR = Path(r"E:\PostGitHub\AO\Assets\Resources\tutorial")
@@ -46,6 +47,9 @@ DEFAULT_STILL_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\publ
 DEFAULT_FIELD_TITLE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\field_title\Texture2D")
 DEFAULT_GACHA_BANNER_PNG = Path(r"E:\PostGitHub\AO\Assets\Resources\AssetBundles\ui\banner\banner_gacha_tutorial_l.png")
 DEFAULT_CHARA_ICON_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\icon_chara\Texture2D")
+DEFAULT_ASSETSTUDIO_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetStudioExport\Texture2D")
+DEFAULT_ASSETRIPPER_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\Texture2D")
+DEFAULT_UNPACK_IMG_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img")
 DEFAULT_OUT_DIR = Path(r"E:\PostGitHub\AOPrivateServer\CustomBundles")
 DEFAULT_VERSION_LIST = Path(
     r"C:\Users\DELL\.gemini\antigravity\brain\a0c34c44-2b99-4d66-8777-bf42b2938bfa\scratch\version_list.json"
@@ -332,6 +336,45 @@ def build_chara_icon_bundles(
     return len(results)
 
 
+def _compose_academy_field_title_atlas(src_00: Image.Image, tpl_01: Image.Image) -> Image.Image:
+    """Repack 00_Field_Title.png into 01_Field_Title UIAtlas UV layout:
+      - Field_Tex_01: (0, 512, 910, 512) -> opaque Sky + Mountains + Academy castle
+      - Field_Tex_02: (0, 223, 512, 288) -> clouds strip
+      - Field_Tex_03: (0, 71, 300, 151)  -> starburst
+      - area_name_base3 & Test preserved from template 01_Field_Title.
+    """
+    src = src_00.convert("RGBA")
+    atlas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    tpl = tpl_01.convert("RGBA")
+
+    # Preserve area_name_base3 (0, 67, 13, 3) and Test (911, 924, 100, 100) from 01_Field_Title template
+    atlas.paste(tpl.crop((0, 65, 20, 72)), (0, 65))
+    atlas.paste(tpl.crop((910, 890, 1024, 1024)), (910, 890))
+
+    # Field_Tex_01 (0, 512, 910, 512): Opaque sky/mountain backdrop + alpha-composited Academy castle
+    sky_bg = src.crop((0, 160, 500, 480)).resize((910, 512), Image.Resampling.LANCZOS).convert("RGBA")
+    # Force full alpha on sky_bg so Black fade-mask in 01_Field_Title animates uniformly
+    r, g, b, _ = sky_bg.split()
+    sky_bg = Image.merge("RGBA", (r, g, b, Image.new("L", sky_bg.size, 255)))
+
+    castle = src.crop((0, 484, 1024, 1024))
+    castle_h = round(castle.height * (910.0 / castle.width))
+    castle_resized = castle.resize((910, castle_h), Image.Resampling.LANCZOS)
+    painting = sky_bg.copy()
+    painting.alpha_composite(castle_resized, (0, 512 - castle_h))
+    atlas.paste(painting, (0, 512))
+
+    # Field_Tex_02 (0, 223, 512, 288): Clouds strip
+    clouds = src.crop((500, 270, 1012, 483)).resize((512, 288), Image.Resampling.LANCZOS)
+    atlas.paste(clouds, (0, 223))
+
+    # Field_Tex_03 (0, 71, 300, 151): Starburst
+    star = src.crop((501, 115, 760, 295)).resize((300, 151), Image.Resampling.LANCZOS)
+    atlas.paste(star, (0, 71))
+
+    return atlas
+
+
 def build_field_title_bundles(
     cache_dir: Path,
     field_title_dir: Path,
@@ -346,15 +389,17 @@ def build_field_title_bundles(
         return 0
     tpl_bytes = tpl_path.read_bytes()
 
-    academy_labels = {
-        "Txt_01_Lab": "ア",
-        "Txt_02_Lab": "カ",
-        "Txt_03_Lab": "デ",
-        "Txt_04_Lab": "ミ",
-        "Txt_05_Lab": "ー",
-        "Txt_06_Lab": "",
-        "Field_Title02_Txt_Lab": "王立学術学園",
-        "Field_Title03_Txt_Lab": "王立学術学園",
+    # Exact mapping from active 01_Field_Title labels ("オ","ル","ビ","ュ","ー","ス" on Txt_02..Txt_06)
+    # to "ア","カ","デ","ミ","ー" + subtitle "王立学術学園"
+    academy_text_map = {
+        "オ": "ア",
+        "ル": "カ",
+        "ビ": "デ",
+        "ュ": "",
+        "ー": "ミ",
+        "ス": "ー",
+        "白き芽吹きの地": "王立学術学園",
+        "はくれんりょう": "アカデミー",
     }
 
     built = 0
@@ -371,37 +416,27 @@ def build_field_title_bundles(
         asset_container = f"assets/assetbundles/{vl_path.lower()}.prefab"
         env = UnityPy.load(tpl_bytes)
 
-        go_names: dict[int, str] = {}
-        for obj in env.objects:
-            if obj.type.name == "GameObject":
-                go = obj.read()
-                go_names[obj.path_id] = go.m_Name
-
-        img = Image.open(png_path).convert("RGBA")
+        src_img = Image.open(png_path).convert("RGBA")
         for obj in env.objects:
             if obj.type.name == "Texture2D":
                 d = obj.read()
                 if d.m_Name == "01_Field_Title":
-                    d.m_Name = f"{xx}_Field_Title"
-                    d.image = img
+                    if xx == "00":
+                        composed = _compose_academy_field_title_atlas(src_img, d.image)
+                        d.m_Name = "00_Field_Title"
+                        d.image = composed
+                    else:
+                        d.m_Name = f"{xx}_Field_Title"
+                        d.image = src_img
                     d.save()
             elif obj.type.name == "MonoBehaviour" and xx == "00":
                 try:
                     tree = obj.read_typetree()
                 except Exception:
                     continue
-                if "mText" in tree:
-                    go_pid = tree.get("m_GameObject", {}).get("m_PathID", 0)
-                    go_name = go_names.get(go_pid, "")
-                    if go_name in academy_labels:
-                        tree["mText"] = academy_labels[go_name]
-                        obj.save_typetree(tree)
-                    elif tree["mText"] == "白き芽吹きの地":
-                        tree["mText"] = "王立学術学園"
-                        obj.save_typetree(tree)
-                    elif tree["mText"] == "はくれんりょう":
-                        tree["mText"] = "アカデミー"
-                        obj.save_typetree(tree)
+                if "mText" in tree and tree["mText"] in academy_text_map:
+                    tree["mText"] = academy_text_map[tree["mText"]]
+                    obj.save_typetree(tree)
             elif obj.type.name == "AssetBundle":
                 tree = obj.read_typetree()
                 tree["m_Name"] = lower_dat
@@ -523,12 +558,12 @@ def build_maparea_99_001(
     # Exact positions verified from MapArea_99_001.prefab:
     #   PickUp_001: (-7.52, 0.5, -1.0)   eTutorialCondition.Pickup001 = 2 (south of spawn z=2.0)
     #   PickUp_004: ( 0.22, 0.5, -10.91) eTutorialCondition.Pickup004 = 16, Prev=2, Next=1
-    #   Battle_002: ( 8.73, 0.5, -9.63)  eTutorialCondition.Battle002 = 12, Prev=15, Next=-1
+    #   Battle_002: (10.60, 0.5, -9.63)  eTutorialCondition.Battle002 = 12, Prev=15, Next=-1 (past eastern bridge edge)
     #   Battle_004: (25.25, 0.5, -3.91)  eTutorialCondition.Battle004 = 10, Prev=8,  Next=-1
     coll_specs = [
         (154, 1657, 1907, "PickUp_001", (-7.52, 0.5, -1.0), (6.0, 4.0, 4.0), 2, -1, -1),
         (38, 1632, 1845, "PickUp_004", (0.22, 0.5, -10.91), (5.0, 4.0, 5.0), 16, 2, 1),
-        (119, 1650, 1888, "Battle_002", (8.73, 0.5, -9.63), (6.0, 4.0, 8.0), 12, 15, -1),
+        (119, 1650, 1888, "Battle_002", (10.60, 0.5, -9.63), (2.2, 4.0, 7.0), 12, 15, -1),
         (155, 1658, 1908, "Battle_004", (25.25, 0.5, -3.91), (8.0, 4.0, 8.0), 10, 8, -1),
     ]
 
@@ -788,10 +823,218 @@ def build_adv_voice_bundles(
     return real_count, silent_count
 
 
+def _pack_single_resource_texture2d(job: tuple[str, Path, bytes, Path, str, str]) -> tuple[str, dict]:
+    vl_path, png_path, tpl_bytes, out_dir, tex_name, container_dir = job
+    rel_dat = f"{vl_path}.dat"
+    out_name = md5_hex(rel_dat)
+    lower_dat = rel_dat.lower()
+    asset_container = f"{container_dir}/{tex_name.lower()}.png"
+
+    env = UnityPy.load(tpl_bytes)
+    img = Image.open(png_path).convert("RGBA")
+
+    for obj in env.objects:
+        if obj.type.name == "Texture2D":
+            d = obj.read()
+            d.m_Name = tex_name
+            d.image = img
+            d.save()
+        elif obj.type.name == "AssetBundle":
+            tree = obj.read_typetree()
+            tree["m_Name"] = lower_dat
+            tree["m_AssetBundleName"] = lower_dat
+            tree["m_Container"] = [[asset_container, pair[1]] for pair in tree["m_Container"]]
+            obj.save_typetree(tree)
+
+    rename_single_cab(env, lower_dat)
+    out_bytes = env.file.save(packer="lz4")
+    (out_dir / out_name).write_bytes(out_bytes)
+    return vl_path, {
+        "md5File": out_name,
+        "contentHash": md5_hex(out_bytes),
+        "size": len(out_bytes),
+        "timing": 0,
+        "required": 0,
+    }
+
+
+def build_icon_bundles(
+    cache_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> dict[str, int]:
+    """Pack missing Icon/Item, Icon/Item_S, Icon/Enemy, and Icon/Wealth bundles from local PNG dumps."""
+    png_index: dict[str, Path] = {}
+    search_roots = [
+        DEFAULT_ASSETSTUDIO_TEX_DIR,
+        DEFAULT_ASSETRIPPER_TEX_DIR,
+        DEFAULT_UNPACK_IMG_DIR / "icon_item_s",
+        DEFAULT_UNPACK_IMG_DIR / "icon_s",
+        DEFAULT_UNPACK_IMG_DIR / "enemy_tex",
+        DEFAULT_UNPACK_IMG_DIR / "icon_item01",
+    ]
+    for root in search_roots:
+        if not root.exists():
+            continue
+        for png in root.rglob("*.png"):
+            k = png.stem.lower()
+            if k not in png_index:
+                png_index[k] = png
+
+    def find_cached_template(prefix: str, preferred_rel: str | None = None) -> bytes | None:
+        if preferred_rel and (cache_dir / md5_hex(preferred_rel)).exists():
+            return (cache_dir / md5_hex(preferred_rel)).read_bytes()
+        for vl_p in sorted(vl_all_paths.values()):
+            if vl_p.startswith(prefix):
+                cand = cache_dir / md5_hex(f"{vl_p}.dat")
+                if cand.exists():
+                    return cand.read_bytes()
+        return None
+
+    categories = [
+        ("Icon/Item/", find_cached_template("Icon/Item/", "Icon/Item/icon_item_20090001.dat"), "assets/assetbundles/icon/item"),
+        ("Icon/Item_S/", find_cached_template("Icon/Item_S/", "Icon/Item_S/icon_item_s_10490015.dat"), "assets/assetbundles/icon/item_s"),
+        ("Icon/Enemy/", find_cached_template("Icon/Enemy/"), "assets/assetbundles/icon/enemy"),
+        ("Icon/Wealth/", find_cached_template("Icon/Wealth/"), "assets/resources/icon/wealth"),
+    ]
+
+    jobs: list[tuple[str, str, Path, bytes, Path, str, str]] = []
+    for prefix, tpl_bytes, container_dir in categories:
+        if tpl_bytes is None:
+            continue
+        for vl_path in sorted(vl_all_paths.values()):
+            if not vl_path.startswith(prefix):
+                continue
+            out_name = md5_hex(f"{vl_path}.dat")
+            if (cache_dir / out_name).exists():
+                continue
+
+            stem = vl_path.rsplit("/", 1)[-1]
+            low = stem.lower()
+            png_path = png_index.get(low)
+            if png_path is None and low.startswith("icon_item_"):
+                png_path = png_index.get("icon_item_s_" + low[len("icon_item_"):])
+            elif png_path is None and low.startswith("icon_enemy_"):
+                png_path = png_index.get("enemy_tex_" + low[len("icon_enemy_"):])
+            if png_path is None:
+                continue
+
+            jobs.append((prefix, vl_path, png_path, tpl_bytes, out_dir, stem, container_dir))
+
+    counts: dict[str, int] = {}
+    if not jobs:
+        return counts
+
+    def run_job(j):
+        prefix, vl_path, png_path, tpl_bytes, out_d, stem, container_dir = j
+        vp, entry = _pack_single_resource_texture2d((vl_path, png_path, tpl_bytes, out_d, stem, container_dir))
+        return prefix, vp, entry
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for prefix, vp, entry in ex.map(run_job, jobs):
+            manifest[vp] = entry
+            counts[prefix] = counts.get(prefix, 0) + 1
+    return counts
+
+
+def build_bgm_bundles(
+    cache_dir: Path,
+    musics_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> int:
+    """Build real PCM16 AudioClip bundles from JP .m4a BGMs for missing Sound/Music/* tracks."""
+    tpl_path = cache_dir / md5_hex("Sound/Music/m21_victorytheme.dat")
+    if not tpl_path.exists():
+        raise FileNotFoundError(f"Missing BGM template bundle: {tpl_path}")
+    if not musics_dir.exists():
+        return 0
+    tpl_bytes = tpl_path.read_bytes()
+
+    music_map = {p.stem.lower(): p for p in musics_dir.glob("*.m4a")}
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+
+    jobs: list[tuple[str, str, str, str, Path]] = []
+    for vl_path in sorted(vl_all_paths.values()):
+        if not vl_path.lower().startswith("sound/music/"):
+            continue
+        rel_dat = f"{vl_path}.dat"
+        out_name = md5_hex(rel_dat)
+        if (cache_dir / out_name).exists():
+            continue
+        clip_name = vl_path.rsplit("/", 1)[-1]
+        m4a_path = music_map.get(clip_name.lower())
+        if m4a_path is None:
+            continue
+        jobs.append((vl_path, rel_dat.lower(), out_name, m4a_path.stem, m4a_path))
+
+    if not jobs:
+        return 0
+
+    def build_one(job: tuple[str, str, str, str, Path]) -> tuple[str, dict]:
+        vl_path, lower_dat, out_name, clip_name, m4a_path = job
+        fsb_pcm, nsamp, sr, _ = build_fsb5_pcm16_from_m4a(
+            ffmpeg_exe, m4a_path, lower_dat.encode("utf-8"), sample_rate=24000, freq_idx=6
+        )
+        new_cab = "CAB-" + md5_hex(lower_dat)
+
+        env = UnityPy.load(tpl_bytes)
+        for obj in env.objects:
+            if obj.type.name == "AudioClip":
+                t = obj.read_typetree()
+                t["m_Name"] = clip_name
+                t["m_Frequency"] = sr
+                t["m_Channels"] = 1
+                t["m_BitsPerSample"] = 16
+                t["m_Length"] = nsamp / float(sr)
+                t["m_CompressionFormat"] = 0
+                t["m_Resource"]["m_Source"] = f"archive:/{new_cab}/{new_cab}.resource"
+                t["m_Resource"]["m_Offset"] = 0
+                t["m_Resource"]["m_Size"] = len(fsb_pcm)
+                obj.save_typetree(t)
+            elif obj.type.name == "AssetBundle":
+                t = obj.read_typetree()
+                t["m_Name"] = lower_dat
+                t["m_AssetBundleName"] = lower_dat
+                t["m_Container"] = [
+                    [f"assets/assetbundles/{vl_path.lower()}.wav", pair[1]]
+                    for pair in t["m_Container"]
+                ]
+                obj.save_typetree(t)
+
+        old_sf_key = [k for k in env.file.files if not k.endswith(".resource")][0]
+        old_res_key = old_sf_key + ".resource"
+        sf = env.file.files.pop(old_sf_key)
+        sf.name = new_cab
+        env.file.files[new_cab] = sf
+        old_res = env.file.files.pop(old_res_key)
+        new_res = EndianBinaryReader(fsb_pcm)
+        new_res.flags = getattr(old_res, "flags", 0)
+        env.file.files[new_cab + ".resource"] = new_res
+
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        return vl_path, {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for vp, entry in pool.map(build_one, jobs):
+            manifest[vp] = entry
+    return len(jobs)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--adv-dir", type=Path, default=DEFAULT_ADV_DIR)
+    parser.add_argument("--musics-dir", type=Path, default=DEFAULT_MUSICS_DIR)
     parser.add_argument("--voices-dir", type=Path, default=DEFAULT_VOICES_DIR)
     parser.add_argument("--spawn99", type=Path, default=DEFAULT_SPAWN_99)
     parser.add_argument("--img-dir", type=Path, default=DEFAULT_TUTORIAL_IMG_DIR)
@@ -844,6 +1087,12 @@ def main() -> None:
         args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest
     )
     print(f"Built {vo_real + vo_silent} Tutorial/Ch.1/Ch.2 ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
+
+    bgm_count = build_bgm_bundles(args.cache_dir, args.musics_dir, args.out_dir, vl_all_paths, manifest)
+    print(f"Built {bgm_count} missing BGM AudioClip bundles (including normal battle / tutorial themes).")
+
+    icon_counts = build_icon_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
+    print(f"Built missing Icon bundles: {icon_counts} (total={sum(icon_counts.values())}).")
 
     manifest_out = {
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

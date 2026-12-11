@@ -29,14 +29,27 @@ public sealed class PlayerStateService
 {
     private const string SpawnListDir = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList";
     private const string EnemyMasterPath = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\master\enemy.json";
+    private const string AreaDetailMasterPath = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\master\areaDetail.json";
+    private const string ItemMasterPath = @"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\master\item.json";
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = false };
     private static readonly Lazy<(HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind)> EnemyLookup = new(LoadEnemyLookup);
+    private static readonly Lazy<Dictionary<int, int[]>> AreaDropsLookup = new(LoadAreaDropsLookup);
+    private static readonly Lazy<Dictionary<int, int>> ItemCategoryLookup = new(LoadItemCategoryLookup);
+
+    private sealed class FieldSessionState
+    {
+        public HashSet<int> PickedSpots { get; } = [];
+        public HashSet<int> ActivatedGimmicks { get; } = [];
+        public HashSet<int> KilledEnemies { get; } = [];
+    }
 
     private readonly PlayerDatabase _db;
     private readonly object _lock = new();
     private readonly Dictionary<long, PlayerGameState> _states = new();
     private readonly ConcurrentDictionary<long, int> _roomToArea = new();
     private readonly ConcurrentDictionary<long, int> _playerCurrentArea = new();
+    private readonly ConcurrentDictionary<(long PlayerId, int AreaId), FieldSessionState> _fieldSessions = new();
+    private readonly ConcurrentDictionary<long, DateTime> _fairyPowderExpiryUtc = new();
     private readonly ConcurrentDictionary<long, (int SpotNo, int EnemyDf, int Level)> _activeBattleEnemy = new();
     private readonly ConcurrentDictionary<int, FieldDataPayload> _spawnTemplateCache = new();
 
@@ -45,23 +58,77 @@ public sealed class PlayerStateService
         _db = db;
     }
 
-    private static string NowExprUtcPlus11() => DateTime.UtcNow.AddHours(11).ToString("yyyy-MM-dd HH:mm:ss");
     private static string NowJstString() => DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss");
+    private static string ToJstString(DateTime utc) => utc.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss");
 
-    private static int GetItemCategory(int df) => df switch
+    private static int GetItemCategory(int df) =>
+        ItemCategoryLookup.Value.TryGetValue(df, out var categ)
+            ? categ
+            : df switch
+            {
+                10200001 or 10340001 or 10350001 => 13,
+                10490001 => 12,
+                >= 10300000 and < 10600000 => 12,
+                >= 10000000 and < 20000000 => 11,
+                >= 20000000 and < 30000000 => 20,
+                >= 30010000 and < 30020000 => 31,
+                >= 30020000 and < 40000000 => 32,
+                >= 40000000 and < 50000000 => 40,
+                >= 50000000 => 50,
+                _ => 11
+            };
+
+    private static Dictionary<int, int[]> LoadAreaDropsLookup()
     {
-        >= 10000000 and < 10300000 => 11, // Materials / herbs / ore (note 10200001 Uni is 13, 10710001/10920001 are 11)
-        10340001 or 10350001 => 13,       // Attack / Battle items
-        10490001 => 12,                   // Healing Salve
-        >= 10300000 and < 10600000 => 12,
-        >= 10600000 and < 20000000 => 11,
-        >= 20000000 and < 30000000 => 20, // Weapons
-        >= 30010000 and < 30020000 => 31, // Headgear
-        >= 30020000 and < 40000000 => 32, // Armor / Costume
-        >= 40000000 and < 50000000 => 40, // Accessories
-        >= 50000000 => 50,                // Growth / EXP potions
-        _ => 11
-    };
+        var map = new Dictionary<int, int[]>();
+        if (!File.Exists(AreaDetailMasterPath)) return map;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(AreaDetailMasterPath));
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Array) continue;
+                foreach (var el in prop.Value.EnumerateArray())
+                {
+                    if (!el.TryGetProperty("iAreaID", out var idEl) || !idEl.TryGetInt32(out var areaId)) continue;
+                    if (!el.TryGetProperty("iItemIDList", out var arrEl) || arrEl.ValueKind != JsonValueKind.Array) continue;
+                    var list = arrEl.EnumerateArray()
+                        .Select(x => x.TryGetInt32(out var v) ? v : 0)
+                        .Where(v => v > 0)
+                        .ToArray();
+                    if (list.Length > 0) map[areaId] = list;
+                }
+                break;
+            }
+        }
+        catch { }
+        return map;
+    }
+
+    private static Dictionary<int, int> LoadItemCategoryLookup()
+    {
+        var map = new Dictionary<int, int>();
+        if (!File.Exists(ItemMasterPath)) return map;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(ItemMasterPath));
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Array) continue;
+                foreach (var el in prop.Value.EnumerateArray())
+                {
+                    if (el.TryGetProperty("DF", out var dfEl) && dfEl.TryGetInt32(out var df)
+                        && el.TryGetProperty("CATEG", out var catEl) && catEl.TryGetInt32(out var categ))
+                    {
+                        map[df] = categ;
+                    }
+                }
+                break;
+            }
+        }
+        catch { }
+        return map;
+    }
 
     private static bool IsEquipCategory(int categ) => categ is >= 20 and <= 49;
 
@@ -339,6 +406,11 @@ public sealed class PlayerStateService
             _states.Remove(playerId);
             _playerCurrentArea.TryRemove(playerId, out _);
             _activeBattleEnemy.TryRemove(playerId, out _);
+            _fairyPowderExpiryUtc.TryRemove(playerId, out _);
+            foreach (var k in _fieldSessions.Keys.Where(x => x.PlayerId == playerId).ToList())
+            {
+                _fieldSessions.TryRemove(k, out _);
+            }
             _db.ResetPlayer(playerId);
         }
     }
@@ -350,6 +422,8 @@ public sealed class PlayerStateService
             _states.Clear();
             _roomToArea.Clear();
             _playerCurrentArea.Clear();
+            _fieldSessions.Clear();
+            _fairyPowderExpiryUtc.Clear();
             _activeBattleEnemy.Clear();
             _db.ResetAllPlayers();
         }
@@ -368,11 +442,7 @@ public sealed class PlayerStateService
                 hero.NA = mk.NAME;
                 hero.MK = mk;
             }
-            var uniform = s.Inventory.EQU?.FirstOrDefault(x => x.ID == 23);
-            if (uniform is not null)
-            {
-                uniform.DF = mk.GEN == 1 ? 30020001 : 30020002;
-            }
+            // OG starts Protagonist in Rookie T-shirt & Shorts (30029999) for both genders; preserve it cleanly.
             SaveLocked(acc.Id, s);
         }
     }
@@ -458,6 +528,8 @@ public sealed class PlayerStateService
             var rid = ++s.NextRoomId;
             var actualArea = areaId > 0 ? areaId : 1;
             _roomToArea[rid] = actualArea;
+            // New field excursion respawns spots/gimmicks/enemies freshly
+            _fieldSessions[(acc.Id, actualArea)] = new FieldSessionState();
             SaveLocked(acc.Id, s);
             return new ExploreRoomCreateData
             {
@@ -469,18 +541,61 @@ public sealed class PlayerStateService
 
     public int ResolveRoomArea(long rid) => _roomToArea.TryGetValue(rid, out var areaId) ? areaId : 1;
 
-    public FieldDataPayload BuildFieldData(int areaId)
+    private string ResolveFairyPowderExpr(long playerId) =>
+        _fairyPowderExpiryUtc.TryGetValue(playerId, out var expiryUtc) && expiryUtc > DateTime.UtcNow
+            ? ToJstString(expiryUtc)
+            : string.Empty;
+
+    public FieldDataPayload BuildFieldData(int areaId, long playerId = 0)
     {
         var key = areaId > 0 ? areaId : 1;
         var cached = _spawnTemplateCache.GetOrAdd(key, ParseSpawnListForArea);
-        // Return copy with refreshed EXPR timestamp
+        FieldSessionState? fs = null;
+        if (playerId > 0)
+        {
+            _fieldSessions.TryGetValue((playerId, key), out fs);
+        }
+
+        var spt = cached.SPT.Select(p => new PickupSpotData
+        {
+            NO = p.NO,
+            POS = p.POS,
+            KILL = fs is not null && fs.PickedSpots.Contains(p.NO) ? 1 : 0,
+            ICON = p.ICON,
+            TL = p.TL,
+            PK = p.PK
+        }).ToArray();
+
+        var gim = cached.GIM.Select(g =>
+        {
+            var act = fs is not null && fs.ActivatedGimmicks.Contains(g.NO);
+            return new GimmickSpotData
+            {
+                NO = g.NO,
+                POS = g.POS,
+                DF = g.DF,
+                STA = act ? 1 : g.STA,
+                KILL = act ? 1 : 0
+            };
+        }).ToArray();
+
+        var ens = cached.ENS.Select(e => new EnemySpotData
+        {
+            NO = e.NO,
+            POS = e.POS,
+            DF = e.DF,
+            LV = e.LV,
+            RP = e.RP,
+            KILL = fs is not null && fs.KilledEnemies.Contains(e.NO) ? 1 : 0
+        }).ToArray();
+
         return new FieldDataPayload
         {
-            SPT = cached.SPT,
-            GIM = cached.GIM,
-            ENS = cached.ENS,
+            SPT = spt,
+            GIM = gim,
+            ENS = ens,
             NPC = cached.NPC,
-            EXPR = NowExprUtcPlus11()
+            EXPR = playerId > 0 ? ResolveFairyPowderExpr(playerId) : string.Empty
         };
     }
 
@@ -638,17 +753,24 @@ public sealed class PlayerStateService
             GIM = [.. gim],
             ENS = [.. ens],
             NPC = [.. npc],
-            EXPR = NowExprUtcPlus11()
+            EXPR = string.Empty
         };
     }
 
-    public (FieldDataPayload Field, QuestSummaryData? QuestDelta, UnlockAreaListData Areas) OnEnterField(PlayerAccount acc, int areaId)
+    public (FieldDataPayload Field, QuestSummaryData? QuestDelta, UnlockAreaListData Areas) OnEnterField(
+        PlayerAccount acc,
+        int areaId,
+        bool isReload = false)
     {
         var targetArea = areaId > 0 ? areaId : 1;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             _playerCurrentArea[acc.Id] = targetArea;
+            if (!isReload)
+            {
+                _fieldSessions.TryAdd((acc.Id, targetArea), new FieldSessionState());
+            }
 
             var areas = (s.Areas.LIST ?? []).ToList();
             if (!areas.Any(a => a.DF == targetArea))
@@ -678,7 +800,7 @@ public sealed class PlayerStateService
                     ch1.CLR = 1;
                     changedQuests.Add(ch1);
 
-                    GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems: null, changedQuests);
+                    GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems: null, changedQuests: null);
                 }
             }
 
@@ -686,8 +808,21 @@ public sealed class PlayerStateService
             QuestSummaryData? questDelta = changedQuests.Count > 0
                 ? new QuestSummaryData { LIST = [.. changedQuests] }
                 : null;
-            return (BuildFieldData(targetArea), questDelta, s.Areas);
+            return (BuildFieldData(targetArea, acc.Id), questDelta, s.Areas);
         }
+    }
+
+    private int ResolveDropItemDf(int areaId, int spotNo)
+    {
+        if (areaId == 99)
+        {
+            return (spotNo % 2 == 1) ? 10710001 : 10920001;
+        }
+        if (AreaDropsLookup.Value.TryGetValue(areaId, out var drops) && drops.Length > 0)
+        {
+            return drops[Math.Abs(spotNo) % drops.Length];
+        }
+        return (spotNo % 2 == 1) ? 10710001 : 10920001;
     }
 
     public (SpotPickData Data, InventoryListData InvAdd, InventoryListData FullInv) PickSpot(PlayerAccount acc, int spotNo, long useItemId)
@@ -701,9 +836,12 @@ public sealed class PlayerStateService
                 s.Inventory.CON?.RemoveAll(x => x.ID == useItemId);
             }
 
-            // Alternate OG tutorial herbs & morning dew (ヒース草 10710001 / 朝露の雫 10920001)
-            var itemDf = (spotNo % 2 == 1) ? 10710001 : 10920001;
-            var picked = CreateInventoryItem(++s.NextItemId, itemDf, 11, qty: 50, plc: 2, qtExp: 13090);
+            var areaId = _playerCurrentArea.TryGetValue(acc.Id, out var a) ? a : 99;
+            var fs = _fieldSessions.GetOrAdd((acc.Id, areaId), _ => new FieldSessionState());
+            fs.PickedSpots.Add(spotNo);
+
+            var itemDf = ResolveDropItemDf(areaId, spotNo);
+            var picked = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: 50, plc: 2, qtExp: 13090);
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(picked);
             SaveLocked(acc.Id, s);
@@ -724,6 +862,120 @@ public sealed class PlayerStateService
                 ]
             };
             return (data, MakeInvAdd(picked), s.Inventory);
+        }
+    }
+
+    public (GimmickActivateData Data, InventoryListData InvAdd) ActivateGimmick(PlayerAccount acc, int gimmickNo, long useItemId)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            if (useItemId > 0)
+            {
+                s.Inventory.RCK?.RemoveAll(x => x.ID == useItemId);
+                s.Inventory.CON?.RemoveAll(x => x.ID == useItemId);
+            }
+
+            var areaId = _playerCurrentArea.TryGetValue(acc.Id, out var a) ? a : 1;
+            var fs = _fieldSessions.GetOrAdd((acc.Id, areaId), _ => new FieldSessionState());
+            fs.ActivatedGimmicks.Add(gimmickNo);
+
+            var dropDf = ResolveDropItemDf(areaId, gimmickNo + 3);
+            var dropped = CreateInventoryItem(++s.NextItemId, dropDf, GetItemCategory(dropDf), qty: 50, plc: 2, qtExp: 13090);
+            s.Inventory.RCK ??= [];
+            s.Inventory.RCK.Add(dropped);
+            SaveLocked(acc.Id, s);
+
+            return (new GimmickActivateData { ACT = true }, MakeInvAdd(dropped));
+        }
+    }
+
+    public InventoryListData UseFieldHealOrCure(PlayerAccount acc, long[] itemIds)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            if (itemIds.Length > 0)
+            {
+                var set = itemIds.ToHashSet();
+                s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
+                s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
+            }
+            SaveLocked(acc.Id, s);
+            return s.Inventory;
+        }
+    }
+
+    public (ItemSprinkleData Data, InventoryListData Inventory) UseFieldSprinkle(PlayerAccount acc, long[] itemIds)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            if (itemIds.Length > 0)
+            {
+                var set = itemIds.ToHashSet();
+                s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
+                s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
+            }
+            var expiryUtc = DateTime.UtcNow.AddHours(1);
+            _fairyPowderExpiryUtc[acc.Id] = expiryUtc;
+            SaveLocked(acc.Id, s);
+            return (new ItemSprinkleData { EXPR = ToJstString(expiryUtc) }, s.Inventory);
+        }
+    }
+
+    public InventoryListData DropInventoryItems(PlayerAccount acc, long[] itemIds)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            if (itemIds.Length > 0)
+            {
+                var set = itemIds.ToHashSet();
+                s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
+                s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
+                s.Inventory.EQU?.RemoveAll(x => set.Contains(x.ID));
+            }
+            SaveLocked(acc.Id, s);
+            return s.Inventory;
+        }
+    }
+
+    public (QuestTalkData Data, QuestSummaryData? QuestDelta) NpcQuestTalk(PlayerAccount acc, int npcDf)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var q = s.Quests.FirstOrDefault(x => x.STT == 3 && x.TALK is { Length: > 0 });
+            if (q is null)
+            {
+                return (
+                    new QuestTalkData
+                    {
+                        QST = null,
+                        PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
+                    },
+                    null
+                );
+            }
+
+            foreach (var cond in q.TALK!)
+            {
+                cond.NOW = Math.Max(1, cond.BDR);
+            }
+            q.STT = 4; // EQuestSTT.Acheive
+            q.STP = 3; // EQuestSTP.OnAcheive
+            q.CLR = 1;
+            SaveLocked(acc.Id, s);
+
+            return (
+                new QuestTalkData
+                {
+                    QST = q,
+                    PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
+                },
+                new QuestSummaryData { LIST = [q] }
+            );
         }
     }
 
@@ -878,6 +1130,19 @@ public sealed class PlayerStateService
         }
     }
 
+    public BattleJoinData BuildBattleJoin(PlayerAccount acc, int battleSpotNo)
+    {
+        var start = StartBattle(acc, battleSpotNo);
+        return new BattleJoinData
+        {
+            ENM = start.ENM,
+            PT = start.PT,
+            PT_HOST = start.PT,
+            PT_ITEM = start.PT_ITEM,
+            PT_AI = start.PT_AI
+        };
+    }
+
     public (BattleFinishData Data, InventoryListData InvAdd, PartyInfoData Party, QuestSummaryData? QuestDelta, WealthListData Wealth)
         FinishBattle(PlayerAccount acc, BattleFinishRequest? req)
     {
@@ -896,10 +1161,18 @@ public sealed class PlayerStateService
                 s.Inventory.CON?.RemoveAll(i => usedIds.Contains(i.ID));
             }
 
+            if (spotNo > 0)
+            {
+                var fs = _fieldSessions.GetOrAdd((acc.Id, areaId), _ => new FieldSessionState());
+                fs.KilledEnemies.Add(spotNo);
+            }
+
             var isWolf = enemyDf is >= 300 and < 400;
-            var dropDf = isWolf ? 10710001 : 10350001;
-            var dropCateg = isWolf ? 11 : 13;
-            var dropItem = CreateInventoryItem(++s.NextItemId, dropDf, dropCateg, qty: 50, plc: 2);
+            var isPuni = enemyDf is >= 3100 and < 3200;
+            var dropDf = isWolf
+                ? 10710001
+                : (isPuni ? 10350001 : ResolveDropItemDf(areaId, Math.Max(1, spotNo + enemyDf)));
+            var dropItem = CreateInventoryItem(++s.NextItemId, dropDf, GetItemCategory(dropDf), qty: 50, plc: 2);
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(dropItem);
 
@@ -939,26 +1212,39 @@ public sealed class PlayerStateService
             }
 
             var achieves = new List<BattleFinishAchieveData>();
-            QuestSummaryData? questDelta = null;
-            var puniQuest = s.Quests.FirstOrDefault(q => q.DF == 300001003);
-            if (puniQuest is not null && puniQuest.STT == 3 && (!isWolf || areaId == 1))
+            var changedQuests = new List<QuestDetailData>();
+            foreach (var q in s.Quests)
             {
-                if (puniQuest.ENM is { Length: > 0 })
+                if (q.STT != 3 || q.ENM is not { Length: > 0 }) continue;
+                var qChanged = false;
+                foreach (var cond in q.ENM)
                 {
-                    puniQuest.ENM[0].NOW = Math.Min(puniQuest.ENM[0].BDR, puniQuest.ENM[0].NOW + killCount);
-                    if (puniQuest.ENM[0].NOW >= puniQuest.ENM[0].BDR)
-                    {
-                        puniQuest.STT = 4; // EQuestSTT.Acheive
-                        puniQuest.STP = 3;
-                        puniQuest.CLR = 1;
-                        AddWealthLocked(s, df: 2, delta: 200);
-                        achieves.Add(new BattleFinishAchieveData { NAME = puniQuest.NAME });
-                    }
-                    questDelta = new QuestSummaryData { LIST = [puniQuest] };
+                    if (cond.NOW >= cond.BDR) continue;
+                    var matches = cond.DF == enemyDf
+                        || (q.DF == 300001003 && (!isWolf || areaId == 1));
+                    if (!matches) continue;
+                    cond.NOW = Math.Min(cond.BDR, cond.NOW + killCount);
+                    qChanged = true;
                 }
+
+                if (!qChanged) continue;
+                if (q.ENM.All(e => e.NOW >= e.BDR))
+                {
+                    q.STT = 4; // EQuestSTT.Acheive
+                    q.STP = 3;
+                    q.CLR = 1;
+                    if (q.DF == 300001003)
+                    {
+                        AddWealthLocked(s, df: 2, delta: 200);
+                    }
+                    RecruitCompanionForQuestLocked(s, q.DF);
+                    achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
+                }
+                changedQuests.Add(q);
             }
 
             SaveLocked(acc.Id, s);
+            QuestSummaryData? questDelta = changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null;
 
             var data = new BattleFinishData
             {
@@ -1308,7 +1594,7 @@ public sealed class PlayerStateService
                     DF = chosen.DF,
                     NAME = chosen.NAME,
                     DESC = chosen.DESC,
-                    ST = NowExprUtcPlus11(),
+                    ST = NowJstString(),
                     LT = string.Empty
                 }
             };
@@ -1338,11 +1624,12 @@ public sealed class PlayerStateService
             q.STP = 3; // EQuestSTP.OnAcheive
             q.CLR = 1;
             AddWealthLocked(s, df: 2, delta: 200);
+            RecruitCompanionForQuestLocked(s, q.DF);
             SaveLocked(acc.Id, s);
 
             var data = new QuestDeliverData
             {
-                QST = new QuestInfoData { DF = q.DF, NAME = q.NAME, DESC = q.DESC, ST = NowExprUtcPlus11(), LT = string.Empty },
+                QST = new QuestInfoData { DF = q.DF, NAME = q.NAME, DESC = q.DESC, ST = NowJstString(), LT = string.Empty },
                 PNT = new QuestDeliverPresentData { CNT = s.Presents.Count }
             };
             return (data, new QuestSummaryData { LIST = [q] }, s.Wealth, s.Inventory);
@@ -1379,6 +1666,7 @@ public sealed class PlayerStateService
             {
                 AddWealthLocked(s, df: 2, delta: 200);
             }
+            RecruitCompanionForQuestLocked(s, questDf);
 
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
@@ -1391,15 +1679,49 @@ public sealed class PlayerStateService
         }
     }
 
+    private static readonly Dictionary<int, int> QuestRecruitMap = new()
+    {
+        [200001009] = 3, // ソレル
+        [200001016] = 4, // アニスヒソップ
+        [200002003] = 5, // クレソン
+        [200010007] = 6  // アンゼリカ
+    };
+
+    private static void RecruitCompanionForQuestLocked(PlayerGameState s, int questDf)
+    {
+        if (!QuestRecruitMap.TryGetValue(questDf, out var charaDf))
+        {
+            return;
+        }
+        s.Party.MMB ??= [];
+        if (s.Party.MMB.Any(m => m.DF == charaDf))
+        {
+            return;
+        }
+        var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId);
+        if (joined is null)
+        {
+            return;
+        }
+        s.Party.MMB.Add(joined.Value.Member);
+        s.Inventory.EQU ??= [];
+        s.Inventory.EQU.AddRange(joined.Value.Equips);
+        s.Party.FRM ??= [];
+        if (s.Party.FRM.Count < 4 && !s.Party.FRM.Any(f => f.DF == charaDf))
+        {
+            s.Party.FRM.Add(new FormationInfoData { NO = s.Party.FRM.Count + 1, DF = charaDf, IA = 1 });
+        }
+    }
+
     /// <summary>
-    /// Idempotently grants Chapter 1 (100001001) OG clear rewards, unlocks Chapter 2 (100002001),
-    /// and seeds the Chapter 1 completion present if Main14_Present (DF=44) has not been completed.
+    /// Idempotently grants Chapter 1 (100001001) OG clear rewards, adds Chapter 2 (100002001) as available (STT=2)
+    /// without auto-forcing it open outside the gate, and seeds Present 1002 if DF=44 is unfinished.
     /// </summary>
     private void GrantChapter1ClearRewardsAndUnlockCh2Locked(
         PlayerAccount acc,
         PlayerGameState s,
         List<InventoryInfoData>? invAddItems,
-        List<QuestDetailData> changedQuests)
+        List<QuestDetailData>? changedQuests)
     {
         if (!s.Quests.Any(x => x.DF == 100002001))
         {
@@ -1417,11 +1739,11 @@ public sealed class PlayerStateService
                 categ: 1,
                 type: 5017,
                 questNo: "1",
-                stt: 3,
-                stp: 2,
+                stt: 2,
+                stp: 1,
                 talk: [new QuestConditionsData { DF = 0, BDR = 1, NOW = 0, QTY = 0, kind = 0 }]);
             s.Quests.Insert(0, ch2);
-            changedQuests.Add(ch2);
+            changedQuests?.Add(ch2);
         }
 
         if (s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
@@ -1466,7 +1788,7 @@ public sealed class PlayerStateService
     {
         s.Party.ITM ??= new PartyItemInfoData();
         s.Party.ITM.MANU ??= new PartyItemManualInfoData();
-        s.Party.ITM.MANU.LIM = Math.Max(4, s.Party.ITM.MANU.LIM);
+        s.Party.ITM.MANU.LIM = s.Party.ITM.MANU.LIM > 0 ? s.Party.ITM.MANU.LIM : 2;
         s.Party.ITM.MANU.LIST ??= [];
         s.Party.ITM.AUTO ??= [];
 
@@ -1568,41 +1890,53 @@ public sealed class PlayerStateService
         }
     }
 
+    private static CharaDetailExactData ToCharaDetailExact(PartyMemberData mmb)
+    {
+        static EquipSlotData ToSlot(EquipDataModel? e) => new()
+        {
+            HD = e?.HD ?? 0,
+            WR = e?.WR ?? 0,
+            WL = e?.WL ?? 0,
+            BD = e?.BD ?? 0,
+            AC = e?.AC?.Select(a => new EquipAccessorySlotData { NO = a.NO, ID = a.ID }).ToList() ?? [],
+            HD_V = e?.HD_V ?? 0,
+            SD_V = e?.SD_V ?? 0
+        };
+        var cdv = new int[9];
+        if (mmb.CD_V is { Length: > 0 }) Array.Copy(mmb.CD_V, cdv, Math.Min(9, mmb.CD_V.Length));
+
+        return new CharaDetailExactData
+        {
+            DF = mmb.DF,
+            ICON = mmb.ICON,
+            EQU = ToSlot(mmb.EQU),
+            SUB = [],
+            ELM = [],
+            MK = mmb.MK,
+            STT = new CharaStatusData { LV = mmb.LV, EXP = mmb.EXP, GRD = mmb.GRD, FDM = mmb.FDM, LVCAP = mmb.LVCAP, SEL = 0 },
+            CD_EQU = ToSlot(mmb.CD_EQU),
+            CD_V = cdv,
+            BAL = mmb.BAL ?? []
+        };
+    }
+
+    public PartyMemberShowData ShowPartyMember(PlayerAccount acc, int charaDf)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == (charaDf > 0 ? charaDf : 1)) ?? s.Party.MMB![0];
+            return new PartyMemberShowData { CH = ToCharaDetailExact(mmb) };
+        }
+    }
+
     public PartyEquipRecommendData RecommendPartyEquip(PlayerAccount acc, int charaDf)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == (charaDf > 0 ? charaDf : 1)) ?? s.Party.MMB![0];
-            EquipSlotData ToSlot(EquipDataModel? e) => new()
-            {
-                HD = e?.HD ?? 0,
-                WR = e?.WR ?? 0,
-                WL = e?.WL ?? 0,
-                BD = e?.BD ?? 0,
-                AC = e?.AC?.Select(a => new EquipAccessorySlotData { NO = a.NO, ID = a.ID }).ToList() ?? [],
-                HD_V = e?.HD_V ?? 0,
-                SD_V = e?.SD_V ?? 0
-            };
-            var cdv = new int[9];
-            if (mmb.CD_V is { Length: > 0 }) Array.Copy(mmb.CD_V, cdv, Math.Min(9, mmb.CD_V.Length));
-
-            return new PartyEquipRecommendData
-            {
-                CH = new CharaDetailExactData
-                {
-                    DF = mmb.DF,
-                    ICON = mmb.ICON,
-                    EQU = ToSlot(mmb.EQU),
-                    SUB = [],
-                    ELM = [],
-                    MK = mmb.MK,
-                    STT = new CharaStatusData { LV = mmb.LV, EXP = mmb.EXP, GRD = mmb.GRD, FDM = mmb.FDM, LVCAP = mmb.LVCAP, SEL = 0 },
-                    CD_EQU = ToSlot(mmb.CD_EQU),
-                    CD_V = cdv,
-                    BAL = mmb.BAL ?? []
-                }
-            };
+            return new PartyEquipRecommendData { CH = ToCharaDetailExact(mmb) };
         }
     }
 

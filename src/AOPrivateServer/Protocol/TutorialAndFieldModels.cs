@@ -1484,3 +1484,128 @@ public class ProfileInfoResponse : ResponseData<PlayerInfoData>
 }
 
 #endregion
+
+#region Extended Albus Field, Gimmick, Item, Inventory & Battle Join APIs
+
+[MessagePackObject]
+public class GimmickActivateRequest
+{
+    [Key(0)] public int GI { get; set; }
+    [Key(1)] public long ITEM { get; set; }
+}
+
+[MessagePackObject]
+public class GimmickActivateData
+{
+    [Key(0)] public bool ACT { get; set; }
+}
+
+[MessagePackObject]
+public class GimmickActivateResponse : ResponseData<GimmickActivateData>
+{
+}
+
+[MessagePackObject]
+public class NpcQuestTalkRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class QuestTalkData
+{
+    [Key(0)] public QuestDetailData? QST { get; set; }
+    [Key(1)] public PresentListData? PNT { get; set; }
+}
+
+[MessagePackObject]
+public class QuestTalkResponse : ResponseData<QuestTalkData>
+{
+}
+
+[MessagePackObject]
+public class FieldItemUseEntry
+{
+    [Key(0)] public long ID { get; set; }
+}
+
+[MessagePackObject]
+public class FieldItemUseRequest
+{
+    [Key(0)] public FieldItemUseEntry[] USE { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ItemSprinkleData
+{
+    [Key(0)] public string EXPR { get; set; } = string.Empty;
+}
+
+[MessagePackObject]
+public class ItemSprinkleResponse : ResponseData<ItemSprinkleData>
+{
+}
+
+[MessagePackObject]
+public class InventorySummaryCategory
+{
+    [Key(0)] public int CT { get; set; }
+}
+
+[MessagePackObject]
+public class InventorySummaryRequest
+{
+    [Key(0)] public InventorySummaryCategory[] CATEG { get; set; } = [];
+}
+
+[MessagePackObject]
+public class InventoryDropItem
+{
+    [Key(0)] public long ID { get; set; }
+}
+
+[MessagePackObject]
+public class InventoryDropRequest
+{
+    [Key(0)] public InventoryDropItem[] ITEM { get; set; } = [];
+}
+
+[MessagePackObject]
+public class BattleJoinRequest
+{
+    [Key(0)] public long USR { get; set; }
+}
+
+[MessagePackObject]
+public class BattleJoinData
+{
+    [Key(0)] public BattleEnemyInfoData[] ENM { get; set; } = [];
+    [Key(1)] public BattlePlayerInfoData[] PT { get; set; } = [];
+    [Key(2)] public BattlePlayerInfoData[] PT_HOST { get; set; } = [];
+    [Key(3)] public ManualItemInfoData[] PT_ITEM { get; set; } = [];
+    [Key(4)] public AIItemInfoData[] PT_AI { get; set; } = [];
+}
+
+[MessagePackObject]
+public class BattleJoinResponse : ResponseData<BattleJoinData>
+{
+}
+
+[MessagePackObject]
+public class PartyMemberShowRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class PartyMemberShowData
+{
+    [Key(0)] public CharaDetailExactData CH { get; set; } = new();
+}
+
+[MessagePackObject]
+public class PartyMemberShowResponse : ResponseData<PartyMemberShowData>
+{
+}
+
+#endregion

@@ -15,6 +15,9 @@ data/
 __pycache__/
 *.py[cod]
 
+# Local launcher user settings
+launcher_settings.json
+
 # Reproducible / oversized binaries (>100MB GitHub limit)
 CustomBundles/
 tools/frida/

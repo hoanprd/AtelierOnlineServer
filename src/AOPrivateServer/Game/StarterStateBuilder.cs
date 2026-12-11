@@ -56,11 +56,8 @@ public static class StarterStateBuilder
             {
                 MANU = new PartyItemManualInfoData
                 {
-                    LIM = 4,
-                    LIST =
-                    [
-                        new() { NO = 1, DF = 10350001, CNT = 3 }
-                    ]
+                    LIM = 2,
+                    LIST = []
                 },
                 AUTO = [],
                 ENB =
@@ -71,14 +68,11 @@ public static class StarterStateBuilder
             },
             FRM =
             [
-                new() { NO = 1, DF = 1, IA = 1 },
-                new() { NO = 2, DF = 3, IA = 1 },
-                new() { NO = 3, DF = 4, IA = 1 },
-                new() { NO = 4, DF = 5, IA = 1 }
+                new() { NO = 1, DF = 1, IA = 1 }
             ],
             MMB =
             [
-                // DF=1: Protagonist (REQUIRED by AcademyLauncher.<Init>m__0: x => x.DF == 1!)
+                // DF=1: Protagonist only at game start (companions join through story quests)
                 new PartyMemberData
                 {
                     DF = 1,
@@ -99,103 +93,70 @@ public static class StarterStateBuilder
                     CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
                     EXP_LV = expLv,
                     BAL = []
-                },
-                // DF=3: Sorel (ソレル)
-                new PartyMemberData
-                {
-                    DF = 3,
-                    GEN = 2,
-                    NA = "ソレル",
-                    ICON = "./chara.png",
-                    DESC = "ソレルの説明。",
-                    CTG = 2,
-                    LV = 1,
-                    EXP = 0,
-                    EQU = new EquipDataModel { HD = 11, WR = 12, WL = 0, BD = 13, AC = [], HD_V = 1, SD_V = 0 },
-                    FAV = [],
-                    MK = new AppearanceInfoData { NAME = "ソレル", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
-                    GRD = 2,
-                    FDM = 0,
-                    LVCAP = 20,
-                    CD_EQU = new EquipDataModel { AC = [] },
-                    CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    EXP_LV = expLv,
-                    BAL = []
-                },
-                // DF=4: Anise Hyssop (アニスヒソップ)
-                new PartyMemberData
-                {
-                    DF = 4,
-                    GEN = 2,
-                    NA = "アニスヒソップ",
-                    ICON = "./chara.png",
-                    DESC = "アニスヒソップの説明。",
-                    CTG = 2,
-                    LV = 1,
-                    EXP = 0,
-                    EQU = new EquipDataModel
-                    {
-                        HD = 0, WR = 14, WL = 0, BD = 15,
-                        AC = [new EquipAccessoryData { NO = 1, ID = 16 }],
-                        HD_V = 0, SD_V = 0
-                    },
-                    FAV = [],
-                    MK = new AppearanceInfoData { NAME = "アニスヒソップ", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
-                    GRD = 2,
-                    FDM = 0,
-                    LVCAP = 20,
-                    CD_EQU = new EquipDataModel { AC = [] },
-                    CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    EXP_LV = expLv,
-                    BAL = []
-                },
-                // DF=5: Cresson (クレソン)
-                new PartyMemberData
-                {
-                    DF = 5,
-                    GEN = 1,
-                    NA = "クレソン",
-                    ICON = "./chara.png",
-                    DESC = "クレソンの説明。",
-                    CTG = 2,
-                    LV = 1,
-                    EXP = 0,
-                    EQU = new EquipDataModel { HD = 0, WR = 17, WL = 0, BD = 18, AC = [], HD_V = 0, SD_V = 0 },
-                    FAV = [],
-                    MK = new AppearanceInfoData { NAME = "クレソン", GEN = 1, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
-                    GRD = 2,
-                    FDM = 0,
-                    LVCAP = 20,
-                    CD_EQU = new EquipDataModel { AC = [] },
-                    CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    EXP_LV = expLv,
-                    BAL = []
-                },
-                // DF=6: Angelica (アンゼリカ)
-                new PartyMemberData
-                {
-                    DF = 6,
-                    GEN = 2,
-                    NA = "アンゼリカ",
-                    ICON = "./chara.png",
-                    DESC = "アンゼリカの説明。",
-                    CTG = 2,
-                    LV = 1,
-                    EXP = 0,
-                    EQU = new EquipDataModel { HD = 19, WR = 20, WL = 0, BD = 21, AC = [], HD_V = 0, SD_V = 0 },
-                    FAV = [],
-                    MK = new AppearanceInfoData { NAME = "アンゼリカ", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
-                    GRD = 2,
-                    FDM = 0,
-                    LVCAP = 20,
-                    CD_EQU = new EquipDataModel { AC = [] },
-                    CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                    EXP_LV = expLv,
-                    BAL = []
                 }
             ],
             BA_USG_CNT = 0
         };
+    }
+
+    /// <summary>
+    /// Builds OG companion data and initial equipment when recruited via story PARTY_IN quests
+    /// (3=Sorel, 4=Anise Hyssop, 5=Cresson, 6=Angelica).
+    /// </summary>
+    public static (PartyMemberData Member, List<InventoryInfoData> Equips)? CreateCompanionJoinData(
+        int charaDf,
+        Func<long> nextItemId)
+    {
+        var expLv = BuildStarterExpTable();
+        PartyMemberData? make(int df, int gen, string name, string desc, int hd, int wr, int bd, int hdV, int acDf,
+            out List<InventoryInfoData> eqs)
+        {
+            eqs = [];
+            long hdId = 0, wrId = 0, bdId = 0;
+            if (hd > 0) { hdId = nextItemId(); eqs.Add(MakeEquipItem(hdId, hd, 31, ec: df)); }
+            if (wr > 0) { wrId = nextItemId(); eqs.Add(MakeEquipItem(wrId, wr, 20, ec: df)); }
+            if (bd > 0) { bdId = nextItemId(); eqs.Add(MakeEquipItem(bdId, bd, 32, ec: df)); }
+            var acList = new List<EquipAccessoryData>();
+            if (acDf > 0)
+            {
+                var acId = nextItemId();
+                eqs.Add(MakeEquipItem(acId, acDf, 40, ec: df));
+                acList.Add(new EquipAccessoryData { NO = 1, ID = acId });
+            }
+
+            return new PartyMemberData
+            {
+                DF = df,
+                GEN = gen,
+                NA = name,
+                ICON = "./chara.png",
+                DESC = desc,
+                CTG = 2,
+                LV = 1,
+                EXP = 0,
+                EQU = new EquipDataModel { HD = hdId, WR = wrId, WL = 0, BD = bdId, AC = acList, HD_V = hdV, SD_V = 0 },
+                FAV = [],
+                MK = new AppearanceInfoData { NAME = name, GEN = gen, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+                GRD = 2,
+                FDM = 0,
+                LVCAP = 20,
+                CD_EQU = new EquipDataModel { AC = [] },
+                CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
+                EXP_LV = expLv,
+                BAL = []
+            };
+        }
+
+        List<InventoryInfoData> eqs = [];
+        var member = charaDf switch
+        {
+            3 => make(3, 2, "ソレル", "ソレルの説明。", 30010003, 20050017, 30020003, 1, 0, out eqs),
+            4 => make(4, 2, "アニスヒソップ", "アニスヒソップの説明。", 0, 20050018, 30020004, 0, 40010016, out eqs),
+            5 => make(5, 1, "クレソン", "クレソンの説明。", 0, 20010023, 30020005, 0, 0, out eqs),
+            6 => make(6, 2, "アンゼリカ", "アンゼリカの説明。", 30010006, 20040018, 30020006, 0, 0, out eqs),
+            _ => null
+        };
+        return member is null ? null : (member, eqs);
     }
 
     private static InventoryInfoData MakeRckItem(long id, int df, int categ, int qty = 50, int qtExp = 27631, bool isEquip = false) => new()
@@ -257,24 +218,9 @@ public static class StarterStateBuilder
         ],
         EQU =
         [
-            // Sorel (DF=3)
-            MakeEquipItem(11, 30010003, 31, ec: 3),
-            MakeEquipItem(12, 20050017, 20, ec: 3),
-            MakeEquipItem(13, 30020003, 32, ec: 3),
-            // Anise Hyssop (DF=4)
-            MakeEquipItem(14, 20050018, 20, ec: 4),
-            MakeEquipItem(15, 30020004, 32, ec: 4),
-            MakeEquipItem(16, 40010016, 40, ec: 4),
-            // Cresson (DF=5)
-            MakeEquipItem(17, 20010023, 20, ec: 5),
-            MakeEquipItem(18, 30020005, 32, ec: 5),
-            // Angelica (DF=6)
-            MakeEquipItem(19, 30010006, 31, ec: 6),
-            MakeEquipItem(20, 20040018, 20, ec: 6),
-            MakeEquipItem(21, 30020006, 32, ec: 6),
-            // Protagonist (DF=1): Starter Staff + Real Royal Academy Alchemist Uniform (30020001 Male / 30020002 Female)
+            // Protagonist (DF=1): Starter Staff + OG Rookie T-shirt & Shorts (30029999 works for both Male GEN=1 & Female GEN=2)
             MakeEquipItem(22, 20090001, 20, ec: 1),
-            MakeEquipItem(23, heroGender == 1 ? 30020001 : 30020002, 32, ec: 1)
+            MakeEquipItem(23, 30029999, 32, ec: 1)
         ],
         CD_EQU = []
     };

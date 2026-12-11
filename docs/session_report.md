@@ -1,4 +1,50 @@
-# Báo cáo Phiên làm việc — AOPrivateServer (2026-12-10: Nghiệm thu Live 100% M1 → M7 Tutorial → Clear Chương 1 & Mở Khóa Chương 2)
+# Báo cáo Phiên làm việc — AOPrivateServer (2026-12-12: Khôi phục 10 điểm chuẩn OG & Hệ thống Dã ngoại Albus)
+
+> **Cập nhật lúc:** 2026-12-12 00:25 (+07:00)  
+> **Mục tiêu phiên:** Xử lý toàn bộ **10 vấn đề từ video test `TestAO_1.mp4`**, khôi phục đúng lối chơi khởi đầu chuẩn OG (HP/Party/Item/Trang phục/Âm thanh/Icons/Trigger/Art/Quest) và hoàn thiện các API dã ngoại ngoài Map Albus (`MapArea_01_001`).  
+> **Kết quả tổng thể: ĐÃ TRIỂN KHAI & KIỂM CHỨNG BUILD + ASSETS + RESET SẠCH (Chờ user playtest trực tiếp trên MuMu 12)**
+> 1. **Art Academy (`00_field_title`):** Composite lại `00_Field_Title.png` vào đúng UV atlas `01_Field_Title` (`Field_Tex_01` có nền trời alpha=255 giúp `Black` mask fade không đen màn hình, cắt sạch viền xanh starburst `Field_Tex_03`) và map lại `UILabel` active thành `"アカデミー"` + `"王立学術学園"`.
+> 2. **Trang phục tân thủ (`StarterStateBuilder.cs`, `PlayerStateService.cs`):** Đổi trang phục mặc định sang áo thun nâu + quần short tân thủ `30029999` (hợp lệ cho cả Nam `GEN=1` & Nữ `GEN=2`), giữ `SyncAppearance` không ghi đè thành đồng phục học viện `30020001`/`30020002`.
+> 3. **Trigger trận Puni (`build_tutorial_bundles.py`):** Dời collider `Battle_002` trong `MapArea_99_001` qua hết đầu cầu phía đông (`(10.60, 0.5, -9.63)`, size `(2.2, 4.0, 7.0)`).
+> 4. **BGM Battle & Scene thiếu nhạc (`build_tutorial_bundles.py`):** Build bổ sung đủ **35** bundle `Sound/Music/*` từ `.m4a` sang FSB5 PCM16 24kHz mono (bao gồm `m27_normalbattle`, `m23_tutorial`, `m22_tabidachitheme`).
+> 5. **Icon vật phẩm sau giả kim & map (`build_tutorial_bundles.py`):** Build bổ sung **2,439** icon bundles (`Icon/Item/` 1,329, `Icon/Item_S/` 910, `Icon/Enemy/` 168, `Icon/Wealth/` 32 — gồm `icon_item_10490001` Healing Salve và `icon_item_30029999`).
+> 6. **Không ép nhận Chapter 2 ngoài cổng Học viện (`PlayerStateService.cs`):** Clear Ch.1 (`100001001`) tạo sẵn Ch.2 (`100002001`) ở trạng thái khả dụng `STT=2, STP=1` mà không push quest delta tự động bật popup `[受注]` khi rời cổng.
+> 7. **Đội hình khởi đầu 1 nhân vật (`StarterStateBuilder.cs`, `PlayerStateService.cs`):** Chỉ khởi tạo nhân vật chính (`DF=1`, `FRM` 1 thành viên); các đồng đội (`3, 4, 5, 6`) chỉ gia nhập qua tiến độ quest `PARTY_IN` (`200001009->3`, `200001016->4`, `200002003->5`, `200010007->6`).
+> 8. **Khay Item chiến đấu 2 ô rỗng (`StarterStateBuilder.cs`, `PlayerStateService.cs`):** Đặt `ITM.MANU = { LIM = 2, LIST = [] }` để tutorial hướng dẫn lắp item hoạt động đúng OG.
+> 9. **Bỏ đồng hồ đếm ngược vương miện ảo & chỉ hiện 1 thanh HP (`PlayerStateService.cs`):** Mặc định `FieldDataPayload.EXPR = ""` (chỉ có hạn khi dùng Fairy Powder `Sprinkle`), thanh HP bên trái theo party 1 nhân vật.
+> 10. **Hoàn thiện dã ngoại Albus (`TutorialAndFieldModels.cs`, `PlayerStateService.cs`, `Program.cs`):** Đọc `areaDetail.json` + `item.json`, theo dõi `FieldSessionState` (`PickedSpots`, `ActivatedGimmicks`, `KilledEnemies`), triển khai `field/gimmick/Activate`, `field/item/Heal|Cure|Sprinkle`, `field/npc/quest/Talk`, `field|home/inventory/Summary|Drop`, `field/battle/Join`, `field|home/party/member/Show`, rớt đồ theo `AreaDropsLookup` và tiến độ tiêu diệt quái đa quest.
+> - **Kiểm chứng:** `build_tutorial_bundles.py` tạo `5,062` custom bundles; `dotnet build AOPrivateServer.sln` đạt **`0 Warning(s), 0 Error(s)`** (`12.22s`); smoke-test `AOPrivateServer.exe` đạt `/health` `200`, `[ASSET OVERLAY]` `entries=8974 (custom=5069, omittedMissing=10278)`, các route `/assets/` trả `200` đúng `UnityFS`; đã reset sạch `ao_private.db` (`BinDbExists=False`, `SrcDbExists=False`) và `jp.nhnpa.SJAO.v2.playerprefs.xml` trên MuMu (`MuMuCachesCount=4282`).
+
+---
+
+### Phiên trước — WinForms UI Launcher & Reset Data Tạo nhân vật (2026-12-11 21:26)
+
+> **Mục tiêu phiên:** Tạo **UI Launcher (`.NET 9` WinForms)** thuận tiện bảo trì/mở rộng để điều khiển toàn bộ Server + MuMu 12 + Frida Hook + Save DB, đồng thời reset triệt để dữ liệu về bước **Tạo nhân vật 3D** (xử lý lỗi client vẫn giữ `FIRST_GEN_CHOOSED=1` và sửa lỗi cắt chữ trên DPI cao).  
+> **Kết quả tổng thể: HOÀN TẤT & ĐÃ KIỂM CHỨNG**
+> - **Tìm ra & Fix triệt để nguyên nhân Reset Data vẫn bỏ qua Tạo nhân vật (`exportAOJP.c:3819298-3819345`):** `Menu_Title__MenuUpdate` kiểm tra `UnityEngine.PlayerPrefs.HasKey("FIRST_GEN_CHOOSED")` (lưu tại `/data/data/jp.nhnpa.SJAO/shared_prefs/jp.nhnpa.SJAO.v2.playerprefs.xml` trên MuMu) — nếu tồn tại sẽ nhảy thẳng sang `AssetVersionChecker` → Mở đầu (`Case 0x28`), bỏ qua `SalonInfo` / `CharaSelectManager`. Đã bổ sung `ClearClientPlayerPrefsAsync` vào `MuMuAdbService.cs` (`force-stop` + `rm -f jp.nhnpa.SJAO.v2.playerprefs.xml`, giữ nguyên `Caches`), tích hợp tự động vào nút **`Reset Data (Tạo lại NV)`** và thêm nút **`Xóa Client Prefs`**.
+> - **Sửa lỗi cắt chữ / tràn nút Launcher ở DPI cao (`MainForm.cs`):** Chuyển Header thành 2 hàng (hàng 1: Title + `Start All & Play`/`Stop All`, hàng 2: 3 badge trạng thái wrap gọn), dùng `AutoScaleMode.Dpi`, đặt `ColumnStyles(Percent 100f)` cho layout trong 3 card, chuyển button sang `AutoSize=true` + `UseMnemonic=false`, và thoát `&&` ở tiêu đề GroupBox.
+> - **WinForms Launcher (`src/AOPrivateServer.Launcher` + `Launch-AOServer.bat`) & UTF-8 Server (`Program.cs`):** Đầy đủ nút điều khiển Server, MuMu 12 + Frida Hook, SQLite Backup/Restore/Reset, `Console.OutputEncoding = UTF8`, và 3 tab log thời gian thực.
+> - **Reset sạch ngay cho user:** Đã xóa `ao_private.db` (`DbExists=False`) và xóa `jp.nhnpa.SJAO.v2.playerprefs.xml` trên MuMu (xác nhận thư mục `Caches` còn nguyên **`4,279`** file).
+> - **Kiểm chứng:** `dotnet build E:\PostGitHub\AOPrivateServer\AOPrivateServer.sln` đạt **`0 Warning(s), 0 Error(s)`** trong `5.62s`; smoke-test DPI-aware `AOPrivateServer.Launcher.exe` chụp cửa sổ `AO Private Server Launcher (JP v3.15.3)` kích thước `1260x820` hiển thị đầy đủ 100% nút/badge không cắt chữ, đóng sạch `ExitCode=0`, `ao_private.db` vẫn `DbExists=False`.
+
+## File Mới / Sửa Đổi Trong Phiên (2026-12-11)
+
+| File | Trạng thái | Mô tả |
+|---|---|---|
+| [AOPrivateServer.Launcher.csproj](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/AOPrivateServer.Launcher.csproj) | Tạo mới | Project WinForms `.NET 9` (`net9.0-windows`, `Microsoft.Data.Sqlite 9.0.10`). |
+| [LauncherSettings.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Models/LauncherSettings.cs) | Tạo mới | Lưu/đọc `launcher_settings.json` và đọc/cập nhật `appsettings.json`. |
+| [ManagedProcess.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/ManagedProcess.cs) | Tạo mới | Quản lý tiến trình Server & Frida hook (UTF-8 stream + kill process tree sạch) và helper `RunOneShotAsync`. |
+| [MuMuAdbService.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/MuMuAdbService.cs) | Tạo mới | Tự nhận diện/khởi chạy MuMu 12 (`MuMuManager.exe`), setup `adb reverse/forward` + `frida-server`, `force-stop` game và `/health`. |
+| [DatabaseManagerService.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/DatabaseManagerService.cs) | Tạo mới | Đọc tóm tắt `ao_private.db` không giữ lock (`Mode=ReadOnly;Pooling=False`), backup SQLite online, restore và reset DB. |
+| [MainForm.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/MainForm.cs) & [Program.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Program.cs) | Tạo mới | Giao diện Dark Slate Control Center 3 card + 3 tab log + tự dừng Server/Hook khi đóng app. |
+| [Program.cs (Server)](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Program.cs) | Đã sửa | Thêm `Console.OutputEncoding = System.Text.Encoding.UTF8;`. |
+| [Launch-AOServer.bat](file:///E:/PostGitHub/AOPrivateServer/Launch-AOServer.bat) | Tạo mới | Script mở nhanh Launcher chỉ với 1 click (tự build nếu thiếu `.exe`). |
+| [AOPrivateServer.sln](file:///E:/PostGitHub/AOPrivateServer/AOPrivateServer.sln) & [.gitignore](file:///E:/PostGitHub/AOPrivateServer/.gitignore) | Đã sửa | Thêm `AOPrivateServer.Launcher` vào solution và ignore `launcher_settings.json`. |
+| [HANDOFF.md](file:///E:/PostGitHub/AOPrivateServer/HANDOFF.md) | Đã sửa | Cập nhật hướng dẫn chạy qua UI Launcher và trạng thái DB đã reset. |
+
+---
+
+# Lưu Trữ Phiên Trước — Nghiệm thu Live 100% M1 → M7 Tutorial → Clear Chương 1 & Mở Khóa Chương 2 (2026-12-10)
 
 > **Cập nhật lúc:** 2026-12-10 23:23 (+07:00)  
 > **Kết quả tổng thể: HOÀN TẤT 100% M1 → M7 (`SkipForceTutorial = false`)**
