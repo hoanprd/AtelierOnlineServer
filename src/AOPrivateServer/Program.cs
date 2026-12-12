@@ -545,8 +545,8 @@ app.MapPost("/aoserver/nat/api/home/Enter", async (HttpRequest req) =>
     return MsgPackResult(resp);
 });
 
-// 11b) POST /aoserver/nat/api/home/quest2/Fill (APISimple -> ResponseDataCommon)
-app.MapPost("/aoserver/nat/api/home/quest2/Fill", async (HttpRequest req) =>
+// 11b) POST /aoserver/nat/api/{home,explore/field,explore/dungeon,explore/village}/quest2/Fill (APISimple -> ResponseDataCommon)
+async Task<IResult> HandleQuestFill(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, _, _) = await ParseAoRequestAsync(req);
@@ -566,9 +566,13 @@ app.MapPost("/aoserver/nat/api/home/quest2/Fill", async (HttpRequest req) =>
     };
     Console.WriteLine($"    [RESP] Quest2Fill -> ID={account.Id}, QST_STORED={qst.LIST.Length} (QST=null)");
     return MsgPackResult(resp);
-});
+}
+app.MapPost("/aoserver/nat/api/home/quest2/Fill", HandleQuestFill);
+app.MapPost("/aoserver/nat/api/explore/field/quest2/Fill", HandleQuestFill);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Fill", HandleQuestFill);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Fill", HandleQuestFill);
 
-// 11c) POST /aoserver/nat/api/{home,explore/field}/quest2/Summary
+// 11c) POST /aoserver/nat/api/{home,explore/field,explore/dungeon,explore/village}/quest2/Summary
 async Task<IResult> HandleQuestSummary(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
@@ -593,8 +597,10 @@ async Task<IResult> HandleQuestSummary(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Summary", HandleQuestSummary);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Summary", HandleQuestSummary);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Summary", HandleQuestSummary);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Summary", HandleQuestSummary);
 
-// 11c-2) POST /aoserver/nat/api/{home,explore/field}/quest2/Show
+// 11c-2) POST /aoserver/nat/api/{home,explore/field,explore/dungeon,explore/village}/quest2/Show
 async Task<IResult> HandleQuestShow(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
@@ -617,6 +623,8 @@ async Task<IResult> HandleQuestShow(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Show", HandleQuestShow);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Show", HandleQuestShow);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Show", HandleQuestShow);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Show", HandleQuestShow);
 
 // 11d) POST /aoserver/nat/api/com/hunt/Status (APIComHuntStatus -> HuntStatusResponse)
 app.MapPost("/aoserver/nat/api/com/hunt/Status", async (HttpRequest req) =>
@@ -849,19 +857,22 @@ app.MapPost("/aoserver/nat/api/explore/field/Join", async (HttpRequest req) =>
 app.MapPost("/aoserver/nat/api/explore/field/Destroy", async (HttpRequest req) =>
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
-    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<FieldDestroyRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
-    return MsgPackResult(new ResponseDataCommon
+    var areaId = parsed?.DF > 0 ? parsed.DF : 1;
+    return MsgPackResult(new FieldDestroyResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
-        USER = ToUserInfo(account)
+        USER = ToUserInfo(account),
+        API = stateSvc.BuildFieldData(areaId, account.Id)
     });
 });
 
-app.MapPost("/aoserver/nat/api/explore/field/spot/Pick", async (HttpRequest req) =>
+async Task<IResult> HandleSpotPick(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -869,20 +880,26 @@ app.MapPost("/aoserver/nat/api/explore/field/spot/Pick", async (HttpRequest req)
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
 
-    var (data, invAdd, _) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
-    Console.WriteLine($"    [RESP] SpotPick (PP={parsed?.PP}, US={parsed?.US}) -> added DF={invAdd.RCK?.FirstOrDefault()?.DF}");
+    var (data, invAdd, _, qstDelta) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
+    var droppedSummary = invAdd.RCK is { Count: > 0 }
+        ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
+        : "none";
+    Console.WriteLine($"    [RESP] SpotPick (PP={parsed?.PP}, US={parsed?.US}) -> count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
     return MsgPackResult(new SpotPickResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
+        QST = qstDelta,
         INV_ADD = invAdd,
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/spot/Pick", HandleSpotPick);
+app.MapPost("/aoserver/nat/api/explore/dungeon/spot/Pick", HandleSpotPick);
 
-app.MapPost("/aoserver/nat/api/explore/field/gimmick/Activate", async (HttpRequest req) =>
+async Task<IResult> HandleGimmickActivate(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -890,20 +907,26 @@ app.MapPost("/aoserver/nat/api/explore/field/gimmick/Activate", async (HttpReque
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
 
-    var (data, invAdd) = stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
-    Console.WriteLine($"    [RESP] GimmickActivate (GI={parsed?.GI}, ITEM={parsed?.ITEM}) -> ACT={data.ACT}, added DF={invAdd.RCK?.FirstOrDefault()?.DF}");
+    var (data, invAdd, qstDelta) = stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
+    var droppedSummary = invAdd.RCK is { Count: > 0 }
+        ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
+        : "none";
+    Console.WriteLine($"    [RESP] GimmickActivate (GI={parsed?.GI}, ITEM={parsed?.ITEM}) -> ACT={data.ACT}, count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
     return MsgPackResult(new GimmickActivateResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
+        QST = qstDelta,
         INV_ADD = invAdd,
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/gimmick/Activate", HandleGimmickActivate);
+app.MapPost("/aoserver/nat/api/explore/dungeon/gimmick/Activate", HandleGimmickActivate);
 
-app.MapPost("/aoserver/nat/api/explore/field/npc/quest/Talk", async (HttpRequest req) =>
+async Task<IResult> HandleNpcQuestTalk(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -922,7 +945,10 @@ app.MapPost("/aoserver/nat/api/explore/field/npc/quest/Talk", async (HttpRequest
         QST = qstDelta,
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/npc/quest/Talk", HandleNpcQuestTalk);
+app.MapPost("/aoserver/nat/api/explore/dungeon/npc/quest/Talk", HandleNpcQuestTalk);
+app.MapPost("/aoserver/nat/api/explore/village/npc/quest/Talk", HandleNpcQuestTalk);
 
 async Task<IResult> HandleFieldItemUse(HttpRequest req)
 {
@@ -945,8 +971,10 @@ async Task<IResult> HandleFieldItemUse(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/explore/field/item/Heal", HandleFieldItemUse);
 app.MapPost("/aoserver/nat/api/explore/field/item/Cure", HandleFieldItemUse);
+app.MapPost("/aoserver/nat/api/explore/dungeon/item/Heal", HandleFieldItemUse);
+app.MapPost("/aoserver/nat/api/explore/dungeon/item/Cure", HandleFieldItemUse);
 
-app.MapPost("/aoserver/nat/api/explore/field/item/Sprinkle", async (HttpRequest req) =>
+async Task<IResult> HandleFieldItemSprinkle(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -965,7 +993,9 @@ app.MapPost("/aoserver/nat/api/explore/field/item/Sprinkle", async (HttpRequest 
         INV = inv,
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/item/Sprinkle", HandleFieldItemSprinkle);
+app.MapPost("/aoserver/nat/api/explore/dungeon/item/Sprinkle", HandleFieldItemSprinkle);
 
 async Task<IResult> HandleInventorySummary(HttpRequest req)
 {
@@ -984,6 +1014,8 @@ async Task<IResult> HandleInventorySummary(HttpRequest req)
     });
 }
 app.MapPost("/aoserver/nat/api/explore/field/inventory/Summary", HandleInventorySummary);
+app.MapPost("/aoserver/nat/api/explore/dungeon/inventory/Summary", HandleInventorySummary);
+app.MapPost("/aoserver/nat/api/explore/village/inventory/Summary", HandleInventorySummary);
 app.MapPost("/aoserver/nat/api/home/inventory/Summary", HandleInventorySummary);
 
 async Task<IResult> HandleInventoryDrop(HttpRequest req)
@@ -1005,7 +1037,75 @@ async Task<IResult> HandleInventoryDrop(HttpRequest req)
     });
 }
 app.MapPost("/aoserver/nat/api/explore/field/inventory/Drop", HandleInventoryDrop);
+app.MapPost("/aoserver/nat/api/explore/dungeon/inventory/Drop", HandleInventoryDrop);
+app.MapPost("/aoserver/nat/api/explore/village/inventory/Drop", HandleInventoryDrop);
 app.MapPost("/aoserver/nat/api/home/inventory/Drop", HandleInventoryDrop);
+
+async Task<IResult> HandleInventoryHold(HttpRequest req, bool hold)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<InventoryIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var inv = stateSvc.HoldInventoryItem(account, parsed?.ID ?? 0, hold);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/com/inventory/Hold", (HttpRequest req) => HandleInventoryHold(req, true));
+app.MapPost("/aoserver/nat/api/com/inventory/Unhold", (HttpRequest req) => HandleInventoryHold(req, false));
+app.MapPost("/aoserver/nat/api/com/inventory/Enlarge", HandleInventorySummary);
+
+async Task<IResult> HandleInventoryMove(HttpRequest req, bool toRucksack)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<InventoryMoveListRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var ids = parsed?.LIST?.Select(x => x.ID).ToArray() ?? [];
+    var inv = stateSvc.MoveInventoryItems(account, ids, toRucksack);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/home/inventory/Bring", (HttpRequest req) => HandleInventoryMove(req, true));
+app.MapPost("/aoserver/nat/api/home/inventory/Reposit", (HttpRequest req) => HandleInventoryMove(req, false));
+
+async Task<IResult> HandleInventoryDispose(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<InventoryDisposeRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var ids = parsed?.ITEM?.Select(x => x.ID).ToArray() ?? [];
+    var (inv, wth) = stateSvc.DisposeInventoryItems(account, ids);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = wth,
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/home/inventory/Dispose", HandleInventoryDispose);
+app.MapPost("/aoserver/nat/api/explore/field/inventory/Dispose", HandleInventoryDispose);
+app.MapPost("/aoserver/nat/api/explore/dungeon/inventory/Dispose", HandleInventoryDispose);
+app.MapPost("/aoserver/nat/api/explore/village/inventory/Dispose", HandleInventoryDispose);
 
 async Task<IResult> HandleGateInfo(HttpRequest req)
 {
@@ -1026,14 +1126,37 @@ async Task<IResult> HandleGateInfo(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/gate/Info", HandleGateInfo);
 app.MapPost("/aoserver/nat/api/explore/field/gate/Info", HandleGateInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/gate/Info", HandleGateInfo);
+app.MapPost("/aoserver/nat/api/explore/village/gate/Info", HandleGateInfo);
 
-async Task<IResult> HandleGateSimple(HttpRequest req)
+app.MapPost("/aoserver/nat/api/explore/field/gate/Stamp", async (HttpRequest req) =>
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
-    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<GateRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var gt = stateSvc.StampGate(account, parsed?.GT ?? 0);
+    Console.WriteLine($"    [RESP] GateStamp (GT={parsed?.GT}) -> unlocked gates={gt.LIST?.Length}");
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        GT = gt
+    });
+});
+
+async Task<IResult> HandleGateJump(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<GateRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
     var info = stateSvc.GetGateInfo(account);
+    Console.WriteLine($"    [RESP] GateJump (GT={parsed?.GT})");
     return MsgPackResult(new ResponseDataCommon
     {
         ERR = 0,
@@ -1043,11 +1166,13 @@ async Task<IResult> HandleGateSimple(HttpRequest req)
         GT = info.GT
     });
 }
-app.MapPost("/aoserver/nat/api/explore/field/gate/Jump", HandleGateSimple);
-app.MapPost("/aoserver/nat/api/explore/field/gate/Stamp", HandleGateSimple);
+app.MapPost("/aoserver/nat/api/explore/field/gate/Jump", HandleGateJump);
+app.MapPost("/aoserver/nat/api/explore/dungeon/gate/Jump", HandleGateJump);
+app.MapPost("/aoserver/nat/api/explore/village/gate/Jump", HandleGateJump);
+app.MapPost("/aoserver/nat/api/home/gate/Jump", HandleGateJump);
 
-// 15) Explore Field Battle
-app.MapPost("/aoserver/nat/api/explore/field/battle/Start", async (HttpRequest req) =>
+// 15) Explore Field & Dungeon Battle
+async Task<IResult> HandleBattleStart(HttpRequest req, bool isDungeon)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -1055,19 +1180,26 @@ app.MapPost("/aoserver/nat/api/explore/field/battle/Start", async (HttpRequest r
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
 
-    var data = stateSvc.StartBattle(account, parsed?.BT ?? 0);
-    Console.WriteLine($"    [RESP] BattleStart (BT={parsed?.BT}) -> ENM[0].DF={data.ENM.FirstOrDefault()?.DF}, PT={data.PT.Length}");
+    var data = stateSvc.StartBattle(account, parsed?.BT ?? 0, isDungeon);
+    var pty = stateSvc.GetParty(account);
+    var inv = stateSvc.GetInventory(account);
+    var waveSummary = string.Join(", ", data.ENM.Select(e => $"{e.NO}:{e.DF}(Lv{e.LV}/DR{e.DR})"));
+    Console.WriteLine($"    [RESP] BattleStart (BT={parsed?.BT}, dgn={isDungeon}) -> wave={data.ENM.Length} [{waveSummary}], PT={data.PT.Length}, INV.RCK={inv.RCK?.Count}");
     return MsgPackResult(new BattleStartResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv, // REQUIRED: MultiPlay_CharaMemberData.UpdateBattleChara dereferences INV!
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/battle/Start", (HttpRequest req) => HandleBattleStart(req, false));
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Start", (HttpRequest req) => HandleBattleStart(req, true));
 
-app.MapPost("/aoserver/nat/api/explore/field/battle/Finish", async (HttpRequest req) =>
+async Task<IResult> HandleBattleFinish(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -1076,7 +1208,10 @@ app.MapPost("/aoserver/nat/api/explore/field/battle/Finish", async (HttpRequest 
     var (_, scnt) = db.BumpSession(account.Id);
 
     var (data, invAdd, pty, qst, wth) = stateSvc.FinishBattle(account, parsed);
-    Console.WriteLine($"    [RESP] BattleFinish (BT={parsed?.BT}) -> EXP={data.EXP}, DR={data.DR.Length}, QST.ACH={data.QST.ACH.Length}");
+    var dropSummary = invAdd.RCK is { Count: > 0 }
+        ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
+        : "none";
+    Console.WriteLine($"    [RESP] BattleFinish (BT={parsed?.BT}, KD={parsed?.KD?.Length ?? 0}) -> EXP={data.EXP}, AET={data.AET}, DR={data.DR.Length} [{dropSummary}], QST.ACH={data.QST.ACH.Length}");
     return MsgPackResult(new BattleFinishResponse
     {
         ERR = 0,
@@ -1089,12 +1224,37 @@ app.MapPost("/aoserver/nat/api/explore/field/battle/Finish", async (HttpRequest 
         INV_ADD = invAdd,
         API = data
     });
-});
+}
+app.MapPost("/aoserver/nat/api/explore/field/battle/Finish", HandleBattleFinish);
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Finish", HandleBattleFinish);
 
-async Task<IResult> HandleBattleSimple(HttpRequest req)
+async Task<IResult> HandleBattleEscape(HttpRequest req)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
-    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<BattleEscapeRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var inv = stateSvc.ConsumeBattleItems(account, parsed?.US);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/explore/field/battle/Escape", HandleBattleEscape);
+app.MapPost("/aoserver/nat/api/explore/field/battle/Annihilated", HandleBattleEscape);
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Escape", HandleBattleEscape);
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Annihilated", HandleBattleEscape);
+
+async Task<IResult> HandleBattleRevive(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    _ = TryDeserialize<BattleReviveRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
     return MsgPackResult(new ResponseDataCommon
@@ -1102,13 +1262,15 @@ async Task<IResult> HandleBattleSimple(HttpRequest req)
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
-        USER = ToUserInfo(account)
+        USER = ToUserInfo(account),
+        WTH = stateSvc.GetWealth(account),
+        INV = stateSvc.GetInventory(account)
     });
 }
-app.MapPost("/aoserver/nat/api/explore/field/battle/Escape", HandleBattleSimple);
-app.MapPost("/aoserver/nat/api/explore/field/battle/Annihilated", HandleBattleSimple);
-app.MapPost("/aoserver/nat/api/explore/field/battle/Revive", HandleBattleSimple);
-app.MapPost("/aoserver/nat/api/explore/field/battle/Join", async (HttpRequest req) =>
+app.MapPost("/aoserver/nat/api/explore/field/battle/Revive", HandleBattleRevive);
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Revive", HandleBattleRevive);
+
+async Task<IResult> HandleBattleJoin(HttpRequest req, bool isDungeon)
 {
     Console.WriteLine($"\n[API] POST {req.Path}");
     var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
@@ -1122,9 +1284,282 @@ app.MapPost("/aoserver/nat/api/explore/field/battle/Join", async (HttpRequest re
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
+        PTY = stateSvc.GetParty(account),
+        INV = stateSvc.GetInventory(account),
         API = joinData
     });
+}
+app.MapPost("/aoserver/nat/api/explore/field/battle/Join", (HttpRequest req) => HandleBattleJoin(req, false));
+app.MapPost("/aoserver/nat/api/explore/dungeon/battle/Join", (HttpRequest req) => HandleBattleJoin(req, true));
+
+// 15b) Explore Dungeon (Fairy Ring 10002 / Goblin Lair 10001) & Village (Rufna)
+app.MapPost("/aoserver/nat/api/explore/dungeon/Info", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new DungeonInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = stateSvc.GetDungeonInfo(account, parsed?.DF ?? 10002)
+    });
 });
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/Create", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    stateSvc.CreateDungeon(account, parsed?.DF ?? 10002);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account)
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/Leave", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    stateSvc.LeaveDungeon(account);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account)
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Info", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonFloorRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new DungeonFloorInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = stateSvc.GetDungeonFloorInfo(account, parsed?.DF ?? 10002, parsed?.NO ?? 1)
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Create", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonFloorCreateRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    stateSvc.CreateDungeonFloor(account, parsed);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account)
+    });
+});
+
+async Task<IResult> HandleDungeonFloorEnter(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonFloorRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (pty, inv, wth, gt, reg, alc, pnt, _) = stateSvc.GetHomeSnapshot(account);
+    return MsgPackResult(new DungeonFieldDataResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        WTH = wth,
+        GT = gt,
+        PNT = pnt,
+        ALC = alc,
+        REG = reg,
+        INV = inv,
+        API = stateSvc.EnterDungeonFloor(account, parsed?.DF ?? 10002, parsed?.NO ?? 1)
+    });
+}
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Enter", HandleDungeonFloorEnter);
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Reload", HandleDungeonFloorEnter);
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Leave", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<DungeonFloorRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new FieldEnterResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        INV = stateSvc.GetInventory(account),
+        API = stateSvc.LeaveDungeonFloor(account, parsed?.DF ?? 10002)
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Stamp", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account)
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/village/Info", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<VillageIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new VillageInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = new VillageInfoData { DF = parsed?.DF ?? 1, CNT = 0 }
+    });
+});
+
+app.MapPost("/aoserver/nat/api/explore/village/Heal", async (HttpRequest req) =>
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (party, wealth) = stateSvc.HealParty(account);
+    return MsgPackResult(new VillageHealResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = party,
+        WTH = wealth,
+        API = new VillageHealData { HEAL = 1 }
+    });
+});
+
+async Task<IResult> HandleShopComInfo(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, _, _) = await ParseAoRequestAsync(req);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var info = stateSvc.GetShopComInfo();
+    Console.WriteLine($"    [RESP] ShopComInfo -> ID={account.Id}, CTG={info.CTG.Count}");
+    return MsgPackResult(new ShopComInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = stateSvc.GetWealth(account),
+        API = info
+    });
+}
+
+async Task<IResult> HandleShopComShow(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<ShopComShowRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var detail = stateSvc.GetShopComDetail(parsed?.DF ?? 401);
+    Console.WriteLine($"    [RESP] ShopComShow -> ID={account.Id}, DF={parsed?.DF ?? 0}, ITM={detail.ITM.Length}");
+    return MsgPackResult(new ShopComShowResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = detail
+    });
+}
+
+async Task<IResult> HandleShopComSummary(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<ShopComSummaryRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var summary = stateSvc.GetShopComSummary(parsed?.SHPDF);
+    Console.WriteLine($"    [RESP] ShopComSummary -> ID={account.Id}, SDIL={summary.SDIL.Count}");
+    return MsgPackResult(new ShopComSummaryResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = summary
+    });
+}
+
+async Task<IResult> HandleShopComBuy(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<ShopComBuyRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (buyData, invAdd, fullInv, wealth) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
+    Console.WriteLine($"    [RESP] ShopComBuy -> ID={account.Id}, DF={parsed?.DF ?? 0}, GET={buyData.GET.Length}");
+    return MsgPackResult(new ShopBuyResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = wealth,
+        INV = fullInv,
+        INV_ADD = invAdd,
+        API = buyData
+    });
+}
+
+app.MapPost("/aoserver/nat/api/explore/village/shop/com/Info", HandleShopComInfo);
+app.MapPost("/aoserver/nat/api/explore/village/shop/com/Show", HandleShopComShow);
+app.MapPost("/aoserver/nat/api/explore/village/shop/com/Summary", HandleShopComSummary);
+app.MapPost("/aoserver/nat/api/explore/village/shop/com/Buy", HandleShopComBuy);
+app.MapPost("/aoserver/nat/api/home/shop/com/Info", HandleShopComInfo);
+app.MapPost("/aoserver/nat/api/home/shop/com/Show", HandleShopComShow);
+app.MapPost("/aoserver/nat/api/home/shop/com/Summary", HandleShopComSummary);
+app.MapPost("/aoserver/nat/api/home/shop/com/Buy", HandleShopComBuy);
 
 // 16) Alchemy
 async Task<IResult> HandleAlchemyInfo(HttpRequest req)
@@ -1296,6 +1731,106 @@ async Task<IResult> HandleForgeEnforce(HttpRequest req)
 app.MapPost("/aoserver/nat/api/home/forge/Enforce", HandleForgeEnforce);
 app.MapPost("/aoserver/nat/api/explore/field/forge/Enforce", HandleForgeEnforce);
 
+// 17b) Quality Enforce, Alchemy Overwrite & Respire Fusion
+app.MapPost("/aoserver/nat/api/home/forge/QualitySummary", HandleForgeSummary);
+app.MapPost("/aoserver/nat/api/explore/field/forge/QualitySummary", HandleForgeSummary);
+app.MapPost("/aoserver/nat/api/home/forge/QualityInfo", HandleForgeInfo);
+app.MapPost("/aoserver/nat/api/explore/field/forge/QualityInfo", HandleForgeInfo);
+
+async Task<IResult> HandleForgeQualityEnforce(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<InventoryIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (res, wth, inv) = stateSvc.ExecuteForgeQualityEnforce(account, parsed?.ID ?? 0);
+    return MsgPackResult(new ForgeResultResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = wth,
+        INV = inv,
+        API = res
+    });
+}
+app.MapPost("/aoserver/nat/api/home/forge/QualityEnforce", HandleForgeQualityEnforce);
+app.MapPost("/aoserver/nat/api/explore/field/forge/QualityEnforce", HandleForgeQualityEnforce);
+
+app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/Summary", HandleForgeSummary);
+app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/Summary", HandleForgeSummary);
+
+async Task<IResult> HandleOverwritePickTrait(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<InventoryIdRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    return MsgPackResult(new OverwritePickTraitResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        API = stateSvc.PickOverwriteTrait(account, parsed?.ID ?? 0)
+    });
+}
+app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/PickTrait", HandleOverwritePickTrait);
+app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/PickTrait", HandleOverwritePickTrait);
+
+async Task<IResult> HandleOverwriteExecute(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<OverwriteExecuteRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (data, wth, inv) = stateSvc.ExecuteOverwrite(account, parsed);
+    return MsgPackResult(new OverwriteExecuteResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = wth,
+        INV = inv,
+        API = data
+    });
+}
+app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/Execute", HandleOverwriteExecute);
+app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/Execute", HandleOverwriteExecute);
+
+app.MapPost("/aoserver/nat/api/home/respire/Summary", HandleForgeSummary);
+app.MapPost("/aoserver/nat/api/explore/field/respire/Summary", HandleForgeSummary);
+app.MapPost("/aoserver/nat/api/home/respire/Info", HandleForgeInfo);
+app.MapPost("/aoserver/nat/api/explore/field/respire/Info", HandleForgeInfo);
+
+async Task<IResult> HandleRespireFusion(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<RespireFusionRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var forgeReq = new ForgeEnforceRequest { TAR = parsed?.BASE ?? 0, EXP = parsed?.MAT ?? [] };
+    var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, forgeReq);
+    return MsgPackResult(new ForgeResultResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        WTH = wth,
+        INV = inv,
+        API = res
+    });
+}
+app.MapPost("/aoserver/nat/api/home/respire/Fusion", HandleRespireFusion);
+app.MapPost("/aoserver/nat/api/explore/field/respire/Fusion", HandleRespireFusion);
+
 // 18) Shop Gacha (Poppy Tutorial Gacha & Normal Gacha)
 app.MapPost("/aoserver/nat/api/home/shop/gacha/Info", async (HttpRequest req) =>
 {
@@ -1391,6 +1926,8 @@ async Task<IResult> HandleQuestStart(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Start", HandleQuestStart);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Start", HandleQuestStart);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Start", HandleQuestStart);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Start", HandleQuestStart);
 
 async Task<IResult> HandleQuestDeliver(HttpRequest req)
 {
@@ -1417,6 +1954,8 @@ async Task<IResult> HandleQuestDeliver(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Deliver", HandleQuestDeliver);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Deliver", HandleQuestDeliver);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Deliver", HandleQuestDeliver);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Deliver", HandleQuestDeliver);
 
 async Task<IResult> HandleQuestAchieve(HttpRequest req)
 {
@@ -1441,6 +1980,8 @@ async Task<IResult> HandleQuestAchieve(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Achieve", HandleQuestAchieve);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Achieve", HandleQuestAchieve);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Achieve", HandleQuestAchieve);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Achieve", HandleQuestAchieve);
 
 async Task<IResult> HandleQuestGiveup(HttpRequest req)
 {
@@ -1462,6 +2003,8 @@ async Task<IResult> HandleQuestGiveup(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/quest2/Giveup", HandleQuestGiveup);
 app.MapPost("/aoserver/nat/api/explore/field/quest2/Giveup", HandleQuestGiveup);
+app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Giveup", HandleQuestGiveup);
+app.MapPost("/aoserver/nat/api/explore/village/quest2/Giveup", HandleQuestGiveup);
 
 app.MapPost("/aoserver/nat/api/home/quest2/Departure", async (HttpRequest req) =>
 {
@@ -1504,6 +2047,8 @@ async Task<IResult> HandlePartyInfo(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/party/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/Info", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/Info", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/Info", HandlePartyInfo);
 
 async Task<IResult> HandlePartyItemInfo(HttpRequest req)
 {
@@ -1526,12 +2071,123 @@ async Task<IResult> HandlePartyItemInfo(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/party/item/Info", HandlePartyItemInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/item/Info", HandlePartyItemInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/item/Info", HandlePartyItemInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/item/Info", HandlePartyItemInfo);
 app.MapPost("/aoserver/nat/api/home/party/equip/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/equip/Info", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/Info", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/home/party/member/Info", HandlePartyInfo);
 app.MapPost("/aoserver/nat/api/explore/field/party/member/Info", HandlePartyInfo);
-app.MapPost("/aoserver/nat/api/home/party/member/Choose", HandlePartyInfo);
-app.MapPost("/aoserver/nat/api/explore/field/party/member/Choose", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/member/Info", HandlePartyInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/member/Info", HandlePartyInfo);
+
+async Task<IResult> HandlePartyMemberChoose(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyMemberChooseRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (pty, inv) = stateSvc.ChoosePartyMembers(account, parsed?.PT);
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/member/Choose", HandlePartyMemberChoose);
+app.MapPost("/aoserver/nat/api/explore/field/party/member/Choose", HandlePartyMemberChoose);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/member/Choose", HandlePartyMemberChoose);
+app.MapPost("/aoserver/nat/api/explore/village/party/member/Choose", HandlePartyMemberChoose);
+
+async Task<IResult> HandleEquipFavInfo(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyEquipFavInfoRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (favList, pty, inv) = stateSvc.GetEquipFavList(account, parsed?.DF ?? 1);
+    return MsgPackResult(new PartyEquipFavoListResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
+        API = favList
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/equip/FavInfo", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/FavInfo", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/FavInfo", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/FavInfo", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/home/party/equip/fav/Info", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/fav/Info", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/fav/Info", HandleEquipFavInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/fav/Info", HandleEquipFavInfo);
+
+async Task<IResult> HandleEquipFavRegister(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyEquipFavRegisterRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (favList, pty, inv) = stateSvc.RegisterEquipFav(account, parsed);
+    return MsgPackResult(new PartyEquipFavoListResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
+        API = favList
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/equip/FavRegister", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/FavRegister", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/FavRegister", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/FavRegister", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/home/party/equip/fav/Register", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/fav/Register", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/fav/Register", HandleEquipFavRegister);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/fav/Register", HandleEquipFavRegister);
+
+async Task<IResult> HandleEquipFavErase(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyEquipFavEraseRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (favList, pty, inv) = stateSvc.EraseEquipFav(account, parsed);
+    return MsgPackResult(new PartyEquipFavoListResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
+        API = favList
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/equip/FavErase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/FavErase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/FavErase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/FavErase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/home/party/equip/fav/Erase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/fav/Erase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/fav/Erase", HandleEquipFavErase);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/fav/Erase", HandleEquipFavErase);
 
 async Task<IResult> HandlePartyMemberShow(HttpRequest req)
 {
@@ -1540,18 +2196,23 @@ async Task<IResult> HandlePartyMemberShow(HttpRequest req)
     var parsed = TryDeserialize<PartyMemberShowRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
-    var data = stateSvc.ShowPartyMember(account, parsed?.DF ?? 1);
+    var (data, pty, inv) = stateSvc.ShowPartyMember(account, parsed?.DF ?? 1);
+    Console.WriteLine($"    [RESP] PartyMemberShow (DF={data.CH.DF}) -> WR={data.CH.EQU.WR}, BD={data.CH.EQU.BD}, SUB={data.CH.SUB.Count}, INV.ALL={(inv.EQU?.Count ?? 0) + (inv.RCK?.Count ?? 0)}");
     return MsgPackResult(new PartyMemberShowResponse
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
         API = data
     });
 }
 app.MapPost("/aoserver/nat/api/home/party/member/Show", HandlePartyMemberShow);
 app.MapPost("/aoserver/nat/api/explore/field/party/member/Show", HandlePartyMemberShow);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/member/Show", HandlePartyMemberShow);
+app.MapPost("/aoserver/nat/api/explore/village/party/member/Show", HandlePartyMemberShow);
 
 async Task<IResult> HandlePartyItemChoose(HttpRequest req)
 {
@@ -1577,6 +2238,8 @@ async Task<IResult> HandlePartyItemChoose(HttpRequest req)
 }
 app.MapPost("/aoserver/nat/api/home/party/item/Choose", HandlePartyItemChoose);
 app.MapPost("/aoserver/nat/api/explore/field/party/item/Choose", HandlePartyItemChoose);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/item/Choose", HandlePartyItemChoose);
+app.MapPost("/aoserver/nat/api/explore/village/party/item/Choose", HandlePartyItemChoose);
 
 async Task<IResult> HandlePartyEquipChoose(HttpRequest req)
 {
@@ -1585,8 +2248,9 @@ async Task<IResult> HandlePartyEquipChoose(HttpRequest req)
     var parsed = TryDeserialize<PartyEquipChooseRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
-    var pty = stateSvc.ChoosePartyEquip(account, parsed);
+    var (pty, inv) = stateSvc.ChoosePartyEquip(account, parsed);
     var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+    Console.WriteLine($"    [RESP] PartyEquipChoose (DF={parsed?.DF}, Visual={parsed?.CD_V is { Length: 9 }}) -> WR={parsed?.EQU?.WR}, BD={parsed?.EQU?.BD}");
     return MsgPackResult(new ResponseDataCommon
     {
         ERR = 0,
@@ -1594,12 +2258,14 @@ async Task<IResult> HandlePartyEquipChoose(HttpRequest req)
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
         PTY = pty,
-        INV = stateSvc.GetInventory(account),
+        INV = inv,
         TUTO = tuto
     });
 }
 app.MapPost("/aoserver/nat/api/home/party/equip/Choose", HandlePartyEquipChoose);
 app.MapPost("/aoserver/nat/api/explore/field/party/equip/Choose", HandlePartyEquipChoose);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/Choose", HandlePartyEquipChoose);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/Choose", HandlePartyEquipChoose);
 
 async Task<IResult> HandlePartyEquipRecommend(HttpRequest req)
 {
@@ -1608,17 +2274,72 @@ async Task<IResult> HandlePartyEquipRecommend(HttpRequest req)
     var parsed = TryDeserialize<PartyEquipRecommendRequest>(reqBytes);
     var account = ResolveAccount(sesBytes);
     var (_, scnt) = db.BumpSession(account.Id);
+    var (recData, pty, inv) = stateSvc.RecommendPartyEquip(account, parsed);
+    Console.WriteLine($"    [RESP] PartyEquipRecommend (DF={parsed?.DF}, FRAME={parsed?.EQUIP_FRAME}, PRIO={parsed?.STATUS_PRIORITY}) -> WR={recData.CH.EQU.WR}, BD={recData.CH.EQU.BD}, SUB={recData.CH.SUB.Count}");
     return MsgPackResult(new ResponseData<PartyEquipRecommendData>
     {
         ERR = 0,
         SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
         SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
         USER = ToUserInfo(account),
-        API = stateSvc.RecommendPartyEquip(account, parsed?.DF ?? 1)
+        PTY = pty,
+        INV = inv,
+        API = recData
     });
 }
 app.MapPost("/aoserver/nat/api/home/party/equip/Recommend", HandlePartyEquipRecommend);
 app.MapPost("/aoserver/nat/api/explore/field/party/equip/Recommend", HandlePartyEquipRecommend);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/Recommend", HandlePartyEquipRecommend);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/Recommend", HandlePartyEquipRecommend);
+
+async Task<IResult> HandlePartyEquipSubInfo(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyEquipSubInfoRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (subInfo, pty, inv) = stateSvc.GetSubEquipInfo(account, parsed?.DF ?? 1);
+    Console.WriteLine($"    [RESP] PartyEquipSubInfo (DF={parsed?.DF}) -> SUB={subInfo.SUB.Length}");
+    return MsgPackResult(new SubEquipInfoResponse
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv,
+        API = subInfo
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/equip/sub/Info", HandlePartyEquipSubInfo);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/sub/Info", HandlePartyEquipSubInfo);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/sub/Info", HandlePartyEquipSubInfo);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/sub/Info", HandlePartyEquipSubInfo);
+
+async Task<IResult> HandlePartyEquipSubChoose(HttpRequest req)
+{
+    Console.WriteLine($"\n[API] POST {req.Path}");
+    var (sesBytes, reqBytes, _) = await ParseAoRequestAsync(req);
+    var parsed = TryDeserialize<PartyEquipSubChooseRequest>(reqBytes);
+    var account = ResolveAccount(sesBytes);
+    var (_, scnt) = db.BumpSession(account.Id);
+    var (pty, inv) = stateSvc.ChooseSubEquip(account, parsed);
+    Console.WriteLine($"    [RESP] PartyEquipSubChoose (DF={parsed?.DF}) -> SUB={parsed?.SUB?.Length ?? 0}");
+    return MsgPackResult(new ResponseDataCommon
+    {
+        ERR = 0,
+        SVR = new ServerInfoData { MODE = 0, TIME = NowJst() },
+        SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+        USER = ToUserInfo(account),
+        PTY = pty,
+        INV = inv
+    });
+}
+app.MapPost("/aoserver/nat/api/home/party/equip/sub/Choose", HandlePartyEquipSubChoose);
+app.MapPost("/aoserver/nat/api/explore/field/party/equip/sub/Choose", HandlePartyEquipSubChoose);
+app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/sub/Choose", HandlePartyEquipSubChoose);
+app.MapPost("/aoserver/nat/api/explore/village/party/equip/sub/Choose", HandlePartyEquipSubChoose);
 
 // 21) Present Box (Main14_Present)
 app.MapPost("/aoserver/nat/api/home/present/Summary", async (HttpRequest req) =>

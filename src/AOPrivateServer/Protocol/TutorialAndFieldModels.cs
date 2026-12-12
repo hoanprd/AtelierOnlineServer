@@ -701,7 +701,7 @@ public class BattleFinishData
     [Key(4)] public BattleFinishEnemySpotData[] ENS_UP { get; set; } = [];
     [Key(5)] public BattleFinishUpdateQuestData QST { get; set; } = new();
     [Key(6)] public List<BattleFinishSkillEffectData> SKL { get; set; } = [];
-    [Key(7)] public BattleFinishMiniRankingScoreData? MRS { get; set; }
+    [Key(7)] public BattleFinishMiniRankingScoreData MRS { get; set; } = new();
 }
 
 [MessagePackObject]
@@ -1384,7 +1384,7 @@ public class PartyEquipChooseRequest
     [Key(0)] public int DF { get; set; }
     [Key(1)] public EquipSlotData EQU { get; set; } = new();
     [Key(2)] public TutorialFlagRequest? TUTO { get; set; }
-    [Key(3)] public int[] CD_V { get; set; } = [];
+    [Key(3)] public int[]? CD_V { get; set; }
 }
 
 [MessagePackObject]
@@ -1605,6 +1605,482 @@ public class PartyMemberShowData
 
 [MessagePackObject]
 public class PartyMemberShowResponse : ResponseData<PartyMemberShowData>
+{
+}
+
+[MessagePackObject]
+public class FieldDestroyRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class FieldDestroyResponse : ResponseData<FieldDataPayload>
+{
+}
+
+[MessagePackObject]
+public class BattleEscapeRequest
+{
+    [Key(0)] public int BT { get; set; }
+    [Key(1)] public BattleUseItemRequest[] US { get; set; } = [];
+    [Key(2)] public int BA_USG_CNT { get; set; }
+}
+
+[MessagePackObject]
+public class BattleReviveRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class PartyMemberChooseRequest
+{
+    [Key(0)] public FormationInfoData[] PT { get; set; } = [];
+}
+
+[MessagePackObject]
+public class InventoryIdRequest
+{
+    [Key(0)] public long ID { get; set; }
+}
+
+[MessagePackObject]
+public class InventoryMoveListRequest
+{
+    [Key(0)] public InventoryDropItem[] LIST { get; set; } = [];
+}
+
+[MessagePackObject]
+public class InventoryDisposeRequest
+{
+    [Key(0)] public InventoryDropItem[] ITEM { get; set; } = [];
+}
+
+[MessagePackObject]
+public class OverwriteWealthAmountData
+{
+    [Key(0)] public int TYPE { get; set; }
+    [Key(1)] public int AMOUNT { get; set; }
+}
+
+[MessagePackObject]
+public class OverwritePickTraitData
+{
+    [Key(0)] public Dictionary<string, List<OverwriteWealthAmountData>> WTH_COSTS { get; set; } = new();
+    [Key(1)] public List<int> ENABLED_TRT { get; set; } = [];
+}
+
+[MessagePackObject]
+public class OverwritePickTraitResponse : ResponseData<OverwritePickTraitData>
+{
+}
+
+[MessagePackObject]
+public class OverwriteExecuteRequest
+{
+    [Key(0)] public long BASE { get; set; }
+    [Key(1)] public long MAT { get; set; }
+}
+
+[MessagePackObject]
+public class OverwriteExecuteData
+{
+    [Key(0)] public InventoryInfoData? OVERWRITTEN { get; set; }
+}
+
+[MessagePackObject]
+public class OverwriteExecuteResponse : ResponseData<OverwriteExecuteData>
+{
+}
+
+[MessagePackObject]
+public class RespireFusionRequest
+{
+    [Key(0)] public long BASE { get; set; }
+    [Key(1)] public ForgeFeedRequest[] MAT { get; set; } = [];
+}
+
+[MessagePackObject]
+public class EquipFavoInfoData
+{
+    [Key(0)] public string FAV_NAME { get; set; } = string.Empty;
+    [Key(1)] public int CHARA_DF { get; set; }
+    [Key(2)] public int NO { get; set; }
+    [Key(3)] public EquipDataModel FAV_EQUIP { get; set; } = new();
+}
+
+[MessagePackObject]
+public class EquipFavoSubInfoData
+{
+    [Key(0)] public string FAV_NAME { get; set; } = string.Empty;
+    [Key(1)] public int CHARA_DF { get; set; }
+    [Key(2)] public int NO { get; set; }
+    [Key(3)] public List<SubEquipData> FAV_SUB { get; set; } = [];
+}
+
+[MessagePackObject]
+public class EquipFavoListData
+{
+    [Key(0)] public int MAX { get; set; } = 10;
+    [Key(1)] public List<EquipFavoInfoData> FAV { get; set; } = [];
+    [Key(2)] public List<EquipFavoInfoData> CD { get; set; } = [];
+    [Key(3)] public List<EquipFavoSubInfoData> SUB { get; set; } = [];
+}
+
+[MessagePackObject]
+public class PartyEquipFavoListResponse : ResponseData<EquipFavoListData>
+{
+}
+
+[MessagePackObject]
+public class PartyEquipFavInfoRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class PartyEquipFavEraseRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int NO { get; set; }
+    [Key(2)] public int KIND { get; set; }
+}
+
+[MessagePackObject]
+public class PartyEquipFavRegisterRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int NO { get; set; }
+    [Key(2)] public EquipDataModel? EQU { get; set; }
+    [Key(3)] public string NAME { get; set; } = string.Empty;
+    [Key(4)] public List<SubEquipData>? SUB { get; set; }
+    [Key(5)] public int KIND { get; set; }
+}
+
+[MessagePackObject]
+public class PartyEquipSubInfoRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class SubEquipInfoData
+{
+    [Key(0)] public SubEquipData[] SUB { get; set; } = [];
+}
+
+[MessagePackObject]
+public class SubEquipInfoResponse : ResponseData<SubEquipInfoData>
+{
+}
+
+[MessagePackObject]
+public class PartyEquipSubChooseRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public SubEquipData[] SUB { get; set; } = [];
+}
+
+[MessagePackObject]
+public class DungeonIdRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonFloorRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int NO { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonPosCountData
+{
+    [Key(0)] public int POS { get; set; }
+    [Key(1)] public int CNT { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonPosInfoData
+{
+    [Key(0)] public DungeonPosCountData[] SPT { get; set; } = [];
+    [Key(1)] public DungeonPosCountData[] GIM { get; set; } = [];
+    [Key(2)] public DungeonPosCountData[] ENS { get; set; } = [];
+}
+
+[MessagePackObject]
+public class DungeonFloorCreateRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int NO { get; set; }
+    [Key(2)] public DungeonPosInfoData? PI { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonDifficultyQuestData
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonDifficultyData
+{
+    [Key(0)] public int NO { get; set; }
+    [Key(1)] public string NAME { get; set; } = string.Empty;
+    [Key(2)] public int ULK { get; set; }
+    [Key(3)] public DungeonDifficultyQuestData[] QST { get; set; } = [];
+}
+
+[MessagePackObject]
+public class DungeonWayPointData
+{
+    [Key(0)] public int FLR { get; set; }
+    [Key(1)] public int DTY { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonUnlockData
+{
+    [Key(0)] public int DTY { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonInfoData
+{
+    [Key(0)] public DungeonDifficultyData[] DTY { get; set; } = [];
+    [Key(1)] public DungeonWayPointData[] WPT { get; set; } = [];
+    [Key(2)] public int REACH_FLR_MAX { get; set; } = 1;
+}
+
+[MessagePackObject]
+public class DungeonInfoResponse : ResponseData<DungeonInfoData>
+{
+}
+
+[MessagePackObject]
+public class DungeonFloorInfoData
+{
+    [Key(0)] public int OPN { get; set; } = 1;
+    [Key(1)] public int AET { get; set; }
+}
+
+[MessagePackObject]
+public class DungeonFloorInfoResponse : ResponseData<DungeonFloorInfoData>
+{
+}
+
+[MessagePackObject]
+public class DungeonFieldData
+{
+    [Key(0)] public FieldDataPayload DGN { get; set; } = new();
+    [Key(1)] public int DTY { get; set; } = 1;
+    [Key(2)] public DungeonUnlockData[] ULK { get; set; } = [];
+    [Key(3)] public int REACH_FLR_MAX { get; set; } = 1;
+}
+
+[MessagePackObject]
+public class DungeonFieldDataResponse : ResponseData<DungeonFieldData>
+{
+}
+
+[MessagePackObject]
+public class VillageIdRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class VillageInfoData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int CNT { get; set; }
+}
+
+[MessagePackObject]
+public class VillageInfoResponse : ResponseData<VillageInfoData>
+{
+}
+
+[MessagePackObject]
+public class VillageHealData
+{
+    [Key(0)] public int HEAL { get; set; } = 1;
+}
+
+[MessagePackObject]
+public class VillageHealResponse : ResponseData<VillageHealData>
+{
+}
+
+[MessagePackObject]
+public class ShopComInfoRequest
+{
+    [Key(0)] public int CATEG { get; set; }
+}
+
+[MessagePackObject]
+public class ShopComShowRequest
+{
+    [Key(0)] public int DF { get; set; }
+}
+
+[MessagePackObject]
+public class ShopComSummaryRequest
+{
+    [Key(0)] public List<int> SHPDF { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComBuyRequest
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int SELLID { get; set; }
+}
+
+[MessagePackObject]
+public class ShopEventInfoData
+{
+    [Key(0)] public int SALE { get; set; }
+    [Key(1)] public int EVE { get; set; }
+}
+
+[MessagePackObject]
+public class ShopProductionInfoData
+{
+    [Key(0)] public string STA { get; set; } = string.Empty;
+    [Key(1)] public string END { get; set; } = string.Empty;
+}
+
+[MessagePackObject]
+public class ShopLimitInfoData
+{
+    [Key(0)] public int NUM { get; set; }
+    [Key(1)] public int USD { get; set; }
+}
+
+[MessagePackObject]
+public class ShopLimitTypeInfoData
+{
+    [Key(0)] public int TYPE { get; set; }
+    [Key(1)] public ShopLimitInfoData INFO { get; set; } = new();
+}
+
+[MessagePackObject]
+public class ShopPriceInfoData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int CNT { get; set; }
+}
+
+[MessagePackObject]
+public class ShopSellInfoData
+{
+    [Key(0)] public int SELLID { get; set; }
+    [Key(1)] public int SELLGRPID { get; set; }
+    [Key(2)] public int WTHDF { get; set; }
+    [Key(3)] public int PAYONLY { get; set; }
+    [Key(4)] public int WTHCNT { get; set; }
+    [Key(5)] public List<ShopLimitTypeInfoData> LMT { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComItemInfoData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int CATEG { get; set; }
+    [Key(2)] public int ICON { get; set; }
+    [Key(3)] public string IMG { get; set; } = string.Empty;
+    [Key(4)] public string NAME { get; set; } = string.Empty;
+    [Key(5)] public string KANA { get; set; } = string.Empty;
+    [Key(6)] public string DESC { get; set; } = string.Empty;
+    [Key(7)] public ShopBannerData BNR { get; set; } = new();
+    [Key(8)] public ShopBannerData BNR_L { get; set; } = new();
+    [Key(9)] public ShopEventInfoData MRK { get; set; } = new();
+    [Key(10)] public ShopProductionInfoData PRD { get; set; } = new();
+    [Key(11)] public ShopLimitInfoData LMT { get; set; } = new();
+    [Key(12)] public ShopPriceInfoData[] PRC { get; set; } = [];
+    [Key(13)] public ShopSellInfoData[] SELL { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComInfoData
+{
+    [Key(0)] public int NO { get; set; }
+    [Key(1)] public string NAME { get; set; } = string.Empty;
+    [Key(2)] public ShopComItemInfoData[] LIST { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComInfoListData
+{
+    [Key(0)] public List<ShopComInfoData> CTG { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComInfoResponse : ResponseData<ShopComInfoListData>
+{
+}
+
+[MessagePackObject]
+public class ShopComDetailItemData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int CNT { get; set; }
+    [Key(2)] public int QTY { get; set; }
+    [Key(3)] public int TRT { get; set; }
+    [Key(4)] public int LV { get; set; }
+}
+
+[MessagePackObject]
+public class ShopComDetailData
+{
+    [Key(0)] public ShopComDetailItemData[] ITM { get; set; } = [];
+    [Key(1)] public PresentWealthInfoData[] WTH { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComShowResponse : ResponseData<ShopComDetailData>
+{
+}
+
+[MessagePackObject]
+public class ShopComDetailInfoEntryData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public ShopComDetailData SCD { get; set; } = new();
+}
+
+[MessagePackObject]
+public class ShopComDetailInfoListData
+{
+    [Key(0)] public List<ShopComDetailInfoEntryData> SDIL { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopComSummaryResponse : ResponseData<ShopComDetailInfoListData>
+{
+}
+
+[MessagePackObject]
+public class ShopBuyGetItemData
+{
+    [Key(0)] public long ID { get; set; }
+    [Key(1)] public int DF { get; set; }
+    [Key(2)] public int QTY { get; set; }
+    [Key(3)] public int TRT { get; set; }
+    [Key(4)] public int CNT { get; set; }
+}
+
+[MessagePackObject]
+public class ShopBuyData
+{
+    [Key(0)] public ShopBuyGetItemData[] GET { get; set; } = [];
+}
+
+[MessagePackObject]
+public class ShopBuyResponse : ResponseData<ShopBuyData>
 {
 }
 

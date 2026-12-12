@@ -92,6 +92,7 @@ public static class StarterStateBuilder
                     CD_EQU = new EquipDataModel { AC = [] },
                     CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
                     EXP_LV = expLv,
+                    ROLE = new MemberRoleData { ROLETYPE = 1, FID = 0, ROLETM = string.Empty },
                     BAL = []
                 }
             ],
@@ -143,6 +144,7 @@ public static class StarterStateBuilder
                 CD_EQU = new EquipDataModel { AC = [] },
                 CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
                 EXP_LV = expLv,
+                ROLE = new MemberRoleData { ROLETYPE = 1, FID = 0, ROLETM = string.Empty },
                 BAL = []
             };
         }
@@ -240,19 +242,15 @@ public static class StarterStateBuilder
 
     public static UnlockGateListData BuildUnlockGates() => new()
     {
-        LIST =
-        [
-            new() { DF = -1, NA = "アカデミー" },
-            new() { DF = -2, NA = "アカデミー正門前" },
-            new() { DF = 1, NA = "ルフナ前" }
-        ]
+        // Client unconditionally prepends Academy (-1) and Academy Main Gate (-2) via GetAcademyFrontGateData().
+        // GT.LIST stores only positive stamped field portals (1=ルフナ前, 2=白蓮池, 9=ゴブリンの巣穴前, ...).
+        LIST = []
     };
 
     public static UnlockAreaListData BuildUnlockAreas() => new()
     {
         LIST =
         [
-            new() { DF = 1 },
             new() { DF = 99 }
         ]
     };
