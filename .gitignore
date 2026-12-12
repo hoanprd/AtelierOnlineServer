@@ -10,6 +10,8 @@
 *.db-shm
 *.db-wal
 data/
+tests/checkpoints/
+tests/e2e_run/
 
 # Python cache
 __pycache__/

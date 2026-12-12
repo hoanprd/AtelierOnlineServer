@@ -62,6 +62,39 @@ DEFAULT_OUT_DIR = Path(r"E:\PostGitHub\AOPrivateServer\CustomBundles")
 DEFAULT_VERSION_LIST = Path(
     r"C:\Users\DELL\.gemini\antigravity\brain\a0c34c44-2b99-4d66-8777-bf42b2938bfa\scratch\version_list.json"
 )
+REPO_BASE_VERSION_LIST = DEFAULT_OUT_DIR / "version_list_base.json"
+
+VALID_ONLY_GROUPS = (
+    "chara_icon",
+    "adv",
+    "texture",
+    "still",
+    "field_title",
+    "spawn99",
+    "map99",
+    "spawn01",
+    "map01",
+    "townmap01",
+    "fx",
+    "voice",
+    "bgm",
+    "icon",
+)
+
+
+def resolve_version_list(explicit_path: Path, out_dir: Path) -> Path:
+    candidates = [
+        explicit_path,
+        out_dir / "version_list_base.json",
+        REPO_BASE_VERSION_LIST,
+        DEFAULT_VERSION_LIST,
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    raise FileNotFoundError(
+        "version_list.json not found. Checked: " + ", ".join(str(c) for c in candidates)
+    )
 
 
 def md5_hex(data: bytes | str) -> str:
@@ -2826,61 +2859,106 @@ def main() -> None:
     parser.add_argument("--chara-icon-dir", type=Path, default=DEFAULT_CHARA_ICON_DIR)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--version-list", type=Path, default=DEFAULT_VERSION_LIST)
+    parser.add_argument(
+        "--only",
+        type=str,
+        default="all",
+        help="Comma-separated bundle groups to build ('all' or subset of: " + ", ".join(VALID_ONLY_GROUPS) + ")",
+    )
     args = parser.parse_args()
+
+    raw_only = [tok.strip().lower() for tok in args.only.split(",") if tok.strip()]
+    if not raw_only or "all" in raw_only:
+        selected = set(VALID_ONLY_GROUPS)
+        is_full = True
+    else:
+        unknown = [tok for tok in raw_only if tok not in VALID_ONLY_GROUPS]
+        if unknown:
+            raise SystemExit(
+                f"Unknown --only group(s): {', '.join(unknown)}. Valid values: all, {', '.join(VALID_ONLY_GROUPS)}"
+            )
+        selected = set(raw_only)
+        is_full = len(selected) == len(VALID_ONLY_GROUPS)
 
     t0 = time.perf_counter()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    vl = json.loads(args.version_list.read_text(encoding="utf-8-sig"))
+    vl_path = resolve_version_list(args.version_list, args.out_dir)
+    vl = json.loads(vl_path.read_text(encoding="utf-8-sig"))
     vl_all_paths = {e["path"].lower(): e["path"] for e in vl["list"]}
     vl_adv_paths = [e["path"] for e in vl["list"] if e["path"].startswith("ADV/")]
 
     manifest: dict[str, dict] = {}
-    chara_icon_count = build_chara_icon_bundles(
-        args.cache_dir, args.chara_icon_dir, args.out_dir, vl_all_paths, manifest
-    )
-    print(f"Built {chara_icon_count} missing Character Portrait/Icon bundles.")
+    manifest_file = args.out_dir / "custom_manifest.json"
+    if not is_full and manifest_file.exists():
+        try:
+            existing_manifest = json.loads(manifest_file.read_text(encoding="utf-8-sig"))
+            manifest = dict(existing_manifest.get("entries", {}))
+            print(f"[Incremental --only={','.join(sorted(selected))}] Loaded {len(manifest)} existing manifest entries.")
+        except Exception as ex:
+            print(f"[WARN] Could not load existing custom_manifest.json ({ex}); starting empty.")
 
-    adv_count = build_adv_bundles(args.cache_dir, args.adv_dir, args.out_dir, vl_adv_paths, manifest)
-    print(f"Built {adv_count} ADV bundles.")
+    if "chara_icon" in selected:
+        chara_icon_count = build_chara_icon_bundles(
+            args.cache_dir, args.chara_icon_dir, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {chara_icon_count} missing Character Portrait/Icon bundles.")
 
-    tex_count = build_texture_bundles(
-        args.cache_dir, args.img_dir, args.bg_texture_dir, args.gacha_banner, args.out_dir, vl_all_paths, manifest
-    )
-    print(f"Built {tex_count} Tutorial/Banner/ADV-BG texture bundles.")
+    if "adv" in selected:
+        adv_count = build_adv_bundles(args.cache_dir, args.adv_dir, args.out_dir, vl_adv_paths, manifest)
+        print(f"Built {adv_count} ADV bundles.")
 
-    still_count = build_still_texture_bundles(
-        args.cache_dir, args.still_texture_dir, args.out_dir, vl_all_paths, manifest
-    )
-    print(f"Built {still_count} ADV Still texture bundles.")
+    if "texture" in selected:
+        tex_count = build_texture_bundles(
+            args.cache_dir, args.img_dir, args.bg_texture_dir, args.gacha_banner, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {tex_count} Tutorial/Banner/ADV-BG texture bundles.")
 
-    ft_count = build_field_title_bundles(
-        args.cache_dir, args.field_title_dir, args.out_dir, vl_all_paths, manifest
-    )
-    print(f"Built {ft_count} FieldTitle prefab bundles.")
+    if "still" in selected:
+        still_count = build_still_texture_bundles(
+            args.cache_dir, args.still_texture_dir, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {still_count} ADV Still texture bundles.")
 
-    build_spawnlist_99(args.cache_dir, args.spawn99, args.out_dir, manifest)
-    print("Built Game/Field/MapArea/Data/spawnlist_99_001.dat.")
+    if "field_title" in selected:
+        ft_count = build_field_title_bundles(
+            args.cache_dir, args.field_title_dir, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {ft_count} FieldTitle prefab bundles.")
 
-    build_maparea_99_001(args.cache_dir, args.out_dir, manifest)
+    if "spawn99" in selected:
+        build_spawnlist_99(args.cache_dir, args.spawn99, args.out_dir, manifest)
+        print("Built Game/Field/MapArea/Data/spawnlist_99_001.dat.")
 
-    build_spawnlist_01_001(args.cache_dir, args.out_dir, manifest)
-    build_maparea_01_001(args.cache_dir, args.out_dir, manifest)
-    build_townmap_01_bundles(args.cache_dir, DEFAULT_MAP_TOWN_DIR, args.out_dir, vl_all_paths, manifest)
+    if "map99" in selected:
+        build_maparea_99_001(args.cache_dir, args.out_dir, manifest)
 
-    fx_count = build_fx_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
-    print(f"Built {fx_count} missing Effect/Particle bundles (including Wolf aura fx_aura_0001).")
+    if "spawn01" in selected:
+        build_spawnlist_01_001(args.cache_dir, args.out_dir, manifest)
 
-    vo_real, vo_silent = build_adv_voice_bundles(
-        args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest
-    )
-    print(f"Built {vo_real + vo_silent} Tutorial/Ch.1/Ch.2 ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
+    if "map01" in selected:
+        build_maparea_01_001(args.cache_dir, args.out_dir, manifest)
 
-    bgm_count = build_bgm_bundles(args.cache_dir, args.musics_dir, args.out_dir, vl_all_paths, manifest)
-    print(f"Built {bgm_count} missing BGM AudioClip bundles (including normal battle / tutorial themes).")
+    if "townmap01" in selected:
+        build_townmap_01_bundles(args.cache_dir, DEFAULT_MAP_TOWN_DIR, args.out_dir, vl_all_paths, manifest)
 
-    icon_counts = build_icon_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
-    print(f"Built missing Icon bundles: {icon_counts} (total={sum(icon_counts.values())}).")
+    if "fx" in selected:
+        fx_count = build_fx_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
+        print(f"Built {fx_count} missing Effect/Particle bundles (including Wolf aura fx_aura_0001).")
+
+    if "voice" in selected:
+        vo_real, vo_silent = build_adv_voice_bundles(
+            args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {vo_real + vo_silent} Tutorial/Ch.1/Ch.2 ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
+
+    if "bgm" in selected:
+        bgm_count = build_bgm_bundles(args.cache_dir, args.musics_dir, args.out_dir, vl_all_paths, manifest)
+        print(f"Built {bgm_count} missing BGM AudioClip bundles (including normal battle / tutorial themes).")
+
+    if "icon" in selected:
+        icon_counts = build_icon_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
+        print(f"Built missing Icon bundles: {icon_counts} (total={sum(icon_counts.values())}).")
 
     manifest_out = {
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -2888,7 +2966,7 @@ def main() -> None:
         "count": len(manifest),
         "entries": manifest,
     }
-    (args.out_dir / "custom_manifest.json").write_text(
+    manifest_file.write_text(
         json.dumps(manifest_out, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     print(f"Done! Total custom bundles={len(manifest)} in {time.perf_counter() - t0:.2f}s -> {args.out_dir}")

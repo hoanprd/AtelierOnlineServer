@@ -1,0 +1,61 @@
+---
+name: ao-mumu-e2e-test
+description: >-
+  Run automated Tier-2 live verification on MuMu Player 12 + Frida + AOPrivateServer
+  using scripts/ao_e2e.py and deterministic SQLite checkpoints. Use whenever testing,
+  debugging, or visually verifying client UI/VFX/cutscenes/audio/gameplay on the emulator.
+---
+
+# AO MuMu 12 Automated E2E Testing Runbook
+
+**Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build` + `AOPrivateServer.SmokeTest` + `verify_bundle.py`).
+**QA Model Rule (Global Rule §3):** If delegating E2E test runs to a subagent/worker, use **`Gemini 4 Hydrogen (Low)`** (`gemini-4-hydrogen-low`) and let scripts execute the test flow rather than manual tap loops.
+
+## 1. Never Manual-Loop Tap/Screenshot
+
+- **DO NOT** run ad-hoc `tap -> wait -> screencap -> read image` loops via AI turns.
+- **ALWAYS** use [scripts/ao_e2e.py](../../../../scripts/ao_e2e.py) + checkpoints in `tests/checkpoints/` + event-synced `wait-api` / `battle-auto` / `audit`.
+- Reference UI coordinates and ADB/MuMu pitfalls in [mumu_coords.md](./references/mumu_coords.md).
+
+## 2. Standard Live Test Workflow
+
+### A. Quick Built-In Scenario
+```powershell
+python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py run smoke_login
+```
+Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`.
+
+### B. Custom Targeted Feature Verification
+1. **(If checkpoints missing or outdated)** Generate clean DB checkpoints:
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py checkpoints
+   ```
+   Checkpoints available:
+   - `00_fresh_newgame` (CharaCreate + `00_Field_Title` Academy Splash)
+   - `01_field_tutorial_area99` (Area 99 Puni/Wolf Tutorial)
+   - `02_post_ch1_albus` (Ch.1 clear, Gate 1 stamped, Area 1 ready, `妖精の粉`, Gacha/Shop equip)
+   - `03_female_newgame` (Female `GEN=2` rookie parity)
+2. **Start synchronized daemon** (automatically backs up user's active DB to `tests/e2e_run/ao_private.db.pre_e2e.bak`, sets `adb reverse`/`forward`, clears `logcat`, starts server & Frida):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py start --checkpoint 02_post_ch1_albus
+   ```
+3. **Sync on Server API Events** (exact sync, zero guesswork):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py wait-api "\[RESP\] HomeEnter" --timeout 75 --from-start
+   ```
+4. **Automate Real-Time ATB Battles** (never pause mid-battle to inspect PNGs!):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py battle-auto --timeout 90
+   ```
+5. **Capture ONLY 1–4 Keyframe Proof PNGs** (binary-safe `exec-out screencap -p`):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py cap tests\e2e_run\proof.png
+   ```
+6. **Mandatory Automated Log Audit** (`0 [CATCH-ALL]`, `0` HTTP 5xx, `0` Unity Exceptions):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py audit
+   ```
+7. **Mandatory Clean Teardown** (always restore active DB unless intentionally keeping test state):
+   ```powershell
+   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py stop --restore-db
+   ```

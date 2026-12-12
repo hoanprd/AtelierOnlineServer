@@ -1,0 +1,621 @@
+#!/usr/bin/env python3
+"""
+Unified Tier-2 MuMu Player 12 + Frida + AOPrivateServer E2E Test Runner.
+
+Replaces ad-hoc tap/screencap scripts with checkpoint DB swapping,
+persistent ADB/Frida/Server lifecycle management, server-log event sync,
+automated real-time battle chaining, automated error auditing, and clean teardown.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+SETTINGS_PATH = ROOT_DIR / "launcher_settings.json"
+DEFAULT_LOG_DIR = ROOT_DIR / "tests" / "e2e_run"
+DEFAULT_CHECKPOINTS_DIR = ROOT_DIR / "tests" / "checkpoints"
+SMOKE_CSPROJ = ROOT_DIR / "tests" / "AOPrivateServer.SmokeTest" / "AOPrivateServer.SmokeTest.csproj"
+SERVER_CSPROJ = ROOT_DIR / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"
+
+
+def load_settings() -> dict:
+    defaults = {
+        "AdbExePath": r"E:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe",
+        "AdbSerial": "127.0.0.1:16416",
+        "FridaPort": 27042,
+        "PythonExe": sys.executable,
+        "PackageName": "jp.nhnpa.SJAO",
+        "ServerBuildConfig": "Debug",
+        "ListenPort": 18180,
+    }
+    if SETTINGS_PATH.exists():
+        try:
+            loaded = json.loads(SETTINGS_PATH.read_text(encoding="utf-8-sig"))
+            for k, v in loaded.items():
+                if v is not None and v != "":
+                    defaults[k] = v
+        except Exception as ex:
+            print(f"[WARN] Could not parse launcher_settings.json: {ex}", file=sys.stderr)
+    return defaults
+
+
+def get_active_db_path(cfg: dict) -> Path:
+    build_cfg = cfg.get("ServerBuildConfig", "Debug")
+    return ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "data" / "ao_private.db"
+
+
+def get_server_exe_path(cfg: dict) -> Path:
+    build_cfg = cfg.get("ServerBuildConfig", "Debug")
+    return ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "AOPrivateServer.exe"
+
+
+def _adb_cmd(cfg: dict, *args: str, capture: bool = False, check: bool = False) -> subprocess.CompletedProcess:
+    cmd = [cfg["AdbExePath"], "-s", cfg["AdbSerial"], *args]
+    return subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        stderr=subprocess.PIPE if capture else subprocess.DEVNULL,
+        check=check,
+    )
+
+
+def ensure_adb(cfg: dict) -> None:
+    subprocess.run(
+        [cfg["AdbExePath"], "connect", cfg["AdbSerial"]],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def _kill_pid_tree(pid: int) -> None:
+    if pid <= 0:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+
+
+def _kill_stray_processes() -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "AOPrivateServer.exe"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        ps_kill = (
+            "Get-CimInstance Win32_Process | Where-Object { "
+            "$_.CommandLine -like '*run_frida_poc.py*' -or $_.CommandLine -like '*adb.exe*logcat*' "
+            "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        )
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_kill],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+
+def _wait_health(port: int, timeout_s: float = 20.0) -> bool:
+    deadline = time.monotonic() + timeout_s
+    url = f"http://127.0.0.1:{port}/health"
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.35)
+    return False
+
+
+def cmd_checkpoints(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out)
+    cmd = ["dotnet", "run", "--project", str(SMOKE_CSPROJ), "--", "--generate-checkpoints", str(out_dir)]
+    print(f"[E2E] Generating checkpoints -> {out_dir}")
+    res = subprocess.run(cmd, cwd=str(ROOT_DIR))
+    return res.returncode
+
+
+def _resolve_checkpoint(cp_arg: str | None) -> Path | None:
+    if not cp_arg:
+        return None
+    p = Path(cp_arg)
+    if p.exists():
+        return p
+    if not cp_arg.endswith(".db"):
+        p2 = DEFAULT_CHECKPOINTS_DIR / f"{cp_arg}.db"
+        if p2.exists():
+            return p2
+    p3 = DEFAULT_CHECKPOINTS_DIR / cp_arg
+    if p3.exists():
+        return p3
+    raise FileNotFoundError(f"Checkpoint DB not found: {cp_arg} (checked {DEFAULT_CHECKPOINTS_DIR})")
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    cfg = load_settings()
+    log_dir = Path(args.log_dir)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    port = int(args.port or cfg.get("ListenPort", 18180))
+    frida_port = int(cfg.get("FridaPort", 27042))
+    active_db = get_active_db_path(cfg)
+    bak_db = log_dir / "ao_private.db.pre_e2e.bak"
+    pid_file = log_dir / "e2e_pids.json"
+
+    # Clean up prior E2E or stray server/Frida processes first
+    if pid_file.exists():
+        try:
+            old = json.loads(pid_file.read_text(encoding="utf-8"))
+            for key in ("frida_pid", "logcat_pid", "server_pid"):
+                if old.get(key):
+                    _kill_pid_tree(int(old[key]))
+        except Exception:
+            pass
+    _kill_stray_processes()
+
+    # Optional DB checkpoint swap with automatic safety backup
+    cp_path = _resolve_checkpoint(args.checkpoint)
+    if cp_path is not None:
+        active_db.parent.mkdir(parents=True, exist_ok=True)
+        if active_db.exists() and not bak_db.exists():
+            shutil.copy2(active_db, bak_db)
+            print(f"[E2E] Backed up active DB -> {bak_db}")
+        for suffix in ("", "-wal", "-shm"):
+            side = Path(str(active_db) + suffix)
+            if side.exists():
+                side.unlink()
+        shutil.copy2(cp_path, active_db)
+        print(f"[E2E] Loaded checkpoint {cp_path.name} -> {active_db}")
+
+    # Ensure server binary exists
+    server_exe = get_server_exe_path(cfg)
+    if not server_exe.exists() or args.build:
+        build_cfg = cfg.get("ServerBuildConfig", "Debug")
+        print(f"[E2E] Building AOPrivateServer ({build_cfg})...")
+        bres = subprocess.run(
+            ["dotnet", "build", str(SERVER_CSPROJ), "-c", build_cfg, "--no-restore"],
+            cwd=str(ROOT_DIR),
+        )
+        if bres.returncode != 0:
+            print("[E2E] Build failed!", file=sys.stderr)
+            return bres.returncode
+
+    # ADB bridge setup
+    ensure_adb(cfg)
+    _adb_cmd(cfg, "shell", "am", "force-stop", cfg["PackageName"])
+    rev = _adb_cmd(cfg, "reverse", f"tcp:{port}", f"tcp:{port}", capture=True)
+    fwd = _adb_cmd(cfg, "forward", f"tcp:{frida_port}", f"tcp:{frida_port}", capture=True)
+    if rev.returncode != 0 or fwd.returncode != 0:
+        print(
+            f"[E2E] Warning: ADB port setup returned rev={rev.returncode} ({rev.stderr.decode(errors='ignore').strip()}) "
+            f"fwd={fwd.returncode} ({fwd.stderr.decode(errors='ignore').strip()})",
+            file=sys.stderr,
+        )
+
+    # Clear logcat & launch logcat watcher
+    _adb_cmd(cfg, "logcat", "-c")
+    logcat_path = log_dir / "logcat.txt"
+    logcat_f = open(logcat_path, "wb")
+    logcat_proc = subprocess.Popen(
+        [cfg["AdbExePath"], "-s", cfg["AdbSerial"], "logcat", "-s", "Unity:E", "AndroidRuntime:E", "CRASH:E"],
+        stdout=logcat_f,
+        stderr=subprocess.STDOUT,
+    )
+
+    # Launch AOPrivateServer
+    server_log_path = log_dir / "server.log"
+    server_f = open(server_log_path, "wb")
+    server_proc = subprocess.Popen(
+        [str(server_exe)],
+        cwd=str(server_exe.parent),
+        stdout=server_f,
+        stderr=subprocess.STDOUT,
+    )
+    if not _wait_health(port, timeout_s=25.0):
+        print("[E2E] ERROR: AOPrivateServer /health failed to respond in 25s!", file=sys.stderr)
+        _kill_pid_tree(server_proc.pid)
+        _kill_pid_tree(logcat_proc.pid)
+        return 1
+
+    # Spawn game under Frida hook
+    frida_log_path = log_dir / "frida.log"
+    frida_f = open(frida_log_path, "wb")
+    frida_proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-u",
+            str(ROOT_DIR / "scripts" / "run_frida_poc.py"),
+            "--host",
+            f"127.0.0.1:{frida_port}",
+            "--pkg",
+            cfg["PackageName"],
+            "--seconds",
+            "0",
+        ],
+        cwd=str(ROOT_DIR),
+        stdout=frida_f,
+        stderr=subprocess.STDOUT,
+    )
+
+    state = {
+        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "port": port,
+        "checkpoint": str(cp_path) if cp_path else None,
+        "active_db": str(active_db),
+        "backup_db": str(bak_db) if bak_db.exists() else None,
+        "server_pid": server_proc.pid,
+        "logcat_pid": logcat_proc.pid,
+        "frida_pid": frida_proc.pid,
+        "server_log": str(server_log_path),
+        "logcat_log": str(logcat_path),
+        "frida_log": str(frida_log_path),
+    }
+    pid_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    print(f"[E2E] Started! server_pid={server_proc.pid}, frida_pid={frida_proc.pid}, logcat_pid={logcat_proc.pid}")
+    print(f"[E2E] Logs -> {log_dir}")
+    return 0
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    cfg = load_settings()
+    log_dir = Path(args.log_dir)
+    pid_file = log_dir / "e2e_pids.json"
+    active_db = get_active_db_path(cfg)
+    bak_db = log_dir / "ao_private.db.pre_e2e.bak"
+
+    if pid_file.exists():
+        try:
+            state = json.loads(pid_file.read_text(encoding="utf-8"))
+            for key in ("frida_pid", "logcat_pid", "server_pid"):
+                if state.get(key):
+                    _kill_pid_tree(int(state[key]))
+            if state.get("backup_db"):
+                bak_db = Path(state["backup_db"])
+            if state.get("active_db"):
+                active_db = Path(state["active_db"])
+        except Exception:
+            pass
+        pid_file.unlink(missing_ok=True)
+
+    _kill_stray_processes()
+    ensure_adb(cfg)
+    _adb_cmd(cfg, "shell", "am", "force-stop", cfg["PackageName"])
+
+    if args.restore_db:
+        if bak_db.exists():
+            time.sleep(0.3)
+            for suffix in ("-wal", "-shm"):
+                side = Path(str(active_db) + suffix)
+                if side.exists():
+                    side.unlink()
+            shutil.copy2(bak_db, active_db)
+            bak_db.unlink()
+            print(f"[E2E] Restored original active DB -> {active_db}")
+        else:
+            print("[E2E] Note: no .pre_e2e.bak DB backup present to restore.")
+
+    subprocess.run([cfg["AdbExePath"], "kill-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    print("[E2E] Stopped cleanly (processes killed, app force-stopped, adb kill-server).")
+    return 0
+
+
+def wait_for_log_pattern(
+    log_path: Path,
+    pattern: str,
+    timeout_s: float = 60.0,
+    from_start: bool = False,
+    start_offset: int | None = None,
+) -> str | None:
+    regex = re.compile(pattern)
+    if not log_path.exists():
+        deadline = time.monotonic() + timeout_s
+        while not log_path.exists() and time.monotonic() < deadline:
+            time.sleep(0.25)
+        if not log_path.exists():
+            return None
+
+    offset = 0 if from_start else (start_offset if start_offset is not None else max(0, log_path.stat().st_size - 4096))
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        chunk = text[offset:] if offset < len(text) else ""
+        for line in chunk.splitlines():
+            if regex.search(line):
+                return line
+        offset = len(text)
+        time.sleep(0.25)
+    return None
+
+
+def cmd_wait_api(args: argparse.Namespace) -> int:
+    log_path = Path(args.log_dir) / "server.log"
+    line = wait_for_log_pattern(
+        log_path,
+        args.regex,
+        timeout_s=args.timeout,
+        from_start=args.from_start,
+    )
+    if line is not None:
+        print(f"[WAIT-API OK] {line}")
+        return 0
+    print(f"[WAIT-API TIMEOUT] /{args.regex}/ not seen in {args.timeout}s", file=sys.stderr)
+    return 1
+
+
+def cap_screen(cfg: dict, out_path: Path) -> int:
+    ensure_adb(cfg)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    data = subprocess.check_output([cfg["AdbExePath"], "-s", cfg["AdbSerial"], "exec-out", "screencap", "-p"])
+    out_path.write_bytes(data)
+    print(f"[CAP] {len(data):,} bytes -> {out_path}")
+    return len(data)
+
+
+def tap_screen(cfg: dict, x: int, y: int, wait_s: float = 0.0) -> None:
+    ensure_adb(cfg)
+    subprocess.run([cfg["AdbExePath"], "-s", cfg["AdbSerial"], "shell", f"su -c 'input tap {x} {y}'"], check=False)
+    if wait_s > 0:
+        time.sleep(wait_s)
+
+
+def swipe_screen(cfg: dict, x1: int, y1: int, x2: int, y2: int, dur_ms: int = 800, wait_s: float = 0.0) -> None:
+    if y1 < 150 or y2 < 150:
+        print(
+            f"[WARN] Swipe y ({y1}->{y2}) < 150 risks pulling MuMu SystemUI bar; keep y >= 150 on 960x540!",
+            file=sys.stderr,
+        )
+    ensure_adb(cfg)
+    subprocess.run(
+        [cfg["AdbExePath"], "-s", cfg["AdbSerial"], "shell", f"su -c 'input swipe {x1} {y1} {x2} {y2} {dur_ms}'"],
+        check=False,
+    )
+    if wait_s > 0:
+        time.sleep(wait_s)
+
+
+def cmd_battle_auto(args: argparse.Namespace) -> int:
+    cfg = load_settings()
+    log_path = Path(args.log_dir) / "server.log"
+    offset = log_path.stat().st_size if log_path.exists() else 0
+    ensure_adb(cfg)
+
+    # Skill/Normal-attack bar coordinates on 960x540 landscape (avoids bottom-right OK button at 905,505)
+    taps = [(630, 485), (710, 485), (795, 485), (550, 485), (480, 260)]
+    deadline = time.monotonic() + args.timeout
+    idx = 0
+    while time.monotonic() < deadline:
+        if log_path.exists():
+            text = log_path.read_text(encoding="utf-8", errors="replace")
+            tail = text[offset:] if offset < len(text) else ""
+            for line in tail.splitlines():
+                if "[RESP] BattleFinish" in line or "/battle/Escape" in line or "/battle/Annihilated" in line:
+                    print(f"[BATTLE-AUTO DONE] {line}")
+                    return 0
+        x, y = taps[idx % len(taps)]
+        subprocess.run(
+            [cfg["AdbExePath"], "-s", cfg["AdbSerial"], "shell", f"su -c 'input tap {x} {y}'"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        idx += 1
+        time.sleep(0.35)
+    print(f"[BATTLE-AUTO TIMEOUT] Battle did not finish within {args.timeout}s", file=sys.stderr)
+    return 1
+
+
+def run_audit(log_dir: Path) -> int:
+    server_log = log_dir / "server.log"
+    logcat_log = log_dir / "logcat.txt"
+
+    srv_text = server_log.read_text(encoding="utf-8", errors="replace") if server_log.exists() else ""
+    lc_text = logcat_log.read_text(encoding="utf-8", errors="replace") if logcat_log.exists() else ""
+
+    catch_alls = [l for l in srv_text.splitlines() if "[CATCH-ALL]" in l]
+    http_5xx = [l for l in srv_text.splitlines() if re.search(r"\bHTTP/[\d.]+\"\s+5\d\d\b|StatusCode=5\d\d", l)]
+    srv_ex = [l for l in srv_text.splitlines() if "Unhandled exception" in l or re.search(r"\bException:", l)]
+
+    unity_errs = [
+        l for l in lc_text.splitlines()
+        if any(k in l for k in ("NullReferenceException", "MissingReferenceException", "ArgumentException", "FATAL EXCEPTION", "SIGSEGV"))
+    ]
+
+    print("================ AO E2E AUDIT ================")
+    print(f"Server lines    : {len(srv_text.splitlines())}")
+    print(f"Logcat lines    : {len(lc_text.splitlines())}")
+    print(f"[CATCH-ALL]     : {len(catch_alls)}")
+    print(f"HTTP 5xx        : {len(http_5xx)}")
+    print(f"Server Ex       : {len(srv_ex)}")
+    print(f"Unity/Fatal Err : {len(unity_errs)}")
+    for group_name, items in (
+        ("CATCH-ALL", catch_alls),
+        ("HTTP 5xx", http_5xx),
+        ("Server Ex", srv_ex),
+        ("Unity Err", unity_errs),
+    ):
+        for sample in items[:5]:
+            print(f"  [{group_name}] {sample}")
+    print("==============================================")
+    return 0 if (not catch_alls and not http_5xx and not srv_ex and not unity_errs) else 1
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    cfg = load_settings()
+    log_dir = Path(args.log_dir)
+    proof_dir = Path(args.out_dir)
+    proof_dir.mkdir(parents=True, exist_ok=True)
+    scenario = args.scenario
+
+    checkpoint_map = {
+        "smoke_login": "02_post_ch1_albus",
+        "equipment_check": "02_post_ch1_albus",
+        "albus_battle": "02_post_ch1_albus",
+        "newgame_splash": "00_fresh_newgame",
+    }
+    if scenario not in checkpoint_map:
+        print(f"Unknown scenario '{scenario}'. Available: {', '.join(checkpoint_map)}", file=sys.stderr)
+        return 2
+
+    rc = cmd_start(
+        argparse.Namespace(
+            checkpoint=checkpoint_map[scenario],
+            log_dir=str(log_dir),
+            port=None,
+            build=args.build,
+        )
+    )
+    if rc != 0:
+        return rc
+
+    overall_rc = 0
+    try:
+        server_log = log_dir / "server.log"
+        if scenario == "newgame_splash":
+            line = wait_for_log_pattern(server_log, r"\[RESP\] SalonInfo|00_field_title", timeout_s=75.0, from_start=True)
+            if not line:
+                print("[RUN FAIL] Did not reach SalonInfo on fresh newgame within 75s", file=sys.stderr)
+                overall_rc = 1
+            else:
+                tap_screen(cfg, 480, 270, wait_s=2.0)  # Tap Title screen to enter opening
+                cap_screen(cfg, proof_dir / f"{scenario}_01.png")
+        else:
+            line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=75.0, from_start=True)
+            if not line:
+                print("[RUN WARN] HomeEnter not reached automatically (title tap needed); tapping center...", file=sys.stderr)
+                tap_screen(cfg, 480, 270, wait_s=3.0)
+                line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=60.0, from_start=True)
+            if not line:
+                print("[RUN FAIL] Did not reach HomeEnter", file=sys.stderr)
+                overall_rc = 1
+            else:
+                time.sleep(2.0)
+                cap_screen(cfg, proof_dir / f"{scenario}_academy.png")
+                if scenario == "equipment_check":
+                    # Menu (72, 488) -> Party (265, 455) -> Equip Check button
+                    tap_screen(cfg, 72, 488, wait_s=1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_menu.png")
+                elif scenario == "albus_battle":
+                    tap_screen(cfg, 480, 270, wait_s=1.0)
+                    cap_screen(cfg, proof_dir / f"{scenario}_ready.png")
+
+        audit_rc = run_audit(log_dir)
+        if audit_rc != 0:
+            overall_rc = 1
+    finally:
+        if not args.keep_open:
+            cmd_stop(argparse.Namespace(log_dir=str(log_dir), restore_db=True))
+
+    return overall_rc
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="AOPrivateServer Unified Tier-2 MuMu E2E Runner")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    p_cp = sub.add_parser("checkpoints", help="Generate deterministic SQLite checkpoints via SmokeTest")
+    p_cp.add_argument("--out", default=str(DEFAULT_CHECKPOINTS_DIR))
+
+    p_st = sub.add_parser("start", help="Swap checkpoint (with auto-backup), start Server + Logcat + Frida")
+    p_st.add_argument("--checkpoint", default=None, help="Checkpoint name (e.g. 02_post_ch1_albus) or path to .db")
+    p_st.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+    p_st.add_argument("--port", type=int, default=None)
+    p_st.add_argument("--build", action="store_true", help="Rebuild AOPrivateServer before starting")
+
+    p_sp = sub.add_parser("stop", help="Kill Server + Frida + Logcat, force-stop APK, optionally restore DB")
+    p_sp.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+    p_sp.add_argument("--restore-db", action="store_true", help="Restore active DB from pre_e2e backup")
+
+    p_wa = sub.add_parser("wait-api", help="Wait for regex match in server.log")
+    p_wa.add_argument("regex")
+    p_wa.add_argument("--timeout", type=float, default=60.0)
+    p_wa.add_argument("--from-start", action="store_true")
+    p_wa.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+
+    p_cap = sub.add_parser("cap", help="Binary-safe screencap from MuMu")
+    p_cap.add_argument("out_png")
+
+    p_tap = sub.add_parser("tap", help="Tap coordinate (960x540)")
+    p_tap.add_argument("x", type=int)
+    p_tap.add_argument("y", type=int)
+    p_tap.add_argument("wait_s", nargs="?", type=float, default=0.0)
+
+    p_sw = sub.add_parser("swipe", help="Swipe gesture (keep y >= 150)")
+    p_sw.add_argument("x1", type=int)
+    p_sw.add_argument("y1", type=int)
+    p_sw.add_argument("x2", type=int)
+    p_sw.add_argument("y2", type=int)
+    p_sw.add_argument("dur_ms", nargs="?", type=int, default=800)
+    p_sw.add_argument("wait_s", nargs="?", type=float, default=0.0)
+
+    p_ba = sub.add_parser("battle-auto", help="Run rapid 0.35s battle taps until BattleFinish/Escape")
+    p_ba.add_argument("--timeout", type=float, default=90.0)
+    p_ba.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+
+    p_au = sub.add_parser("audit", help="Scan server.log and logcat.txt for CATCH-ALL / 5xx / Unity errors")
+    p_au.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+
+    p_run = sub.add_parser("run", help="Run built-in end-to-end scenario")
+    p_run.add_argument("scenario", choices=["smoke_login", "equipment_check", "newgame_splash", "albus_battle"])
+    p_run.add_argument("--out-dir", default=str(DEFAULT_LOG_DIR / "proofs"))
+    p_run.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+    p_run.add_argument("--build", action="store_true")
+    p_run.add_argument("--keep-open", action="store_true")
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    cfg = load_settings()
+
+    if args.cmd == "checkpoints":
+        return cmd_checkpoints(args)
+    if args.cmd == "start":
+        return cmd_start(args)
+    if args.cmd == "stop":
+        return cmd_stop(args)
+    if args.cmd == "wait-api":
+        return cmd_wait_api(args)
+    if args.cmd == "cap":
+        cap_screen(cfg, Path(args.out_png))
+        return 0
+    if args.cmd == "tap":
+        tap_screen(cfg, args.x, args.y, args.wait_s)
+        return 0
+    if args.cmd == "swipe":
+        swipe_screen(cfg, args.x1, args.y1, args.x2, args.y2, args.dur_ms, args.wait_s)
+        return 0
+    if args.cmd == "battle-auto":
+        return cmd_battle_auto(args)
+    if args.cmd == "audit":
+        return run_audit(Path(args.log_dir))
+    if args.cmd == "run":
+        return cmd_run(args)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

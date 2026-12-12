@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""
+Antigravity Workspace Lifecycle Hook for AOPrivateServer.
+
+1) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
+   automatically to the relevant .agents/skills/<skill>/SKILL.md files based on task context.
+2) pre-tool: Fail-safe safety guard blocking destructive shell operations against
+   jp.nhnpa.SJAO/files/Caches (the 3,946 read-only JP cache files).
+
+Contract note: Antigravity strictly parses stdout as protojson camelCase;
+any extra stdout breaks parsing, so catch all exceptions and emit valid JSON only.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+SKILL_ROOT = r"E:\PostGitHub\AOPrivateServer\.agents\skills"
+
+SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
+    (
+        "ao-og-research",
+        "Investigate OG client/data/story/quest/drop/MessagePack flow via 5 JP sources & re_lookup.py",
+        re.compile(
+            r"(chuong\s*\d+|chương\s*\d+|chapter\s*\d+|ch\.?\s*\d+|quest|nhiem vu|nhiệm vụ|"
+            r"cot truyen|cốt truyện|chiêu mộ|chieu mo|recruit|sorel|anise|cresson|angelica|"
+            r"bergamot|og|ban goc|bản gốc|chuẩn gốc|chuan goc|data nguon|data nguồn|master\s*data|"
+            r"ghidra|exportaojp|dump\.cs|formatter|key\(|field\s*flow|client\s*flow|drop\s*pool|"
+            r"ty le|tỷ lệ|công thức|cong thuc|gacha|alchemy|gia kim|giả kim|shop|dungeon)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-server-implement",
+        "Edit/implement .NET 9 Endpoints, PlayerStateService partials, Protocol & run Tier-1 SmokeTest",
+        re.compile(
+            r"(endpoint|api|route|server|playerstateservice|starterstatebuilder|protocol|"
+            r"messagepack|msgpack|sqlite|ao_private\.db|c#|dotnet|smoke\s*test|smoketest|"
+            r"catch-all|response|request|trien khai|triển khai|code|fix\s*bug|sua loi|sửa lỗi)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-bundle-builder",
+        "Edit/build/verify CustomBundles (--only + verify_bundle.py) & UnityPy visual parity",
+        re.compile(
+            r"(bundle|custombundles|assetbundle|unitypy|build_tutorial_bundles|fx_aura|"
+            r"00_field_title|splash|aura|vfx|particle|effect|shader|sprite|texture|adv|"
+            r"spawnlist|maparea|voice|bgm|audio|icon|prefab|animation)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-mumu-e2e-test",
+        "Run Tier-2 automated MuMu 12 + Frida verification via ao_e2e.py & checkpoints",
+        re.compile(
+            r"(mumu|gia lap|giả lập|emulator|frida|adb|logcat|e2e|ao_e2e|checkpoint|"
+            r"screencap|screenshot|live\s*test|kiem thu|kiểm thử|test\s*thuc te|test\s*thực tế|"
+            r"nghiệm thu|nghiem thu|video|cap\s*anh)",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+DESTRUCTIVE_RE = re.compile(
+    r"(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|clear-content|"
+    r"move-item|rename-item|set-content|out-file|\bunlink\b|\brmtree\b|\btruncate\b)",
+    re.IGNORECASE,
+)
+
+
+def handle_pre_invocation(payload: dict) -> dict:
+    # Only inject once at the start of a user turn to avoid cluttering tool loops.
+    if payload.get("invocationNum", 0) != 0:
+        return {}
+
+    user_input = (payload.get("lastUserInput") or "").strip()
+    if not user_input:
+        return {}
+
+    matched: list[str] = []
+    for name, purpose, pat in SKILL_ROUTES:
+        if pat.search(user_input):
+            matched.append(f"- {name} ({SKILL_ROOT}\\{name}\\SKILL.md): {purpose}")
+
+    if not matched:
+        return {}
+
+    msg = (
+        "[AO Auto-Skill Router] Context matched the following mandatory workspace skill(s). "
+        "Read their SKILL.md BEFORE researching, editing code/bundles, or testing on MuMu:\n"
+        + "\n".join(matched)
+    )
+    return {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": msg,
+                }
+            }
+        ],
+        "terminationBehavior": "",
+    }
+
+
+def handle_pre_tool(payload: dict) -> dict:
+    tool_call = payload.get("toolCall") or {}
+    args = tool_call.get("args") or {}
+    cmd = str(args.get("CommandLine") or "")
+    low = cmd.lower()
+
+    if "jp.nhnpa.sjao" in low and "caches" in low and DESTRUCTIVE_RE.search(cmd):
+        return {
+            "decision": "deny",
+            "reason": (
+                "Blocked by AO workspace policy: "
+                "jp.nhnpa.SJAO/files/Caches (3,946 original JP cache files) is strictly READ-ONLY."
+            ),
+        }
+    return {"decision": "allow"}
+
+
+def main() -> int:
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        print("{}")
+        return 0
+
+    try:
+        if mode == "pre-invocation":
+            out = handle_pre_invocation(payload)
+        elif mode == "pre-tool":
+            out = handle_pre_tool(payload)
+        else:
+            out = {}
+    except Exception:
+        out = {}
+
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
