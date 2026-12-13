@@ -1,0 +1,3 @@
+﻿//,CategoryNo,CategoryName,GachaDF,Categ,Icon,Img,Name,Desc,BannerImg,PriceWealthDF,Price1,Price10,PriceP,SellID,SellGrpID,LotCount,DispOrder
+Gõ // hoặc # để ẩn dòng,Số thứ tự nhóm banner,Tên nhóm banner,Mã GachaDF,Phân loại Gacha (1),Mã icon,Tên asset ảnh shop,Tên banner,Mô tả banner,Tên asset banner gacha,"Loại tiền quay (1=Cole, 2=Ether)",Giá quay 1 lần,Giá quay 10 lần,Giá quay vé đặc biệt (CNT_P),Mã SellID,Mã SellGrpID,Số lượt bốc mỗi lần,Thứ tự hiển thị
+,1,ノーマルガチャ,10000,1,1,banner_shop_event_S_00004,チュートリアルガチャ,チュートリアルガチャ,banner_gacha_event_tutorial,1,0,0,10,1,1,1,1

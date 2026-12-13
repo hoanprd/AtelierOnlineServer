@@ -119,7 +119,8 @@ public sealed class CustomManifestEntry
 /// </summary>
 public sealed class AoAssetStore
 {
-    private readonly Dictionary<string, byte[]> _inMemoryByMd5 = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _manifestLock = new();
+    private volatile Dictionary<string, byte[]> _inMemoryByMd5 = new(StringComparer.OrdinalIgnoreCase);
 
     public string CacheDir { get; }
     public string? CustomBundlesDir { get; }
@@ -137,8 +138,17 @@ public sealed class AoAssetStore
         InspectAndBuildManifest();
     }
 
+    public void ReloadManifest()
+    {
+        lock (_manifestLock)
+        {
+            InspectAndBuildManifest();
+        }
+    }
+
     private void InspectAndBuildManifest()
     {
+        var nextInMemory = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(CacheDir))
         {
             LocalCacheFileCount = Directory.EnumerateFiles(CacheDir).Count();
@@ -163,33 +173,57 @@ public sealed class AoAssetStore
             CustomBundleCount = customManifest?.entries.Count ?? Directory.EnumerateFiles(CustomBundlesDir).Count();
         }
 
-        if (!Directory.Exists(CacheDir)) return;
+        if (!Directory.Exists(CacheDir))
+        {
+            _inMemoryByMd5 = nextInMemory;
+            return;
+        }
 
         var headerHash = AoFileCrypto.Md5Hex("assetHeader.dat");
         var headerPath = Path.Combine(CacheDir, headerHash);
-        if (!File.Exists(headerPath)) return;
+        if (!File.Exists(headerPath))
+        {
+            _inMemoryByMd5 = nextInMemory;
+            return;
+        }
 
         try
         {
             var headerJson = AoFileCrypto.DecryptFileToString(headerPath);
             var headerNode = JsonNode.Parse(headerJson)?.AsObject();
             var headerList = headerNode?["list"]?.AsArray();
-            if (headerList is null || headerList.Count == 0) return;
+            if (headerList is null || headerList.Count == 0)
+            {
+                _inMemoryByMd5 = nextInMemory;
+                return;
+            }
 
             var firstHeader = headerList[0]!.AsObject();
             HeaderLastUpdate = firstHeader["lastupdate"]?.GetValue<string>();
             VersionListRelativePath = firstHeader["path"]?.GetValue<string>();
 
-            if (string.IsNullOrEmpty(VersionListRelativePath)) return;
+            if (string.IsNullOrEmpty(VersionListRelativePath))
+            {
+                _inMemoryByMd5 = nextInMemory;
+                return;
+            }
 
             var vlHash = AoFileCrypto.Md5Hex(VersionListRelativePath);
             var vlPath = Path.Combine(CacheDir, vlHash);
-            if (!File.Exists(vlPath)) return;
+            if (!File.Exists(vlPath))
+            {
+                _inMemoryByMd5 = nextInMemory;
+                return;
+            }
 
             var vlJson = AoFileCrypto.DecryptFileToString(vlPath);
             var vlNode = JsonNode.Parse(vlJson)?.AsObject();
             var origEntries = vlNode?["list"]?.AsArray();
-            if (vlNode is null || origEntries is null) return;
+            if (vlNode is null || origEntries is null)
+            {
+                _inMemoryByMd5 = nextInMemory;
+                return;
+            }
 
             var customByPath = new Dictionary<string, CustomManifestEntry>(StringComparer.OrdinalIgnoreCase);
             if (customManifest?.entries is not null)
@@ -290,9 +324,9 @@ public sealed class AoAssetStore
             {
                 var updatedHeaderBytes = AoFileCrypto.EncryptString(headerNode!.ToJsonString());
                 var updatedVlBytes = AoFileCrypto.EncryptString(vlNode.ToJsonString());
-                _inMemoryByMd5[headerHash] = updatedHeaderBytes;
-                _inMemoryByMd5[vlHash] = updatedVlBytes;
-                _inMemoryByMd5[AoFileCrypto.Md5Hex(VersionListRelativePath.Replace('\\', '/'))] = updatedVlBytes;
+                nextInMemory[headerHash] = updatedHeaderBytes;
+                nextInMemory[vlHash] = updatedVlBytes;
+                nextInMemory[AoFileCrypto.Md5Hex(VersionListRelativePath.Replace('\\', '/'))] = updatedVlBytes;
 
                 Console.WriteLine(
                     $"[ASSET OVERLAY] lastupdate=\"{effectiveLastUpdate}\" | entries={VersionListEntryCount} (custom={overriddenCount}, omittedMissing={omittedMissingCount})");
@@ -301,6 +335,7 @@ public sealed class AoAssetStore
             {
                 VersionListEntryCount = origEntries.Count;
             }
+            _inMemoryByMd5 = nextInMemory;
         }
         catch (Exception ex)
         {

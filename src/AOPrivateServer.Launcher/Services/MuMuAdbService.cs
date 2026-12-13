@@ -280,6 +280,21 @@ public sealed class MuMuAdbService
         }
     }
 
+    public async Task<(bool Ok, string Detail)> ReloadServerConfigAsync(int port, CancellationToken ct = default)
+    {
+        try
+        {
+            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var resp = await _http.PostAsync($"http://127.0.0.1:{port}/admin/reload-config", content, ct).ConfigureAwait(false);
+            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return (resp.IsSuccessStatusCode, body);
+        }
+        catch (Exception ex)
+        {
+            return (false, ex.Message);
+        }
+    }
+
     private static void LogCommandResult(string tag, (int ExitCode, string StdOut, string StdErr) res, Action<string> log)
     {
         if (!string.IsNullOrWhiteSpace(res.StdOut))

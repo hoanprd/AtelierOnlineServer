@@ -1,17 +1,12 @@
-# Trạng Thái & Lộ Trình Kế Tiếp — Sau Nghiệm Thu `Test_AO_3` (2026-12-12)
+# Kế Hoạch Bước Kế Tiếp
 
-> **Cập nhật lúc:** 2026-12-12 23:25 (+07:00)  
-> **Hoàn thành:** Đã sửa xong và nghiệm thu live 100% toàn bộ 6 hạng mục từ đợt test `Test_AO_3` trên MuMu Player 12 (`jp.nhnpa.SJAO` v3.15.3) gồm `00_Field_Title` (Academy Splash), `fx_aura_0001` (Tutorial Wolf Aura), tính năng Trang bị `着がえ`, RNG wave nhiều quái, RNG rơi rương/pool drop theo loài quái và RNG nhặt đồ Area 1. Tất cả kiểm toán build, server log và Unity logcat đều sạch lỗi `0`.
+> **Cập nhật lúc:** 2026-12-13 13:05 (+07:00)  
+> **Trạng thái:** Toàn bộ thay đổi (Bugfix #44 + Area 1 OG + Hệ thống Config `.csv` + `GameConfigEnums.cs` + Auto-Compile JSON + Portable đa máy) đã nghiệm thu và đẩy lên nhánh `Develop`.
 
----
+## Hướng Dẫn Chạy Trên Máy Mới (`git clone` từ GitHub)
+1. Clone nhánh `Develop` và đảm bảo có .NET 9 SDK + Python (`UnityPy`, `frida`).
+2. Copy [src/AOPrivateServer/appsettings.Local.example.json](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.Local.example.json) thành `appsettings.Local.json` và điền đường dẫn thư mục `Caches`, `master`, `SpawnList` trên máy đó (hoặc đặt vào thư mục `data/` trong repo).
+3. Chạy `Launch-AOServer.bat` (hoặc `dotnet build AOPrivateServer.sln`) để chơi và tự chỉnh trực tiếp các bảng trong `config/table/*.csv`.
 
-## Các Hướng Tiếp Theo Để User Lựa Chọn
-
-1. **Chốt Git lên nhánh `develop` (KHUYẾN NGHỊ TRƯỚC TIÊN):**
-   - Review tập thay đổi chưa commit (`git status --short`: `HANDOFF.md`, `docs/session_report.md`, `docs/next_session_plan.md`, `scripts/build_tutorial_bundles.py`, 4 file C# trong `src/AOPrivateServer/`, ảnh chứng cứ `docs/screenshots/*` và kiểm tra chính sách với `CustomBundles/`).
-   - Thực hiện `git commit` & `git push` lên nhánh `develop` sau khi user duyệt.
-2. **Kiểm tra chéo Fairy Powder (`妖精の粉` / `ItemSprinkle`) & Nhân vật Nữ/Nam New Game:**
-   - Khi người chơi chế tạo hoặc có `10510001` (`妖精の粉`), kiểm tra trực tiếp thao tác `Menu -> 妖精の粉 -> 使う` ngoài Albus để xác nhận boost chất lượng `40..72` trong thực chiến (nhánh code đã triển khai trong `PlayerStateService.cs`).
-   - Double-check luồng New Game tạo nhân vật Nữ (`gender=1`) bên cạnh nhân vật Nam (`gender=2` `ムース` đã kiểm chứng thực tế mặc đồ tân thủ `30029999` + `着がえ` đầy đủ).
-3. **Triển khai Chương 2 (`出会い` — Quest `100002001` & Mở khóa Sorel / Anise / Cresson):**
-   - Thiết kế và triển khai cốt truyện Chương 2 chuẩn OG (nhiệm vụ chiêu mộ Sorel `PT=2`, Anise, Cresson để đội hình đủ sức đánh mượt quái Lv2–3 ngoài map, cùng khu vực và công thức giả kim Chương 2) dựa trên 5 nguồn tư liệu JP `v3.15.3`.
+## Phát Triển Tiếp (Khi User Yêu Cầu)
+- Mở rộng nội dung Chapter 2+ / Khu vực Librum (`Area 2`) bằng cách đối chiếu OG theo skill `ao-og-research` và bổ sung trực tiếp dữ liệu vào `GatherDropPool.csv`, `FieldEnemyZone.csv`, `EnemyDropPool.csv`, `QuestConfig.csv`, `CompanionJoin.csv`.

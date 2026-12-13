@@ -172,7 +172,7 @@ public static class AlchemyAndShopEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (data, alc, invAdd, _) = stateSvc.ExecuteAlchemy(account, parsed);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] AlchemyAlter (DF={parsed?.DF}, TUTO={parsed?.TUTO?.DF}) -> ALC=Lv{alc.LV}({alc.EXP}/{alc.EXN}), crafted={invAdd.RCK?.FirstOrDefault()?.DF}");
             return AoEndpointContext.MsgPackResult(new AlchemyAlterResponse
             {
@@ -254,7 +254,7 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, parsed);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] ForgeEnforce (TAR={parsed?.TAR}, TUTO={parsed?.TUTO?.DF}) -> NewLv={res.INFO.AF.LV}");
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {

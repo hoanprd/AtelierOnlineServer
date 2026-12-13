@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
@@ -17,7 +18,6 @@ public sealed partial class PlayerStateService
             var rid = ++s.NextRoomId;
             var actualArea = areaId > 0 ? areaId : 1;
             _roomToArea[rid] = actualArea;
-            // New field excursion respawns spots/gimmicks/enemies freshly
             _fieldSessions[(acc.Id, actualArea)] = new FieldSessionState();
             SaveLocked(acc.Id, s);
             return new ExploreRoomCreateData
@@ -97,11 +97,9 @@ public sealed partial class PlayerStateService
         };
     }
 
-
-
-    private static int ResolveEnemyDf(int pos, int eKind, int sub)
+    private int ResolveEnemyDf(int pos, int eKind, int sub)
     {
-        var (validDfs, byKindCat, byKind, _) = EnemyLookup.Value;
+        var (validDfs, byKindCat, byKind, _) = GetEnemyLookup();
         if (pos >= 1_000_000 && validDfs.Contains(pos)) return pos;
         var simpleDf = eKind * 100 + sub;
         if (validDfs.Contains(simpleDf)) return simpleDf;
@@ -110,27 +108,32 @@ public sealed partial class PlayerStateService
         return validDfs.Contains(3101) || validDfs.Count == 0 ? 3101 : simpleDf;
     }
 
-    private static int ResolveFieldEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
+    private FieldEnemyZoneRow? FindMatchingEnemyZone(int areaId, int spotNo, int enemyDf)
     {
-        if (areaId == 99)
+        var zones = Config.FieldEnemyZones
+            .Where(z => z.AreaId == areaId && !z.Disabled && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax)
+            .ToList();
+
+        return zones.FirstOrDefault(z => z.EnemyDf == enemyDf && z.Level > 0)
+            ?? zones.FirstOrDefault(z => z.EnemyDf == 0 && z.Level > 0)
+            ?? zones.FirstOrDefault(z => z.EnemyDf == enemyDf)
+            ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
+    }
+
+    private int ResolveFieldEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
+    {
+        var zones = Config.FieldEnemyZones
+            .Where(z => z.AreaId == areaId && !z.Disabled && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax && z.Level > 0)
+            .ToList();
+        var exact = zones.FirstOrDefault(z => z.EnemyDf == enemyDf) ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
+        if (exact is not null)
         {
-            return (enemyDf is >= 300 and < 400) ? 3 : 1;
-        }
-        if (areaId == 1)
-        {
-            // OG MapArea_01_001 level zoning matching Game_Spawner_Manager.ResolveFieldEnemyLevel:
-            // Academy gate Puni (12001) = Lv.1, Oregano/east meadow (12002..12007) = Lv.2, mid-north = Lv.3..5
-            if (spotNo == 12001) return 1;
-            if (spotNo is >= 12002 and <= 12007) return 2;
-            if (spotNo is >= 12009 and <= 12014) return 3;
-            if (spotNo is >= 12015 and <= 12019) return 4;
-            if (spotNo is >= 12020 and <= 12026) return 5;
-            return 2;
+            return exact.Level;
         }
         return int.TryParse(fallbackLevelStr, out var lv) ? Math.Clamp(lv, 1, 20) : 2;
     }
 
-    private static int[] ResolveTimeMaskArray(int areaId, int enemyDf, string timeBitsStr)
+    private int[] ResolveTimeMaskArray(int areaId, int spotNo, int enemyDf, string timeBitsStr)
     {
         var bits = new int[12];
         var hasRestrictive = false;
@@ -146,12 +149,19 @@ public sealed partial class PlayerStateService
                 return bits;
             }
         }
-        if (areaId != 99)
+
+        var zoneMask = Config.FieldEnemyZones
+            .Where(z => z.AreaId == areaId && !z.Disabled && z.EnemyDf == enemyDf
+                && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax && z.TimeMask12.Length >= 12)
+            .OrderByDescending(z => z.SpotNoMax - z.SpotNoMin)
+            .Select(z => z.TimeMask12)
+            .FirstOrDefault();
+
+        if (!string.IsNullOrEmpty(zoneMask))
         {
-            if (enemyDf == 301) // Wolf: night-only 18:00-06:00 (00,02,04,18,20,22)
-                return [1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1];
-            if (enemyDf == 401) // Grey Ooze: daytime-only 06:00-18:00 (06..16)
-                return [0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0];
+            var res = new int[12];
+            for (var i = 0; i < 12; i++) res[i] = zoneMask[i] == '1' ? 1 : 0;
+            return res;
         }
         return [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
     }
@@ -167,16 +177,77 @@ public sealed partial class PlayerStateService
         return [1, 1, 1, 1, 1];
     }
 
-    private static PickupToolData[] ResolveSpotTools(int areaId, int spotKind)
+    private GatherToolRuleRow? FindSpotToolRule(int areaId, int spotKind) =>
+        Config.GatherToolRules
+            .Where(r => r.RuleType == AoGatherToolRuleType.SpotTool
+                && (r.AreaId == areaId || r.AreaId == 0)
+                && r.TargetKey == spotKind)
+            .OrderByDescending(r => r.AreaId == areaId ? 1 : 0)
+            .FirstOrDefault();
+
+    private PickupToolData[] ResolveSpotTools(int areaId, int spotKind)
     {
         if (areaId == 99) return [];
-        return spotKind switch
+        var rule = FindSpotToolRule(areaId, spotKind);
+        return rule is not null && rule.ToolItemDf > 0
+            ? [new PickupToolData { DF = rule.ToolItemDf }]
+            : [];
+    }
+
+    private IEnumerable<string> LoadEffectiveSpawnLines(int areaId)
+    {
+        var path = Path.Combine(_spawnListDir, $"SpawnList_{areaId:D2}_001.txt");
+        var lines = File.Exists(path)
+            ? File.ReadAllLines(path).ToList()
+            : [];
+
+        var overrides = Config.SpawnListOverrides.Where(o => o.AreaId == areaId).ToList();
+        if (overrides.Count == 0)
         {
-            3 or 17 => [new PickupToolData { DF = 10440002 }],                    // 妖精のピッケル (Stone/StoneN)
-            5 or 20 => [new PickupToolData { DF = 10460002 }],                    // 妖精のつりざお (Fishing/ShiningFishing)
-            1 or 2 or 4 or 9 or 15 or 16 => [new PickupToolData { DF = 10470001 }], // 妖精の軍手 (Kinoko/Grass/Flower/Tree)
-            _ => []
-        };
+            return lines;
+        }
+
+        foreach (var ov in overrides)
+        {
+            var act = ov.Action;
+            var idx = lines.FindIndex(ln =>
+            {
+                var t = ln.Trim();
+                if (string.IsNullOrEmpty(t)) return false;
+                var comma = t.IndexOf(',');
+                return comma > 0 && int.TryParse(t[..comma].Trim(), out var p) && p == ov.PosNo;
+            });
+
+            if (act == AoSpawnOverrideAction.Disable)
+            {
+                if (idx >= 0) lines.RemoveAt(idx);
+                continue;
+            }
+
+            if (act == AoSpawnOverrideAction.Edit && idx >= 0)
+            {
+                var cols = lines[idx].Split(',').ToList();
+                while (cols.Count < 10) cols.Add(string.Empty);
+                var flagSplit = cols[8].Split('\\');
+                var oldFlag = flagSplit.Length > 0 && !string.IsNullOrEmpty(flagSplit[0]) ? cols[8] : "0\\0";
+                if (ov.SpotType > 0) cols[1] = ov.SpotType.ToString();
+                if (!string.IsNullOrEmpty(ov.X)) cols[2] = ov.X;
+                if (!string.IsNullOrEmpty(ov.Y)) cols[3] = ov.Y;
+                if (!string.IsNullOrEmpty(ov.Z)) cols[4] = ov.Z;
+                if (!string.IsNullOrEmpty(ov.Rx)) cols[5] = ov.Rx;
+                if (!string.IsNullOrEmpty(ov.Ry)) cols[6] = ov.Ry;
+                if (!string.IsNullOrEmpty(ov.Rz)) cols[7] = ov.Rz;
+                cols[8] = !string.IsNullOrEmpty(ov.Flag) ? ov.Flag : oldFlag;
+                if (!string.IsNullOrEmpty(ov.Meta)) cols[9] = ov.Meta;
+                lines[idx] = string.Join(',', cols);
+            }
+            else if (act == AoSpawnOverrideAction.Add || idx < 0)
+            {
+                var line = $"{ov.PosNo},{(ov.SpotType > 0 ? ov.SpotType : 4)},{(string.IsNullOrEmpty(ov.X) ? "0" : ov.X)},{(string.IsNullOrEmpty(ov.Y) ? "0" : ov.Y)},{(string.IsNullOrEmpty(ov.Z) ? "0" : ov.Z)},{(string.IsNullOrEmpty(ov.Rx) ? "0" : ov.Rx)},{(string.IsNullOrEmpty(ov.Ry) ? "0" : ov.Ry)},{(string.IsNullOrEmpty(ov.Rz) ? "0" : ov.Rz)},{(string.IsNullOrEmpty(ov.Flag) ? "0\\0" : ov.Flag)},{ov.Meta},";
+                lines.Add(line);
+            }
+        }
+        return lines;
     }
 
     private FieldDataPayload ParseSpawnListForArea(int areaId)
@@ -186,103 +257,100 @@ public sealed partial class PlayerStateService
         var ens = new List<EnemySpotData>();
         var npc = new List<NpcSpotData>();
         var seenPos = new HashSet<int>();
+        var disabledEnemies = Config.FieldEnemyZones
+            .Where(z => z.AreaId == areaId && z.Disabled && z.EnemyDf > 0)
+            .Select(z => z.EnemyDf)
+            .ToHashSet();
 
-        var path = Path.Combine(SpawnListDir, $"SpawnList_{areaId:D2}_001.txt");
-        if (File.Exists(path))
+        foreach (var raw in LoadEffectiveSpawnLines(areaId))
         {
-            foreach (var raw in File.ReadLines(path))
+            var line = raw.Trim();
+            if (string.IsNullOrEmpty(line)) continue;
+            var cols = line.Split(',');
+            if (cols.Length < 10) continue;
+            if (!int.TryParse(cols[0].Trim(), out var pos)) continue;
+            if (!int.TryParse(cols[1].Trim(), out var spotType)) continue;
+            if (!seenPos.Add(pos)) continue;
+
+            var meta = cols[9].Trim();
+            switch (spotType)
             {
-                var line = raw.Trim();
-                if (string.IsNullOrEmpty(line)) continue;
-                var cols = line.Split(',');
-                if (cols.Length < 10) continue;
-                if (!int.TryParse(cols[0].Trim(), out var pos)) continue;
-                if (!int.TryParse(cols[1].Trim(), out var spotType)) continue;
-                if (!seenPos.Add(pos)) continue;
-
-                var meta = cols[9].Trim();
-                switch (spotType)
+                case 4:
                 {
-                    case 4: // PickupSpot: eSpawnItemKind/min/max/...
+                    var segs = meta.Split('/');
+                    var kind = segs.Length > 0 && int.TryParse(segs[0], out var kv) ? kv : 2;
+                    _spotKinds[(areaId, pos)] = kind;
+                    spt.Add(new PickupSpotData
                     {
-                        var segs = meta.Split('/');
-                        var kind = segs.Length > 0 && int.TryParse(segs[0], out var kv) ? kv : 2;
-                        _spotKinds[(areaId, pos)] = kind;
-                        spt.Add(new PickupSpotData
-                        {
-                            NO = pos,
-                            POS = pos,
-                            ICON = string.Empty,
-                            TL = ResolveSpotTools(areaId, kind),
-                            PK = string.Empty
-                        });
-                        break;
-                    }
+                        NO = pos,
+                        POS = pos,
+                        ICON = string.Empty,
+                        TL = ResolveSpotTools(areaId, kind),
+                        PK = string.Empty
+                    });
+                    break;
+                }
 
-                    case 3: // EnemySpot: eKind/sub/aiType/12bits/5bits/level?/scale?/dummy?/dropRatio/isQuestOnly/...
+                case 3:
+                {
+                    if (pos >= 100_000) break;
+                    var segs = meta.Split('/');
+                    var isQuestOnly = segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0;
+                    if (isQuestOnly) break;
+
+                    var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
+                    var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
+                    var df = ResolveEnemyDf(pos, eKind, sub);
+                    if (disabledEnemies.Contains(df)) break;
+
+                    var lv = ResolveFieldEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null);
+                    var oc = ResolveTimeMaskArray(areaId, pos, df, segs.Length > 3 ? segs[3] : string.Empty);
+                    var wea = ResolveWeatherMaskArray(segs.Length > 4 ? segs[4] : string.Empty);
+                    ens.Add(new EnemySpotData
                     {
-                        // Skip inactive event/quest-specific boss spawns (pos >= 100_000) so they do not pile up at gates
-                        if (pos >= 100_000) break;
-                        var segs = meta.Split('/');
-                        var isQuestOnly = segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0;
-                        if (isQuestOnly) break;
+                        NO = pos,
+                        POS = pos,
+                        OC_00 = oc[0], OC_02 = oc[1], OC_04 = oc[2], OC_06 = oc[3], OC_08 = oc[4], OC_10 = oc[5],
+                        OC_12 = oc[6], OC_14 = oc[7], OC_16 = oc[8], OC_18 = oc[9], OC_20 = oc[10], OC_22 = oc[11],
+                        WEA_FIN = wea[0], WEA_CLO = wea[1], WEA_RAI = wea[2], WEA_SNO = wea[3], WEA_AFR = wea[4],
+                        DF = df,
+                        LV = lv,
+                        RP = string.Empty
+                    });
+                    break;
+                }
 
-                        var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
-                        var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
-                        var df = ResolveEnemyDf(pos, eKind, sub);
-                        // Rare Gold Puni (3112: spots 12024/12025) shouldn't spawn unconditionally right outside gates
-                        if (df == 3112 && areaId == 1) break;
-
-                        var lv = ResolveFieldEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null);
-                        var oc = ResolveTimeMaskArray(areaId, df, segs.Length > 3 ? segs[3] : string.Empty);
-                        var wea = ResolveWeatherMaskArray(segs.Length > 4 ? segs[4] : string.Empty);
-                        ens.Add(new EnemySpotData
-                        {
-                            NO = pos,
-                            POS = pos,
-                            OC_00 = oc[0], OC_02 = oc[1], OC_04 = oc[2], OC_06 = oc[3], OC_08 = oc[4], OC_10 = oc[5],
-                            OC_12 = oc[6], OC_14 = oc[7], OC_16 = oc[8], OC_18 = oc[9], OC_20 = oc[10], OC_22 = oc[11],
-                            WEA_FIN = wea[0], WEA_CLO = wea[1], WEA_RAI = wea[2], WEA_SNO = wea[3], WEA_AFR = wea[4],
-                            DF = df,
-                            LV = lv,
-                            RP = string.Empty
-                        });
-                        break;
-                    }
-
-                    case 9: // GimmickSpot
+                case 9:
+                {
+                    var slashIdx = meta.IndexOf('\\');
+                    var dfStr = slashIdx >= 0 ? meta[..slashIdx] : meta.Split('/')[0];
+                    var dfVal = int.TryParse(dfStr, out var gdf) ? gdf : 0;
+                    _gimmickPrefabs[(areaId, pos)] = meta;
+                    gim.Add(new GimmickSpotData
                     {
-                        var slashIdx = meta.IndexOf('\\');
-                        var dfStr = slashIdx >= 0 ? meta[..slashIdx] : meta.Split('/')[0];
-                        var dfVal = int.TryParse(dfStr, out var gdf) ? gdf : 0;
-                        _gimmickPrefabs[(areaId, pos)] = meta;
-                        gim.Add(new GimmickSpotData
-                        {
-                            NO = pos,
-                            POS = pos,
-                            DF = dfVal,
-                            STA = 0
-                        });
-                        break;
-                    }
+                        NO = pos,
+                        POS = pos,
+                        DF = dfVal,
+                        STA = 0
+                    });
+                    break;
+                }
 
-                    case 11: // NPCSpot
+                case 11:
+                {
+                    var segs = meta.Split('/');
+                    var dfVal = segs.Length > 0 && int.TryParse(segs[0], out var ndf) ? ndf : 1010;
+                    npc.Add(new NpcSpotData
                     {
-                        var segs = meta.Split('/');
-                        var dfVal = segs.Length > 0 && int.TryParse(segs[0], out var ndf) ? ndf : 1010;
-                        npc.Add(new NpcSpotData
-                        {
-                            NO = pos,
-                            POS = pos,
-                            DF = dfVal
-                        });
-                        break;
-                    }
+                        NO = pos,
+                        POS = pos,
+                        DF = dfVal
+                    });
+                    break;
                 }
             }
         }
 
-        // Guarantee valid fallback tutorial spots if SpawnList was absent
         if (areaId == 99 && spt.Count == 0)
         {
             spt.Add(new PickupSpotData { NO = 1, POS = 1 });
@@ -325,7 +393,6 @@ public sealed partial class PlayerStateService
 
             var changedQuests = new List<QuestDetailData>();
 
-            // Chapter 1 Main Quest 100001001 ("オルビュースの探索") completes upon entering Area 1
             if (targetArea == 1)
             {
                 var ch1 = s.Quests.FirstOrDefault(q => q.DF == 100001001);
@@ -339,12 +406,12 @@ public sealed partial class PlayerStateService
                     {
                         ch1.REG[0].NOW = Math.Max(1, ch1.REG[0].BDR);
                     }
-                    ch1.STT = 4; // EQuestSTT.Acheive
-                    ch1.STP = 3; // EQuestSTP.OnAcheive
+                    ch1.STT = 4;
+                    ch1.STP = 3;
                     ch1.CLR = 1;
                     changedQuests.Add(ch1);
 
-                    GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems: null, changedQuests: null);
+                    GrantQuestClearRewardsLocked(acc, s, 100001001, invAddItems: null, changedQuests: null);
                 }
             }
 
@@ -356,88 +423,177 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static int PickWeightedItem((int Df, int Weight)[] pool)
+    private List<GatherDropRow> ResolveGatherRows(int areaId, int spotKind, bool rareBoost)
     {
-        if (pool.Length == 0) return 10710001;
-        var total = pool.Sum(p => Math.Max(1, p.Weight));
-        var roll = Random.Shared.Next(total);
-        var acc = 0;
-        foreach (var entry in pool)
+        var allForArea = Config.GatherDropPools.Where(r => r.AreaId == areaId && r.SpotKind == spotKind).ToList();
+        if (allForArea.Count > 0)
         {
-            acc += Math.Max(1, entry.Weight);
-            if (roll < acc) return entry.Df;
-        }
-        return pool[0].Df;
-    }
-
-    private static (int Df, int Weight)[] ResolveGatherPool(int areaId, int spotKind)
-    {
-        if (areaId == 1)
-        {
-            return spotKind switch
+            if (rareBoost)
             {
-                2 => [(10710001, 35), (10900001, 20), (10710006, 20), (10200001, 15), (10920001, 10)],       // Grass: ヒース草, 小麦, リーキ, うに, 朝露の雫
-                4 or 16 => [(10090005, 45), (10710001, 30), (10920001, 25)],                                 // Flower/FlowerN: 睡蓮花, ヒース草, 朝露の雫
-                9 => [(10220001, 40), (10220002, 20), (10050002, 25), (10200001, 15)],                       // Tree: 青リンゴ, 完熟リンゴ, はちみつ, うに
-                15 => [(10100001, 35), (10730001, 25), (10210002, 20), (10200001, 10), (10270001, 10)],      // TreeS: トネリコの枝, 木の蔓, ウォールナッツ, うに, 絹糸
-                3 or 17 => [(10010002, 50), (10010003, 30), (10020002, 20)],                                 // Stone/StoneN: 鉄鉱石, 黒曜石, 水晶
-                1 => [(10140001, 65), (10140006, 35)],                                                       // Kinoko: マッシュルーム, 消臭ゴケ
-                5 or 20 => [(10180001, 55), (10170002, 45)],                                                 // Fishing: 魚のウロコ, サーモン
-                8 => [(10920001, 55), (10170002, 20), (10090005, 25)],                                       // RainWater: 朝露の雫, サーモン, 睡蓮花
-                10 => [(10910001, 60), (10130002, 40)],                                                      // FrogOil: ガマの油, カエルのタマゴ
-                12 => [(10150001, 100)],                                                                     // Bird: ふわふわの羽毛
-                13 => [(10310001, 100)],                                                                     // Rabbits: まるいフン
-                14 => [(10900001, 30), (10220001, 30), (10050002, 20), (10710001, 20)],                      // Carriage
-                _ => AreaDropsLookup.Value.TryGetValue(1, out var a1) && a1.Length > 0
-                    ? a1.Select(df => (df, 10)).ToArray()
-                    : [(10710001, 40), (10920001, 30), (10010002, 30)]
-            };
+                var rare = allForArea.Where(r => r.PoolMode == AoGatherPoolMode.Rare).ToList();
+                if (rare.Count > 0) return rare;
+            }
+            var norm = allForArea.Where(r => r.PoolMode == AoGatherPoolMode.Normal).ToList();
+            if (norm.Count > 0) return norm;
+            return allForArea;
         }
 
-        if (AreaDropsLookup.Value.TryGetValue(areaId, out var areaDrops) && areaDrops.Length > 0)
+        var areaDrops = GetAreaDrops(areaId);
+        if (areaDrops.Length > 0)
         {
-            return areaDrops.Select(df => (df, 10)).ToArray();
+            return areaDrops.Select(df => new GatherDropRow(areaId, spotKind, AoGatherPoolMode.Normal, df, 10, 0, 0, 0)).ToList();
         }
-        return ResolveGatherPool(1, spotKind);
+
+        if (areaId != 1)
+        {
+            var area1Fallback = ResolveGatherRows(1, spotKind, rareBoost);
+            if (area1Fallback.Count > 0) return area1Fallback;
+        }
+
+        return
+        [
+            new GatherDropRow(areaId, spotKind, AoGatherPoolMode.Normal, 10710001, 40, 0, 0, 0),
+            new GatherDropRow(areaId, spotKind, AoGatherPoolMode.Normal, 10900001, 30, 0, 0, 0),
+            new GatherDropRow(areaId, spotKind, AoGatherPoolMode.Normal, 10010002, 30, 0, 0, 0)
+        ];
     }
 
-    private static (int Qty, int Trt) RollGatherQualityAndTrait(bool hasTool, bool hasPowder)
+    private int ResolveGatherTraitFamilyForItem(int areaLevel, int itemDf)
     {
-        int qty;
-        if (!hasTool && !hasPowder)
+        var itemRule = Config.ItemTraitPools
+            .Where(r => r.Scope == AoTraitScope.Gather
+                && areaLevel >= r.AreaLvMin && areaLevel <= r.AreaLvMax
+                && r.ItemDf == itemDf)
+            .ToArray();
+
+        if (itemRule.Length == 0)
         {
-            // Unbuffed OG: predominantly 1★ (10..29) with small chance of low 2★ (30..34)
-            qty = Random.Shared.Next(100) < 85
-                ? Random.Shared.Next(10, 30)
-                : Random.Shared.Next(30, 35);
-        }
-        else if (hasTool && hasPowder)
-        {
-            qty = Random.Shared.Next(60, 86); // 3★..4★
-        }
-        else if (hasPowder)
-        {
-            qty = Random.Shared.Next(40, 73); // 2★..3★
-        }
-        else
-        {
-            qty = Random.Shared.Next(35, 65); // 2★..3★
+            itemRule = Config.ItemTraitPools
+                .Where(r => r.Scope == AoTraitScope.Gather
+                    && areaLevel >= r.AreaLvMin && areaLevel <= r.AreaLvMax
+                    && r.ItemDf == 0)
+                .ToArray();
         }
 
-        var traits = MaterialTraitLookup.Value;
-        var trt = 0;
-        var buffed = hasTool || hasPowder;
-        if (Random.Shared.Next(100) < (buffed ? 65 : 35))
+        var baseFamily = itemRule.Length > 0
+            ? PickWeightedId(itemRule.Select(r => (r.TraitFamily, r.Weight)).ToArray(), fallback: 1001)
+            : 1001;
+
+        var extras = Config.ItemTraitPools
+            .Where(r => r.Scope == AoTraitScope.GatherExtra
+                && areaLevel >= r.AreaLvMin && areaLevel <= r.AreaLvMax
+                && (r.ItemDf == 0 || r.ItemDf == itemDf))
+            .ToList();
+
+        if (extras.Count == 0) return baseFamily;
+
+        var combined = new List<(int Family, int Weight)> { (baseFamily, 60) };
+        foreach (var ex in extras)
         {
-            if (buffed && traits.Lv2.Length > 0 && Random.Shared.Next(100) < 40)
-                trt = traits.Lv2[Random.Shared.Next(traits.Lv2.Length)];
-            else if (traits.Lv1.Length > 0)
-                trt = traits.Lv1[Random.Shared.Next(traits.Lv1.Length)];
+            if (ex.TraitFamily != baseFamily) combined.Add((ex.TraitFamily, ex.Weight));
         }
-        return (qty, trt);
+        return PickWeightedId([.. combined], fallback: baseFamily);
     }
 
-    private static void DecrementOrRemoveToolLocked(PlayerGameState s, long useItemId)
+    private int ApplyFairyPowderQualityBonus(int baseQty)
+    {
+        var g = Config.Global;
+        var bonus = baseQty <= 79 ? g.FairyPowderBonusLe79
+            : baseQty <= 89 ? g.FairyPowderBonusLe89
+            : baseQty <= 99 ? g.FairyPowderBonusLe99
+            : 0;
+        return Math.Clamp(baseQty + bonus, 1, 100);
+    }
+
+    private (int Qty, int Trt) RollByQualityRule(string ruleKey, int fallbackMin, int fallbackMax)
+    {
+        var tiers = Config.DropQualityRules
+            .Where(r => r.RuleKey.Equals(ruleKey, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(r => r.TierOrder)
+            .ToList();
+
+        if (tiers.Count == 0)
+        {
+            return (Random.Shared.Next(fallbackMin, fallbackMax + 1), 0);
+        }
+
+        var pickedIdx = 0;
+        if (tiers.Count > 1)
+        {
+            var total = tiers.Sum(t => Math.Max(1, t.Weight));
+            var roll = Random.Shared.Next(total);
+            var acc = 0;
+            for (var i = 0; i < tiers.Count; i++)
+            {
+                acc += Math.Max(1, tiers[i].Weight);
+                if (roll < acc) { pickedIdx = i; break; }
+            }
+        }
+
+        var tier = tiers[pickedIdx];
+        var minQ = Math.Clamp(tier.MinQty, 1, 100);
+        var maxQ = Math.Clamp(Math.Max(minQ, tier.MaxQty), 1, 100);
+        return (Random.Shared.Next(minQ, maxQ + 1), tier.TraitChance);
+    }
+
+    private int RollTraitLevelFromRule(string ruleKey, int defaultChance, int fallbackLv = 1)
+    {
+        var rule = Config.DropQualityRules.FirstOrDefault(r => r.RuleKey.Equals(ruleKey, StringComparison.OrdinalIgnoreCase));
+        if (rule is null) return fallbackLv;
+        var total = Math.Max(0, rule.Lv1Weight) + Math.Max(0, rule.Lv2Weight) + Math.Max(0, rule.Lv3Weight);
+        if (total <= 0) return fallbackLv;
+        var roll = Random.Shared.Next(total);
+        if (roll < rule.Lv1Weight) return 1;
+        if (roll < rule.Lv1Weight + rule.Lv2Weight) return 2;
+        return 3;
+    }
+
+    private (int Qty, int Trt) RollGatherQualityAndTrait(
+        int areaId,
+        GatherDropRow pickedRow,
+        bool hasTool,
+        bool hasPowder)
+    {
+        var g = Config.Global;
+        var areaLevel = GetAreaLevel(areaId);
+        var family = ResolveGatherTraitFamilyForItem(areaLevel, pickedRow.ItemDf);
+        var lvBonus = Math.Clamp((areaLevel - 1) / 10, 0, 5);
+
+        if (pickedRow.FixedQty > 0)
+        {
+            var fixedQty = hasPowder ? ApplyFairyPowderQualityBonus(pickedRow.FixedQty) : pickedRow.FixedQty;
+            var fixedLv = pickedRow.FixedTraitLv > 0 ? pickedRow.FixedTraitLv : g.CarriageFixedTraitLv;
+            return (fixedQty, ResolveTraitId(family, fixedLv + lvBonus));
+        }
+
+        var (qty, _) = hasTool
+            ? RollByQualityRule("Gather_Tool", 35, 74)
+            : RollByQualityRule("Gather_Unbuffed", 10, 64);
+
+        if (hasPowder)
+        {
+            qty = ApplyFairyPowderQualityBonus(qty);
+        }
+
+        var traitChance = (hasTool && hasPowder) ? g.GatherTraitChanceBothBuff
+            : (hasTool || hasPowder) ? g.GatherTraitChanceOneBuff
+            : g.GatherTraitChanceNone;
+        if (Random.Shared.Next(100) >= traitChance)
+        {
+            return (qty, 0);
+        }
+
+        var lvRuleKey = (hasTool && hasPowder) ? "Gather_TraitLv_BothBuff"
+            : (hasTool || hasPowder) ? "Gather_TraitLv_OneBuff"
+            : qty < 30 ? "Gather_TraitLv_QtyLt30"
+            : qty < 60 ? "Gather_TraitLv_QtyLt60"
+            : "Gather_TraitLv_QtyGe60";
+
+        var baseLv = RollTraitLevelFromRule(lvRuleKey, traitChance, fallbackLv: 1);
+        return (qty, ResolveTraitId(family, baseLv + lvBonus));
+    }
+
+    private void DecrementOrRemoveToolLocked(PlayerGameState s, long useItemId)
     {
         if (useItemId <= 0) return;
         foreach (var list in new[] { s.Inventory.RCK, s.Inventory.CON })
@@ -449,6 +605,7 @@ public sealed partial class PlayerStateService
             if (it.QUA <= 0)
             {
                 list.Remove(it);
+                SyncInventoryCounts(s.Inventory);
             }
             return;
         }
@@ -488,6 +645,7 @@ public sealed partial class PlayerStateService
     {
         lock (_lock)
         {
+            var g = Config.Global;
             var s = GetOrLoadLocked(acc);
             DecrementOrRemoveToolLocked(s, useItemId);
 
@@ -502,9 +660,11 @@ public sealed partial class PlayerStateService
 
             if (areaId == 99)
             {
-                // Deterministic tutorial pick so crafting & quest steps always have Herb / Morning Dew
-                var itemDf = (spotNo % 2 == 1) ? 10710001 : 10920001;
-                var qty = Random.Shared.Next(20, 31);
+                var tutKind = spotNo % 2 == 1 ? 1 : 2;
+                var tutRows = ResolveGatherRows(99, tutKind, rareBoost: false);
+                var tutPairs = tutRows.Select(r => (r.ItemDf, r.Weight)).ToArray();
+                var itemDf = PickWeightedId(tutPairs, fallback: (spotNo % 2 == 1) ? 10710001 : 10920001);
+                var (qty, _) = RollByQualityRule("Gather_Tutorial99", 20, 30);
                 var picked = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2);
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(picked);
@@ -518,18 +678,24 @@ public sealed partial class PlayerStateService
                     _spawnTemplateCache.GetOrAdd(areaId, ParseSpawnListForArea);
                 }
                 var spotKind = _spotKinds.TryGetValue((areaId, spotNo), out var sk) ? sk : 2;
-                var pool = ResolveGatherPool(areaId, spotKind);
+                var poolRows = ResolveGatherRows(areaId, spotKind, hasTool);
+                var fixedCount = poolRows.FirstOrDefault(r => r.FixedCount > 0)?.FixedCount ?? 0;
 
-                var cntRoll = Random.Shared.Next(100);
-                var dropCount = (hasTool || hasPowder)
-                    ? (cntRoll < 15 ? 1 : cntRoll < 65 ? 2 : 3)
-                    : (cntRoll < 45 ? 1 : cntRoll < 85 ? 2 : 3);
+                var baseCount = fixedCount > 0
+                    ? fixedCount
+                    : PickWeightedId(g.GatherDropCountWeights, fallback: 1);
+                var extraPerTool = hasTool
+                    ? (FindSpotToolRule(areaId, spotKind)?.ExtraDropCount is int ex and > 0 ? ex : g.FairyToolExtraDropCount)
+                    : 0;
+                var dropCount = baseCount + extraPerTool;
 
+                var poolPairs = poolRows.Select(r => (r.ItemDf, r.Weight)).ToArray();
                 s.Inventory.RCK ??= [];
                 for (var i = 0; i < dropCount; i++)
                 {
-                    var itemDf = PickWeightedItem(pool);
-                    var (qty, trt) = RollGatherQualityAndTrait(hasTool, hasPowder);
+                    var itemDf = PickWeightedId(poolPairs, fallback: 10710001);
+                    var chosenRow = poolRows.FirstOrDefault(r => r.ItemDf == itemDf) ?? poolRows[0];
+                    var (qty, trt) = RollGatherQualityAndTrait(areaId, chosenRow, hasTool, hasPowder);
                     var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                     s.Inventory.RCK.Add(item);
                     dropped.Add(item);
@@ -537,6 +703,7 @@ public sealed partial class PlayerStateService
                 }
             }
 
+            SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
             var qstDelta = changedQuestDfs.Count > 0
                 ? new QuestSummaryData { LIST = [.. s.Quests.Where(q => changedQuestDfs.Contains(q.DF))] }
@@ -577,32 +744,41 @@ public sealed partial class PlayerStateService
                 _spawnTemplateCache.GetOrAdd(areaId, ParseSpawnListForArea);
             }
             var meta = _gimmickPrefabs.TryGetValue((areaId, gimmickNo), out var m) ? m : string.Empty;
-            (int Df, int Weight)[] pool;
-            if (meta.Contains("tree", StringComparison.OrdinalIgnoreCase))
-                pool = ResolveGatherPool(areaId, 9);
-            else if (meta.Contains("IceBomb", StringComparison.OrdinalIgnoreCase))
-                pool = [(10020002, 45), (10920001, 30), (10010002, 25)];
-            else
-                pool = [(10900001, 30), (10220001, 30), (10050002, 20), (10920001, 20)];
-
             var hasTool = useItemId > 0;
             var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
-            var cntRoll = Random.Shared.Next(100);
-            var dropCount = cntRoll < 40 ? 1 : cntRoll < 85 ? 2 : 3;
+
+            var allGim = Config.GimmickDropPools
+                .Where(g => g.AreaId == areaId || g.AreaId == 0)
+                .OrderByDescending(g => g.AreaId == areaId ? 1 : 0)
+                .ToList();
+
+            var keywords = allGim.Select(g => g.PrefabKeyword).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var matchedKeyword = keywords.FirstOrDefault(k => !k.Equals("Taru", StringComparison.OrdinalIgnoreCase) && meta.Contains(k, StringComparison.OrdinalIgnoreCase))
+                ?? (keywords.FirstOrDefault(k => k.Equals("Taru", StringComparison.OrdinalIgnoreCase)) ?? keywords.FirstOrDefault() ?? "Taru");
+
+            var rows = allGim.Where(g => g.PrefabKeyword.Equals(matchedKeyword, StringComparison.OrdinalIgnoreCase)).ToList();
+            var poolPairs = rows.Count > 0
+                ? rows.Select(g => (g.ItemDf, g.Weight)).ToArray()
+                : [(10900001, 25), (10220001, 20), (10050002, 20), (10730001, 20), (10010002, 15)];
+            var countWeights = rows.FirstOrDefault(r => r.CountWeights.Length > 0)?.CountWeights ?? [(1, 55), (2, 45)];
+            var effKind = rows.FirstOrDefault()?.EffectiveSpotKind ?? 2;
+            var dropCount = PickWeightedId(countWeights, fallback: 1);
 
             var dropped = new List<InventoryInfoData>();
             var changedQuestDfs = new HashSet<int>();
             s.Inventory.RCK ??= [];
             for (var i = 0; i < dropCount; i++)
             {
-                var itemDf = PickWeightedItem(pool);
-                var (qty, trt) = RollGatherQualityAndTrait(hasTool, hasPowder);
+                var itemDf = PickWeightedId(poolPairs, fallback: 10900001);
+                var pseudoRow = new GatherDropRow(areaId, effKind, AoGatherPoolMode.Normal, itemDf, 10, 0, 0, 0);
+                var (qty, trt) = RollGatherQualityAndTrait(areaId, pseudoRow, hasTool, hasPowder);
                 var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                 s.Inventory.RCK.Add(item);
                 dropped.Add(item);
                 TryAdvanceGatherQuestLocked(s, itemDf, changedQuestDfs);
             }
 
+            SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
             var qstDelta = changedQuestDfs.Count > 0
                 ? new QuestSummaryData { LIST = [.. s.Quests.Where(q => changedQuestDfs.Contains(q.DF))] }
@@ -621,6 +797,7 @@ public sealed partial class PlayerStateService
                 var set = itemIds.ToHashSet();
                 s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
                 s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
+                SyncInventoryCounts(s.Inventory);
             }
             SaveLocked(acc.Id, s);
             return s.Inventory;
@@ -632,13 +809,32 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            var powderQty = 50;
+            var powderDf = 10510001;
             if (itemIds.Length > 0)
             {
                 var set = itemIds.ToHashSet();
+                var usedItem = s.Inventory.RCK?.FirstOrDefault(x => set.Contains(x.ID))
+                    ?? s.Inventory.CON?.FirstOrDefault(x => set.Contains(x.ID));
+                if (usedItem is not null)
+                {
+                    if (usedItem.QTY > 0) powderQty = usedItem.QTY;
+                    if (usedItem.DF > 0) powderDf = usedItem.DF;
+                }
                 s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
                 s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
+                SyncInventoryCounts(s.Inventory);
             }
-            var expiryUtc = DateTime.UtcNow.AddHours(1);
+
+            var durRule = Config.GatherToolRules
+                .FirstOrDefault(r => r.RuleType == AoGatherToolRuleType.PowderDuration
+                    && (r.ToolItemDf == powderDf || r.ToolItemDf == 0)
+                    && powderQty >= r.MinQty && powderQty <= r.MaxQty);
+            var durationMinutes = durRule is not null && durRule.Value > 0
+                ? durRule.Value
+                : powderQty switch { >= 80 => 20, >= 60 => 10, >= 30 => 5, _ => 3 };
+
+            var expiryUtc = DateTime.UtcNow.AddMinutes(durationMinutes);
             _fairyPowderExpiryUtc[acc.Id] = expiryUtc;
             SaveLocked(acc.Id, s);
             return (new ItemSprinkleData { EXPR = ToJstString(expiryUtc) }, s.Inventory);
@@ -685,8 +881,8 @@ public sealed partial class PlayerStateService
             {
                 cond.NOW = Math.Max(1, cond.BDR);
             }
-            q.STT = 4; // EQuestSTT.Acheive
-            q.STP = 3; // EQuestSTP.OnAcheive
+            q.STT = 4;
+            q.STP = 3;
             q.CLR = 1;
             SaveLocked(acc.Id, s);
 
@@ -722,7 +918,7 @@ public sealed partial class PlayerStateService
             var list = (s.Gates.LIST ?? []).ToList();
             if (gateId > 0 && !list.Any(g => g.DF == gateId))
             {
-                var gateName = GateNameLookup.Value.TryGetValue(gateId, out var nm) && !string.IsNullOrEmpty(nm)
+                var gateName = GetGateNameLookup().TryGetValue(gateId, out var nm) && !string.IsNullOrEmpty(nm)
                     ? nm
                     : $"ゲート {gateId}";
                 list.Add(new UnlockGateData { DF = gateId, NA = gateName });
@@ -784,7 +980,7 @@ public sealed partial class PlayerStateService
                 var removed = 0;
                 removed += s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID)) ?? 0;
                 removed += s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID)) ?? 0;
-                if (removed > 0) AddWealthLocked(s, df: 1, delta: 20 * removed);
+                if (removed > 0) AddWealthLocked(s, df: 1, delta: Config.Global.DisposeColePerItem * removed);
                 SaveLocked(acc.Id, s);
             }
             return (s.Inventory, s.Wealth);
@@ -793,7 +989,6 @@ public sealed partial class PlayerStateService
 
     #endregion
 
-
     #region Dungeon & Village
 
     public DungeonInfoData GetDungeonInfo(PlayerAccount acc, int dungeonId)
@@ -801,13 +996,16 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            var unlocked = s.Quests.Any(q => q.DF == 100001001 && q.CLR == 1) ? 1 : 0;
+            Config.Dungeons.TryGetValue(dungeonId, out var dCfg);
+            var unlockQuestDf = dCfg?.UnlockQuestDf > 0 ? dCfg.UnlockQuestDf : 100001001;
+            var unlocked = s.Quests.Any(q => q.DF == unlockQuestDf && q.CLR == 1) ? 1 : 0;
+            var diffNames = dCfg?.DifficultyNames is { Length: >= 2 } ? dCfg.DifficultyNames : ["初級", "中級"];
             return new DungeonInfoData
             {
                 DTY =
                 [
-                    new DungeonDifficultyData { NO = 1, NAME = "初級", ULK = 1, QST = [] },
-                    new DungeonDifficultyData { NO = 2, NAME = "中級", ULK = unlocked, QST = [] }
+                    new DungeonDifficultyData { NO = 1, NAME = diffNames[0], ULK = 1, QST = [] },
+                    new DungeonDifficultyData { NO = 2, NAME = diffNames[1], ULK = unlocked, QST = [] }
                 ],
                 WPT = [new DungeonWayPointData { FLR = 1, DTY = 1 }],
                 REACH_FLR_MAX = 1
@@ -837,7 +1035,7 @@ public sealed partial class PlayerStateService
         var flr = req?.NO > 0 ? req.NO : 1;
         _activeDungeon[acc.Id] = (did, flr);
 
-        var parentArea = DungeonMasterLookup.Value.TryGetValue(did, out var dinfo) ? dinfo.ReturnArea : 1;
+        var parentArea = GetDungeonMasterLookup().TryGetValue(did, out var dinfo) ? dinfo.ReturnArea : 1;
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
         var ens = new List<EnemySpotData>();
@@ -857,7 +1055,9 @@ public sealed partial class PlayerStateService
                 gim.Add(new GimmickSpotData { NO = idx++, POS = g.POS, DF = 1, STA = 0 });
         }
         idx = 1;
-        int[] dgnEnemies = [3101, 401, 301];
+        var dgnEnemies = Config.Dungeons.TryGetValue(did, out var dCfg) && dCfg.EnemyPoolDfs.Length > 0
+            ? dCfg.EnemyPoolDfs
+            : [3101, 401, 301];
         foreach (var e in req?.PI?.ENS ?? [])
         {
             var cnt = Math.Max(1, e.CNT);
@@ -870,7 +1070,7 @@ public sealed partial class PlayerStateService
         }
         if (ens.Count == 0)
         {
-            ens.Add(new EnemySpotData { NO = 1, POS = 1, DF = 3101, LV = Math.Clamp(flr + 1, 1, 5), RP = string.Empty });
+            ens.Add(new EnemySpotData { NO = 1, POS = 1, DF = dgnEnemies[0], LV = Math.Clamp(flr + 1, 1, 5), RP = string.Empty });
         }
         _ = parentArea;
         _dungeonFloorCache[(acc.Id, did, flr)] = new FieldDataPayload
@@ -904,7 +1104,7 @@ public sealed partial class PlayerStateService
 
     public FieldDataPayload LeaveDungeonFloor(PlayerAccount acc, int dungeonId)
     {
-        var parentArea = DungeonMasterLookup.Value.TryGetValue(dungeonId, out var dinfo) ? dinfo.ReturnArea : 1;
+        var parentArea = GetDungeonMasterLookup().TryGetValue(dungeonId, out var dinfo) ? dinfo.ReturnArea : 1;
         _activeDungeon.TryRemove(acc.Id, out _);
         _playerCurrentArea[acc.Id] = parentArea;
         return BuildFieldData(parentArea, acc.Id);

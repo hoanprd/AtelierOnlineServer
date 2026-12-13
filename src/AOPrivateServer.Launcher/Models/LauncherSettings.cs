@@ -10,14 +10,31 @@ public sealed class LauncherSettings
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public string AdbExePath { get; set; } = @"E:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe";
-    public string MuMuManagerPath { get; set; } = @"E:\Program Files\Netease\MuMuPlayer\nx_main\MuMuManager.exe";
+    public string AdbExePath { get; set; } = AutoDetectMuMuFile(
+        [@"Program Files\Netease\MuMuPlayer\nx_main\adb.exe", @"Program Files\Netease\MuMuPlayerGlobal-12.0\shell\adb.exe", @"Program Files\Netease\MuMu Player 12\shell\adb.exe"],
+        "adb.exe");
+    public string MuMuManagerPath { get; set; } = AutoDetectMuMuFile(
+        [@"Program Files\Netease\MuMuPlayer\nx_main\MuMuManager.exe", @"Program Files\Netease\MuMuPlayerGlobal-12.0\shell\MuMuManager.exe", @"Program Files\Netease\MuMu Player 12\shell\MuMuManager.exe"],
+        "MuMuManager.exe");
     public int MuMuVmIndex { get; set; } = 1;
     public string AdbSerial { get; set; } = "127.0.0.1:16416";
     public int FridaPort { get; set; } = 27042;
     public string PythonExe { get; set; } = "python";
     public string PackageName { get; set; } = "jp.nhnpa.SJAO";
     public string ServerBuildConfig { get; set; } = "Debug";
+
+    private static string AutoDetectMuMuFile(string[] relativeCandidates, string exeFallback)
+    {
+        foreach (var drive in new[] { "E", "C", "D", "F" })
+        {
+            foreach (var rel in relativeCandidates)
+            {
+                var p = $"{drive}:\\{rel}";
+                if (File.Exists(p)) return p;
+            }
+        }
+        return exeFallback;
+    }
 
     public static string FindRepoRoot()
     {
@@ -34,8 +51,7 @@ public sealed class LauncherSettings
             }
         }
 
-        const string fallback = @"E:\PostGitHub\AOPrivateServer";
-        return Directory.Exists(fallback) ? fallback : Environment.CurrentDirectory;
+        return Environment.CurrentDirectory;
     }
 
     public static string GetSettingsFilePath(string repoRoot) => Path.Combine(repoRoot, "launcher_settings.json");
@@ -94,6 +110,12 @@ public sealed class LauncherSettings
 
     public string GetHandoffPath(string repoRoot) =>
         Path.Combine(repoRoot, "HANDOFF.md");
+
+    public string GetConfigTableDir(string repoRoot) =>
+        Path.Combine(repoRoot, "config", "table");
+
+    public string GetSyncMasterScriptPath(string repoRoot) =>
+        Path.Combine(repoRoot, "scripts", "sync_master_csv.py");
 
     public ServerAppConfig ReadServerAppConfig(string repoRoot)
     {

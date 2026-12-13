@@ -102,7 +102,7 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (data, qst) = stateSvc.StartQuest(account, parsed?.DF ?? 0, parsed?.TUTO?.DF ?? 0);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] QuestStart (DF={parsed?.DF}, TUTO={parsed?.TUTO?.DF})");
             return AoEndpointContext.MsgPackResult(new QuestStartResponse
             {
@@ -208,7 +208,7 @@ public static class QuestAndPartyEndpoints
                 db.MarkTutorialFinished(account.Id, parsed.TUTO.DF);
             }
             var (_, scnt) = db.BumpSession(account.Id);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
                 ERR = 0,
@@ -264,10 +264,29 @@ public static class QuestAndPartyEndpoints
         app.MapPost("/aoserver/nat/api/explore/field/party/item/Info", HandlePartyItemInfo);
         app.MapPost("/aoserver/nat/api/explore/dungeon/party/item/Info", HandlePartyItemInfo);
         app.MapPost("/aoserver/nat/api/explore/village/party/item/Info", HandlePartyItemInfo);
-        app.MapPost("/aoserver/nat/api/home/party/equip/Info", HandlePartyInfo);
-        app.MapPost("/aoserver/nat/api/explore/field/party/equip/Info", HandlePartyInfo);
-        app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/Info", HandlePartyInfo);
-        app.MapPost("/aoserver/nat/api/explore/village/party/equip/Info", HandlePartyInfo);
+        async Task<IResult> HandlePartyEquipInfo(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<PartyEquipInfoRequest>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (pty, inv) = stateSvc.GetEquipInfo(account, parsed);
+            ctx.Log($"    [RESP] PartyEquipInfo (DF={parsed?.DF ?? 1}, CT={parsed?.CT ?? 0}) -> EQU={inv.EQU?.Count ?? 0}, RCK={inv.RCK?.Count ?? 0}, CON={inv.CON?.Count ?? 0}");
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                PTY = pty,
+                INV = inv
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/party/equip/Info", HandlePartyEquipInfo);
+        app.MapPost("/aoserver/nat/api/explore/field/party/equip/Info", HandlePartyEquipInfo);
+        app.MapPost("/aoserver/nat/api/explore/dungeon/party/equip/Info", HandlePartyEquipInfo);
+        app.MapPost("/aoserver/nat/api/explore/village/party/equip/Info", HandlePartyEquipInfo);
         app.MapPost("/aoserver/nat/api/home/party/member/Info", HandlePartyInfo);
         app.MapPost("/aoserver/nat/api/explore/field/party/member/Info", HandlePartyInfo);
         app.MapPost("/aoserver/nat/api/explore/dungeon/party/member/Info", HandlePartyInfo);
@@ -413,7 +432,7 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (itm, pty) = stateSvc.ChoosePartyItems(account, parsed);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] PartyItemChoose -> MANU={itm.MANU?.LIST?.Count ?? 0}, TUTO={parsed?.TUTO?.DF ?? 0}");
             return AoEndpointContext.MsgPackResult(new PartyItemChooseResponse
             {
@@ -440,7 +459,7 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (pty, inv) = stateSvc.ChoosePartyEquip(account, parsed);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] PartyEquipChoose (DF={parsed?.DF}, Visual={parsed?.CD_V is { Length: 9 }}) -> WR={parsed?.EQU?.WR}, BD={parsed?.EQU?.BD}");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {

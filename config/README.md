@@ -1,0 +1,34 @@
+﻿# Hệ thống Config `.csv` & Biên dịch JSON của AOPrivateServer
+
+Thư mục này chứa toàn bộ bảng dữ liệu gameplay dạng `.csv` (**UTF-8 with BOM + dấu phẩy `,`**) lấy cảm hứng từ chuẩn config MMORPG `D:\OT\csv_2\csv\table`, kết hợp với Enum định danh trong source code và cơ chế tự động biên dịch ra JSON.
+
+---
+
+## 1. Cấu trúc chuẩn mỗi file `.csv`
+
+- **Dòng 1 (Row 0):** Tên cột kỹ thuật (không đổi tên cột).
+- **Dòng 2 (Row 1):** Mô tả tiếng Việt chi tiết tác dụng từng cột, kiểu dữ liệu và gợi ý Enum.
+- **Dòng 3+ (Row 2+):** Dữ liệu thực tế.
+
+### Quy ước ký hiệu & Enum trong Source Code
+- Toàn bộ Enum định danh nằm tập trung tại [src/AOPrivateServer/Config/GameConfigEnums.cs](../src/AOPrivateServer/Config/GameConfigEnums.cs) (`AoGender`, `AoItemCategory`, `AoInventoryPlace`, `AoSpotKind`, `AoGatherPoolMode`, `AoDropTier`, `AoWealthType`, `AoQuestCategory`, `AoQuestState`, `AoQuestStep`, `AoQuestCondKind`, `AoTraitScope`, `AoGatherToolRuleType`, `AoSpawnOverrideAction`, `AoPresentTrigger`).
+- Bạn có thể nhập **tên Enum** (vd `Normal`, `Rare`, `WeaponRight`, `Main`, `Ordering`, `Container`/`CON`) hoặc **mã số** tương ứng trong file `.csv` — parser đều nhận và kiểm lỗi ngay khi reload.
+- Tra cứu nhanh toàn bộ bảng quy chiếu Enum trong Excel tại [`table/EnumReference.csv`](./table/EnumReference.csv).
+- **Cột `//` (ẩn/tắt dòng tạm thời):** Gõ `//`, `#`, `x` vào ô đầu tiên (`//`) để tắt dòng mà không cần xóa dữ liệu.
+- **Danh sách (`|`) & Cặp giá trị (`=`):** Ví dụ `3101|401|301`, `1=35|2=45|3=20`, `50010001=1=50=0`.
+
+---
+
+## 2. Quy trình CSV -> Auto-Compile `game_config.json` -> Runtime & Hot-Reload
+
+1. **Khi khởi động / Reload:** Nếu `config/table/` tồn tại, Server đọc `.csv`, kiểm tra hợp lệ bằng Enum trong C#, rồi **tự động biên dịch ra `config/compiled/game_config.json`** (đã `.gitignore`, có đủ tên Enum dễ đọc).
+2. **Khi deploy chỉ kèm JSON (tùy chọn):** Nếu không mang theo `config/table/`, Server tự động nạp trực tiếp từ `config/compiled/game_config.json`. Còn nếu deploy kèm thư mục `config/table/` như mặc định, người dùng vẫn sửa CSV trực tiếp được.
+3. **Auto Hot-Reload:** Khi `AutoReloadConfig=true`, bấm Save (Ctrl+S) một file `.csv` -> `FileSystemWatcher` (debounce 500ms) tự reload và biên dịch lại `game_config.json`. Nếu file CSV có lỗi (sai kiểu số hoặc sai Enum), server báo lỗi trong log và **giữ nguyên snapshot hợp lệ trước đó**.
+4. **Thủ công:** Bấm **`Reload CSV`** trên Launcher hoặc gọi `POST /admin/reload-config`.
+
+---
+
+## 3. Đồng bộ MasterData Client + Server (`master_override/`) & Đường dẫn Đa Máy
+
+- Sửa `config/master_override/*.csv` (bỏ `//` ở dòng cần sửa) rồi bấm **`Sync Master -> Client`** trên Launcher (hoặc chạy `python scripts/sync_master_csv.py --reload-url http://127.0.0.1:18180/admin/reload-config`) để đóng gói vào `CustomBundles/`.
+- **Đường dẫn chạy trên máy khác:** `appsettings.json` chỉ dùng đường dẫn tương đối (`config`, `CustomBundles`, `data/...`). Để trỏ kho `Caches` / `atelier_online_data_unpack` ở ổ đĩa khác trên máy bạn, copy `src/AOPrivateServer/appsettings.Local.example.json` thành **`appsettings.Local.json`** (tự động ignore khỏi Git) rồi điền đường dẫn máy đó.

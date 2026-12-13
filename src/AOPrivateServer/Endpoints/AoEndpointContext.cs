@@ -1,4 +1,5 @@
 using AOPrivateServer.Assets;
+using AOPrivateServer.Config;
 using AOPrivateServer.Game;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
@@ -18,7 +19,8 @@ public sealed class AoEndpointContext
         FileExtensionContentTypeProvider contentTypeProvider,
         int clientVersion,
         bool skipForceTutorial,
-        bool verboseLogging = true)
+        bool verboseLogging = true,
+        GameConfigStore? configStore = null)
     {
         Db = db;
         StateSvc = stateSvc;
@@ -27,12 +29,14 @@ public sealed class AoEndpointContext
         ClientVersion = clientVersion;
         SkipForceTutorial = skipForceTutorial;
         VerboseLogging = verboseLogging;
+        ConfigStore = configStore ?? GameConfigStore.Default;
     }
 
     public PlayerDatabase Db { get; }
     public PlayerStateService StateSvc { get; }
     public AoAssetStore AssetStore { get; }
     public FileExtensionContentTypeProvider ContentTypeProvider { get; }
+    public GameConfigStore ConfigStore { get; }
     public int ClientVersion { get; }
     public bool SkipForceTutorial { get; }
     public bool VerboseLogging { get; }

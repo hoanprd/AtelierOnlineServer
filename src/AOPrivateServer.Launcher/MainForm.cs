@@ -57,6 +57,8 @@ public sealed class MainForm : Form
     private Button _btnRestartServer = null!;
     private Button _btnRebuildServer = null!;
     private Button _btnCheckHealth = null!;
+    private Button _btnReloadCsv = null!;
+    private Button _btnSyncMaster = null!;
 
     // MuMu & Client card controls
     private NumericUpDown _numVmIndex = null!;
@@ -300,14 +302,18 @@ public sealed class MainForm : Form
         _btnRestartServer = CreateButton("Restart", AccentAmber, 30);
         _btnRebuildServer = CreateButton("Rebuild", AccentBlue, 30);
         _btnCheckHealth = CreateButton("Check /health", BtnNeutral, 30);
+        _btnReloadCsv = CreateButton("🔄 Reload CSV", AccentTeal, 30);
+        _btnSyncMaster = CreateButton("📦 Sync Master -> Client", AccentAmber, 30);
 
         _btnStartServer.Click += async (_, _) => await RunExclusiveAsync(StartServerOnlyAsync);
         _btnStopServer.Click += async (_, _) => await RunExclusiveAsync(StopServerOnlyAsync);
         _btnRestartServer.Click += async (_, _) => await RunExclusiveAsync(RestartServerAsync);
         _btnRebuildServer.Click += async (_, _) => await RunExclusiveAsync(RebuildServerAsync);
         _btnCheckHealth.Click += async (_, _) => await CheckHealthAsync();
+        _btnReloadCsv.Click += async (_, _) => await RunExclusiveAsync(ReloadServerConfigActionAsync);
+        _btnSyncMaster.Click += async (_, _) => await RunExclusiveAsync(SyncMasterToClientAsync);
 
-        btns.Controls.AddRange([_btnStartServer, _btnStopServer, _btnRestartServer, _btnRebuildServer, _btnCheckHealth]);
+        btns.Controls.AddRange([_btnStartServer, _btnStopServer, _btnRestartServer, _btnRebuildServer, _btnCheckHealth, _btnReloadCsv, _btnSyncMaster]);
 
         layout.Controls.Add(cfgRow, 0, 0);
         layout.Controls.Add(_chkSkipTutorial, 0, 1);
@@ -407,13 +413,15 @@ public sealed class MainForm : Form
 
         var row2 = CreateCardFlowRow(marginTop: 2);
         var btnOpenData = CreateButton("Thư mục Data", BtnNeutral, 28);
+        var btnOpenCsv = CreateButton("📂 Thư mục CSV", BtnNeutral, 28);
         var btnOpenSettings = CreateButton("appsettings.json", BtnNeutral, 28);
         var btnOpenHandoff = CreateButton("HANDOFF.md", BtnNeutral, 28);
 
         btnOpenData.Click += (_, _) => OpenPathInShell(Path.GetDirectoryName(_settings.ReadServerAppConfig(_repoRoot).DatabaseFullPath) ?? _repoRoot, createDir: true);
+        btnOpenCsv.Click += (_, _) => OpenPathInShell(_settings.GetConfigTableDir(_repoRoot), createDir: true);
         btnOpenSettings.Click += (_, _) => OpenPathInShell(_settings.GetServerAppsettingsPath(_repoRoot));
         btnOpenHandoff.Click += (_, _) => OpenPathInShell(_settings.GetHandoffPath(_repoRoot));
-        row2.Controls.AddRange([btnOpenData, btnOpenSettings, btnOpenHandoff]);
+        row2.Controls.AddRange([btnOpenData, btnOpenCsv, btnOpenSettings, btnOpenHandoff]);
 
         layout.Controls.Add(_lblDbSummary, 0, 0);
         layout.Controls.Add(row1, 0, 1);
@@ -707,7 +715,7 @@ public sealed class MainForm : Form
         foreach (var btn in new[]
         {
             _btnStartAll, _btnStopAll,
-            _btnStartServer, _btnStopServer, _btnRestartServer, _btnRebuildServer, _btnCheckHealth,
+            _btnStartServer, _btnStopServer, _btnRestartServer, _btnRebuildServer, _btnCheckHealth, _btnReloadCsv, _btnSyncMaster,
             _btnAutoDetectMuMu, _btnLaunchMuMu, _btnSetupBridge, _btnSpawnHook, _btnAttachHook, _btnStopHook, _btnForceStopGame, _btnClearClientPrefs,
             _btnBackupDb, _btnRestoreDb, _btnResetDb
         })
@@ -1012,6 +1020,55 @@ public sealed class MainForm : Form
         AppendLauncherLog(
             ok ? $"[/health OK] {detail}" : $"[/health FAIL] {detail}",
             ok ? Color.LightGreen : Color.Salmon);
+    }
+
+    private async Task ReloadServerConfigActionAsync()
+    {
+        var port = (int)_numServerPort.Value;
+        var (ok, detail) = await _mumuAdb.ReloadServerConfigAsync(port);
+        AppendLauncherLog(
+            ok ? $"[Reload CSV OK] {detail}" : $"[Reload CSV ERR] {detail}",
+            ok ? Color.LightGreen : Color.Salmon);
+    }
+
+    private async Task SyncMasterToClientAsync()
+    {
+        var scriptPath = _settings.GetSyncMasterScriptPath(_repoRoot);
+        if (!File.Exists(scriptPath))
+        {
+            AppendLauncherLog($"[Sync ERR] Không tìm thấy script: {scriptPath}", Color.Salmon);
+            return;
+        }
+
+        var port = (int)_numServerPort.Value;
+        var args = _serverProcess?.IsRunning == true
+            ? $"\"{scriptPath}\" --reload-url http://127.0.0.1:{port}/admin/reload-config"
+            : $"\"{scriptPath}\"";
+
+        AppendLauncherLog($"[Sync Master] {_settings.PythonExe} {args}", Color.LightSkyBlue);
+        var res = await ManagedProcess.RunOneShotAsync(
+            _settings.PythonExe,
+            args,
+            _repoRoot,
+            timeoutMs: 120000);
+
+        if (!string.IsNullOrWhiteSpace(res.StdOut))
+        {
+            foreach (var line in res.StdOut.Split('\n'))
+            {
+                AppendLauncherLog($"  {line.TrimEnd('\r')}", FgMuted);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(res.StdErr))
+        {
+            foreach (var line in res.StdErr.Split('\n'))
+            {
+                AppendLauncherLog($"  [ERR] {line.TrimEnd('\r')}", Color.Salmon);
+            }
+        }
+        AppendLauncherLog(
+            res.ExitCode == 0 ? "[Sync Master] Hoàn tất đồng bộ MasterOverride -> CustomBundles!" : $"[Sync Master ERR] Thất bại (exit={res.ExitCode}).",
+            res.ExitCode == 0 ? Color.LightGreen : Color.Salmon);
     }
 
     private async Task AutoDetectMuMuAsync()

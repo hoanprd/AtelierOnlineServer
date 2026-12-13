@@ -1,0 +1,13 @@
+﻿//,AreaID,PrefabKeyword,EffectiveSpotKind,CountWeights,ItemDF,ItemName,Weight
+Gõ // hoặc # để ẩn dòng,"ID khu vực (0=chung, 1=Albus)","Từ khóa tên prefab gimmick trong SpawnList (vd 'tree', 'IceBomb', 'Taru' mặc định cuối)","SpotKind dùng để tính phẩm chất/trait (vd 15=TreeS, 3=Stone, 2=Grass)",Tỉ lệ số lượng rớt (số_lượng=trọng_số|...),Mã ItemDF rơi ra,Tên vật phẩm tham khảo,Trọng số bốc trong pool gimmick này
+,1,tree,15,1=40|2=45|3=15,10100001,トネリコの枝,40
+,1,tree,15,1=40|2=45|3=15,10730001,木の蔓,35
+,1,tree,15,1=40|2=45|3=15,10200001,うに,25
+,1,IceBomb,3,1=40|2=45|3=15,10010002,鉄鉱石,45
+,1,IceBomb,3,1=40|2=45|3=15,10010003,黒曜石,35
+,1,IceBomb,3,1=40|2=45|3=15,10920001,朝露の雫,20
+,1,Taru,2,1=55|2=45,10900001,小麦,25
+,1,Taru,2,1=55|2=45,10220001,青リンゴ,20
+,1,Taru,2,1=55|2=45,10050002,はちみつ,20
+,1,Taru,2,1=55|2=45,10730001,木の蔓,20
+,1,Taru,2,1=55|2=45,10010002,鉄鉱石,15

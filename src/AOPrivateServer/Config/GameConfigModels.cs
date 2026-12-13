@@ -1,0 +1,342 @@
+namespace AOPrivateServer.Config;
+
+public sealed record GlobalConfigValues
+{
+    public int[] ForceTutorialDfs { get; init; } =
+    [
+        1, 2, 3, 43, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
+        50, 15, 51, 52, 16,
+        17, 18, 19, 42, 20, 22, 23, 24,
+        25, 26, 44
+    ];
+
+    public string DefaultHeroName { get; init; } = "アトリエ";
+    public string DefaultHeroIcon { get; init; } = "./hero.png";
+    public string DefaultHeroDesc { get; init; } = "主人公である";
+    public int DefaultHeroLvCap { get; init; } = 20;
+    public int DefaultHeroGrade { get; init; } = 2;
+    public int DefaultHeroWeaponDf { get; init; } = 20090001;
+    public int DefaultHeroBodyDf { get; init; } = 30029999;
+
+    public int HomeLvLimitMin { get; init; } = 1;
+    public int HomeLvLimitMax { get; init; } = 10;
+    public double HomeExpCoefG { get; init; } = 1.0;
+    public int HomeExpCoefM { get; init; } = 1;
+    public int HomeExpCoefR { get; init; } = 1;
+    public int HomeExpCoefB { get; init; } = 100;
+
+    public int ContainerSize { get; init; } = 500;
+    public int RucksackSize { get; init; } = 100;
+    public int ManualItemSlotLimit { get; init; } = 2;
+    public int EquipFavMax { get; init; } = 10;
+    public int SubEquipBaseSlots { get; init; } = 5;
+    public int SubEquipBaseGrade { get; init; } = 2;
+    public int DefaultQualityLimit { get; init; } = 100;
+    public int DefaultEquipLvCap { get; init; } = 10;
+    public int MaxFriends { get; init; } = 50;
+    public int MaxIgnore { get; init; } = 50;
+    public int MaxRecent { get; init; } = 30;
+    public int DisposeColePerItem { get; init; } = 20;
+
+    public int InitAlchemyLv { get; init; } = 1;
+    public int InitAlchemyExn { get; init; } = 3;
+    public int AlchemyExpPerCraft { get; init; } = 2;
+    public int AlchemyNextExpMultiplier { get; init; } = 3;
+    public int AlchemyDefaultQty { get; init; } = 50;
+    public int AlchemyDefaultConfirmSkill { get; init; } = 300102;
+
+    public double ForgeMag { get; init; } = 1.0;
+    public int ForgeExpPerMaterial { get; init; } = 30;
+    public int ForgeDefaultLvCap { get; init; } = 25;
+    public int ForgeMaxLv { get; init; } = 60;
+    public int ForgeColeCost { get; init; } = 100;
+    public int ForgeQualityStep { get; init; } = 5;
+    public int ForgeQualityExpStep { get; init; } = 50;
+    public double ForgeExpCoefG { get; init; } = 3.0;
+    public int ForgeExpCoefM { get; init; } = 20000;
+    public int ForgeExpCoefR { get; init; } = 60;
+    public int ForgeExpCoefB { get; init; } = 10;
+    public int OverwriteColeCost { get; init; } = 100;
+    public int[] OverwriteEnabledTraits { get; init; } = [300102];
+
+    public int FairyPowderBonusLe79 { get; init; } = 15;
+    public int FairyPowderBonusLe89 { get; init; } = 10;
+    public int FairyPowderBonusLe99 { get; init; } = 5;
+    public int FairyToolExtraDropCount { get; init; } = 2;
+    public (int Count, int Weight)[] GatherDropCountWeights { get; init; } = [(1, 45), (2, 40), (3, 15)];
+    public int GatherTraitChanceNone { get; init; } = 35;
+    public int GatherTraitChanceOneBuff { get; init; } = 55;
+    public int GatherTraitChanceBothBuff { get; init; } = 75;
+    public int CarriageDropCount { get; init; } = 3;
+    public int CarriageBaseQuality { get; init; } = 70;
+    public int CarriageFixedTraitLv { get; init; } = 3;
+
+    public int ChestTierRareRate { get; init; } = 12;
+    public int ChestTierWoodRate { get; init; } = 63;
+    public int CompanionMixChance { get; init; } = 30;
+    public int BattleEtherBase { get; init; } = 10;
+    public int BattleEtherPerLv { get; init; } = 10;
+    public int EnemyWoodChestTraitChance { get; init; } = 30;
+    public int EnemyWoodChestTraitChancePowder { get; init; } = 50;
+    public int EnemyGoldChestTraitChance { get; init; } = 65;
+    public int EnemyGoldChestTraitChancePowder { get; init; } = 80;
+    public int EnemyWoodChestPowderBonus { get; init; } = 20;
+    public int EnemyGoldChestPowderBonus { get; init; } = 15;
+}
+
+public sealed record ExpTableRow(int Lv, int DeltaExp, int MinExp, int MaxExp);
+
+public sealed record GatherDropRow(
+    int AreaId,
+    int SpotKind,
+    AoGatherPoolMode PoolMode,
+    int ItemDf,
+    int Weight,
+    int FixedCount,
+    int FixedQty,
+    int FixedTraitLv);
+
+public sealed record GatherToolRuleRow(
+    AoGatherToolRuleType RuleType,
+    int AreaId,
+    int TargetKey,
+    int ToolItemDf,
+    int MinQty,
+    int MaxQty,
+    int Value,
+    int ExtraDropCount);
+
+public sealed record DropQualityRuleRow(
+    string RuleKey,
+    int TierOrder,
+    int Weight,
+    int MinQty,
+    int MaxQty,
+    int TraitChance,
+    int Lv1Weight,
+    int Lv2Weight,
+    int Lv3Weight);
+
+public sealed record ItemTraitPoolRow(
+    AoTraitScope Scope,
+    int AreaLvMin,
+    int AreaLvMax,
+    int ItemDf,
+    int TraitFamily,
+    int Weight);
+
+public sealed record GimmickDropRow(
+    int AreaId,
+    string PrefabKeyword,
+    int EffectiveSpotKind,
+    (int Count, int Weight)[] CountWeights,
+    int ItemDf,
+    int Weight);
+
+public sealed record EnemyDropRow(
+    int AreaId,
+    int EnemyDf,
+    int ItemDf,
+    int Weight,
+    bool IsRare);
+
+public sealed record FieldEnemyZoneRow(
+    int AreaId,
+    int SpotNoMin,
+    int SpotNoMax,
+    int EnemyDf,
+    int Level,
+    (int Count, int Weight)[] WaveWeights,
+    bool ForceSolo,
+    int[] CompanionMixDfs,
+    string TimeMask12,
+    bool Disabled);
+
+public sealed record StarterInventoryRow(
+    AoInventoryPlace Place,
+    long SlotId,
+    int ItemDf,
+    AoItemCategory Categ,
+    int Qty,
+    int QtExp,
+    int EquipCharaDf,
+    AoGender GenderFilter);
+
+public sealed record StarterWealthRow(AoWealthType WealthDf, int Amount);
+
+public sealed record StarterRecipeRow(int RecipeDf, int VisibilityLv, bool UnlockOnStart);
+
+public sealed record CompanionJoinRow(
+    int CharaDf,
+    string Name,
+    string Icon,
+    AoGender Gender,
+    string Desc,
+    int JoinQuestDf,
+    int HeadDf,
+    int WeaponDf,
+    int BodyDf,
+    int AccDf,
+    int HeadVisible,
+    int InitLv,
+    int LvCap,
+    int Grade,
+    int InitQty);
+
+public sealed record QuestConfigRow(
+    int QuestDf,
+    string Name,
+    string Desc,
+    AoQuestCategory Categ,
+    int Type,
+    string QuestNo,
+    bool IsStarter,
+    AoQuestState InitStt,
+    AoQuestStep InitStp,
+    AoQuestCondKind CondKind,
+    int CondTargetDf,
+    int CondBdr,
+    (int Df, int Cnt, int Qty, int Trt)[] RewardItems,
+    (int Df, int Amt)[] RewardWealth,
+    int UnlockQuestDf,
+    long GrantPresentId,
+    string TriggerEvent);
+
+public sealed record PresentTemplateRow(
+    long PresentId,
+    AoPresentTrigger TriggerKey,
+    string Title,
+    string Message,
+    int Icon,
+    string ExpireDate,
+    (int Df, int Cnt, int Qty, int Trt)[] Items,
+    (int Df, int Amt)[] Wealth);
+
+public sealed record ShopCategoryRow(int No, string Name);
+
+public sealed record ShopCatalogRow(
+    int ShopDf,
+    int CategNo,
+    int ItemDf,
+    int Icon,
+    string Name,
+    string Kana,
+    string Desc,
+    int Count,
+    int Qty,
+    int QtExp,
+    AoWealthType PriceWealthDf,
+    int PriceAmount);
+
+public sealed record GachaBannerRow(
+    int CategoryNo,
+    string CategoryName,
+    int GachaDf,
+    int Categ,
+    int Icon,
+    string Img,
+    string Name,
+    string Desc,
+    string BannerImg,
+    AoWealthType PriceWealthDf,
+    int Price1,
+    int Price10,
+    int PriceP,
+    int SellId,
+    int SellGrpId,
+    int LotCount,
+    string DispOrder);
+
+public sealed record GachaPoolRow(
+    int GachaDf,
+    int ItemDf,
+    int Weight,
+    int Qty,
+    int QtExp,
+    int Grade,
+    int Lv,
+    int TraitId,
+    bool IsPickup);
+
+public sealed record DungeonConfigRow(
+    int DungeonId,
+    string Name,
+    int ReturnArea,
+    int MaxFloor,
+    int UnlockQuestDf,
+    int[] EnemyPoolDfs,
+    string[] DifficultyNames);
+
+public sealed record EnemyMasterOverrideRow(
+    int EnemyDf,
+    string? Name,
+    string? Desc,
+    int? IsBoss,
+    Dictionary<string, (double? B, double? M)> StatOverrides);
+
+public sealed record ItemMasterOverrideRow(
+    int ItemDf,
+    string? Name,
+    string? Desc,
+    int? Rar,
+    Dictionary<string, (double? B, double? M)> EquOverrides);
+
+public sealed record AreaDetailOverrideRow(
+    int AreaId,
+    int? Level,
+    int[]? ItemIds,
+    int[]? EnemyIds);
+
+public sealed record SpawnListOverrideRow(
+    int AreaId,
+    int PosNo,
+    AoSpawnOverrideAction Action,
+    int SpotType,
+    string X,
+    string Y,
+    string Z,
+    string Rx,
+    string Ry,
+    string Rz,
+    string Flag,
+    string Meta);
+
+public sealed class GameConfigSnapshot
+{
+    public required GlobalConfigValues Global { get; init; }
+    public required IReadOnlyList<ExpTableRow> ExpTable { get; init; }
+    public required IReadOnlyList<GatherDropRow> GatherDropPools { get; init; }
+    public required IReadOnlyList<GatherToolRuleRow> GatherToolRules { get; init; }
+    public required IReadOnlyList<DropQualityRuleRow> DropQualityRules { get; init; }
+    public required IReadOnlyList<ItemTraitPoolRow> ItemTraitPools { get; init; }
+    public required IReadOnlyList<GimmickDropRow> GimmickDropPools { get; init; }
+    public required IReadOnlyList<EnemyDropRow> EnemyDropPools { get; init; }
+    public required IReadOnlyList<FieldEnemyZoneRow> FieldEnemyZones { get; init; }
+    public required IReadOnlyList<StarterInventoryRow> StarterInventory { get; init; }
+    public required IReadOnlyList<StarterWealthRow> StarterWealth { get; init; }
+    public required IReadOnlyList<StarterRecipeRow> StarterRecipes { get; init; }
+    public required IReadOnlyDictionary<int, CompanionJoinRow> CompanionJoins { get; init; }
+    public required IReadOnlyList<QuestConfigRow> Quests { get; init; }
+    public required IReadOnlyList<PresentTemplateRow> Presents { get; init; }
+    public required IReadOnlyList<ShopCategoryRow> ShopCategories { get; init; }
+    public required IReadOnlyList<ShopCatalogRow> ShopCatalog { get; init; }
+    public required IReadOnlyList<GachaBannerRow> GachaBanners { get; init; }
+    public required IReadOnlyList<GachaPoolRow> GachaPools { get; init; }
+    public required IReadOnlyDictionary<int, DungeonConfigRow> Dungeons { get; init; }
+
+    public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
+    public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }
+    public required IReadOnlyDictionary<int, AreaDetailOverrideRow> AreaDetailOverrides { get; init; }
+    public required IReadOnlyList<SpawnListOverrideRow> SpawnListOverrides { get; init; }
+
+    public int LoadedTableCount { get; init; }
+    public string SourceMode { get; init; } = "CSV";
+}
+
+public sealed record ConfigReloadResult(
+    bool Ok,
+    int ReloadCount,
+    DateTime LoadedUtc,
+    int TableCount,
+    IReadOnlyList<string> Warnings,
+    string? Error);

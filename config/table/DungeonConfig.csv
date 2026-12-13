@@ -1,0 +1,3 @@
+﻿//,DungeonID,Name,ReturnArea,MaxFloor,UnlockQuestDF,EnemyPoolDFs,DifficultyNames
+Gõ // hoặc # để ẩn dòng,Mã DungeonID (vd 10002),Tên Dungeon tham khảo,AreaID trả về khi rời khỏi Dungeon,Số tầng tối đa của Dungeon,QuestDF cần clear (CLR=1) để mở độ khó tiếp theo (0=mở sẵn),Danh sách EnemyDF xuất hiện trong tầng dungeon (ngăn cách |),Tên các mức độ khó (ngăn cách |)
+,10002,妖精の塔 / Albus Dungeon,1,5,100001001,3101|401|301,初級|中級

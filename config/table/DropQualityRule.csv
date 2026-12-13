@@ -1,0 +1,15 @@
+﻿//,RuleKey,TierOrder,Weight,MinQty,MaxQty,TraitChance,Lv1Weight,Lv2Weight,Lv3Weight,Note
+Gõ // hoặc # để ẩn dòng,Tên khóa quy tắc bảng phẩm chất,"Thứ tự bậc (1, 2, 3...)",Trọng số bốc vào bậc này,Phẩm chất tối thiểu (bao gồm),Phẩm chất tối đa (bao gồm),Xác suất (%) dính Trait,Trọng số Trait Lv1,Trọng số Trait Lv2,Trọng số Trait Lv3,Ghi chú
+,Gather_Tutorial99,1,100,20,30,0,0,0,0,"Area 99 tutorial fixed quality 20..30, no trait"
+,Gather_Unbuffed,1,75,10,29,35,90,10,0,Nhặt thường ☆1 (75%): QTY 10..29
+,Gather_Unbuffed,2,22,30,45,35,55,40,5,Nhặt thường ☆2 (22%): QTY 30..45
+,Gather_Unbuffed,3,3,60,64,35,25,55,20,Nhặt thường ☆3 hiếm (3%): QTY 60..64
+,Gather_Tool,1,45,35,59,55,55,35,10,Dụng cụ tiên ☆2 (45%): QTY 35..59
+,Gather_Tool,2,55,60,74,55,55,35,10,Dụng cụ tiên ☆3 (55%): QTY 60..74
+,Gather_TraitLv_BothBuff,1,100,10,100,75,30,45,25,"Có cả Dụng cụ + Bột tiên: Trait 75%, Lv1/2/3 = 30/45/25"
+,Gather_TraitLv_OneBuff,1,100,10,100,55,55,35,10,"Có 1 buff (Dụng cụ HOẶC Bột): Trait 55%, Lv1/2/3 = 55/35/10"
+,Gather_TraitLv_QtyLt30,1,100,1,29,35,90,10,0,"Không buff & QTY < 30: Trait 35%, Lv1/2 = 90/10"
+,Gather_TraitLv_QtyLt60,1,100,30,59,35,55,40,5,"Không buff & QTY 30..59: Trait 35%, Lv1/2/3 = 55/40/5"
+,Gather_TraitLv_QtyGe60,1,100,60,100,35,25,55,20,"Không buff & QTY >= 60: Trait 35%, Lv1/2/3 = 25/55/20"
+,Enemy_WoodChest,1,100,15,38,30,80,20,0,Rương gỗ quái: QTY 15..38 (+Powder bonus ở GlobalConfig)
+,Enemy_GoldChest,1,100,45,75,65,35,45,20,Rương vàng quái: QTY 45..75 (+Powder bonus ở GlobalConfig)

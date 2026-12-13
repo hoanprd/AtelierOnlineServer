@@ -1,45 +1,31 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Private Server
 
-> **Cập nhật lúc:** 2026-12-12 23:55 (+07:00)  
-> **Trạng thái hiện tại:** **HOÀN TẤT 100% GÓI 1 + GÓI 2 + GÓI 3 (Nâng cấp Kiến trúc Modular, 4 Workspace Skills + Hooks Tự động, và Hệ thống Kiểm thử Tự động 2 Tầng)** sau khi đã hoàn thiện 6 hạng mục `Test_AO_3` và push commit `fd77cd1` lên `origin/Develop`.
-> - **Môi trường an toàn:** Zero tiến trình `AOPrivateServer` đang chạy; kho PC `Caches` nguyên vẹn (`3,946` file + thư mục `Debug`, **CẤM xóa/sửa** — đã bảo vệ bằng hook `ao-caches-guard`); save active [ao_private.db](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/bin/Debug/net9.0/data/ao_private.db) nguyên vẹn (`AO772184`, `ムース`, `gender=2`).
-> - **Git Status:** Các thay đổi Gói 1 + 2 + 3 đang ở working tree (`.gitignore`, `AGENTS.md`, `AOPrivateServer.sln`, `.agents/`, `scripts/ao_e2e.py`, `scripts/build_tutorial_bundles.py`, `src/AOPrivateServer/AoServerApp.cs`, `src/AOPrivateServer/Program.cs`, `src/AOPrivateServer/Endpoints/*`, `src/AOPrivateServer/Game/PlayerStateService*.cs`, `tests/AOPrivateServer.SmokeTest/`, `HANDOFF.md`, `docs/session_report.md`). **Chưa `git commit` / `git push` theo đúng ràng buộc.**
-> - **Tài liệu liên quan:** [docs/session_report.md](file:///E:/PostGitHub/AOPrivateServer/docs/session_report.md) | [docs/next_session_plan.md](file:///E:/PostGitHub/AOPrivateServer/docs/next_session_plan.md) | [AGENTS.md](file:///E:/PostGitHub/AOPrivateServer/AGENTS.md)
+> **Cập nhật lúc:** 2026-12-13 13:05 (+07:00)  
+> **Trạng thái hiện tại:** **HOÀN TẤT TOÀN BỘ GÓI CẤU HÌNH `.csv` + `GameConfigEnums.cs` + AUTO-COMPILE `game_config.json` + ĐƯỜNG DẪN ĐA MÁY PORTABLE (`55/55 PASS`, `0` WARNING) & ĐẨY LÊN NHÁNH `Develop`.**
+> - **Tầng 1 (`dotnet build AOPrivateServer.sln --no-restore` `0` Error / `0` Warning, `AOPrivateServer.SmokeTest` `55/55 PASS`, `3.23s`, `CatchAllCount == 0`):**
+>   - **Enum & Resolver trong C# (`src/AOPrivateServer/Config/`):**
+>     - [GameConfigEnums.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs): Định danh toàn bộ enum (`AoGender`, `AoItemCategory`, `AoInventoryPlace`, `AoSpotKind`, `AoGatherPoolMode`, `AoDropTier`, `AoWealthType`, `AoQuestCategory`, `AoQuestState`, `AoQuestStep`, `AoQuestCondKind`, `AoTraitScope`, `AoGatherToolRuleType`, `AoSpawnOverrideAction`, `AoPresentTrigger`).
+>     - [AoPathResolver.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/AoPathResolver.cs): Tự tìm gốc repo, đường dẫn tương đối, biến môi trường (`AO_CONFIG_DIR`, `AO_ASSET_CACHE_DIR`, `AO_CUSTOM_BUNDLES_DIR`, `AO_MASTER_DATA_DIR`, `AO_SPAWN_LIST_DIR`) và nạp đè `appsettings.Local.json` (gitignored); loại bỏ 100% đường dẫn cứng `E:\...` khỏi source code & script vận hành.
+>     - [CsvTableReader.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/CsvTableReader.cs), [GameConfigModels.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs): Đọc CSV UTF-8 BOM `,` / UTF-16 `\t` (2 header + cột ẩn `//`), validate `GetEnum<TEnum>` (nhận cả tên lẫn số), **tự biên dịch ra [config/compiled/game_config.json](file:///E:/PostGitHub/AOPrivateServer/config/compiled/game_config.json)** (và hỗ trợ boot trực tiếp từ JSON nếu thiếu `config/table/`), hot-reload qua `FileSystemWatcher` (500ms debounce) + `POST /admin/reload-config`.
+>   - **Bộ 21 bảng `config/table/*.csv` + 4 bảng `config/master_override/*.csv` + [config/README.md](file:///E:/PostGitHub/AOPrivateServer/config/README.md)** và [scripts/sync_master_csv.py](file:///E:/PostGitHub/AOPrivateServer/scripts/sync_master_csv.py) đồng bộ MasterData xuống `CustomBundles/` + `custom_manifest.json`.
+>   - **WinForms Launcher ([MainForm.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/MainForm.cs)):** Thêm `📂 Thư mục CSV`, `🔄 Reload CSV`, `📦 Sync Master -> Client` + tự dò `adb.exe` / `MuMuManager.exe` đa ổ đĩa ([LauncherSettings.cs](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Models/LauncherSettings.cs)).
+>   - **Cấu hình đa máy:** [appsettings.json](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.json) chỉ dùng đường dẫn tương đối; [appsettings.Local.example.json](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.Local.example.json) là mẫu cho máy mới (copy thành `appsettings.Local.json`).
+> - **Môi trường an toàn:** Không còn background task/daemon nào sót; kho `Caches` nguyên vẹn (**0 chỉnh sửa**); save active [ao_private.db](file:///E:/PostGitHub/AOPrivateServer/src/AOPrivateServer/bin/Debug/net9.0/data/ao_private.db) nguyên vẹn (`AO196088`, `ガネット`, `GEN=2`).
+> - **Tài liệu phiên này:** [docs/session_report.md](file:///E:/PostGitHub/AOPrivateServer/docs/session_report.md) | [docs/next_session_plan.md](file:///E:/PostGitHub/AOPrivateServer/docs/next_session_plan.md) | [config/README.md](file:///E:/PostGitHub/AOPrivateServer/config/README.md) | [AGENTS.md](file:///E:/PostGitHub/AOPrivateServer/AGENTS.md)
 
 ---
 
-## 1. Hệ thống Tự động hóa & Quy trình Làm việc Mới (Gói 1 + 2 + 3)
+## 1. Hệ thống Tự động hóa & Kiến trúc
 
-### A. Tách Module Server `.NET 9` (Gói 3 — Giữ nguyên 100% 241/241 route)
-- **`src/AOPrivateServer/AoServerApp.cs` + `Program.cs` (5 dòng):** Cho phép boot server in-process (`listenUrlOverride: "http://127.0.0.1:0"`, `skipAssetStoreInit`, `AOServer:VerboseLogging`) mà không ảnh hưởng chạy thực tế.
-- **`src/AOPrivateServer/Endpoints/` (`6` file):** `AoEndpointContext.cs` (bộ đếm atomic `CatchAllCount` xuất trên `/health`), `AuthAndHomeEndpoints.cs`, `FieldAndDungeonEndpoints.cs`, `BattleEndpoints.cs`, `AlchemyAndShopEndpoints.cs`, `QuestAndPartyEndpoints.cs`.
-- **`src/AOPrivateServer/Game/PlayerStateService.*.cs` (`6` partial file):** Core (`829` dòng), `.Field.cs` (`914` dòng), `.Battle.cs` (`525` dòng), `.AlchemyAndShop.cs` (`482` dòng), `.Quest.cs` (`319` dòng), `.Equipment.cs` (`551` dòng).
+### A. Kiến trúc Server Modular `.NET 9` (`241/241` route + Config Engine + Hot-Reload)
+- **`src/AOPrivateServer/Config/`:** `GameConfigEnums`, `AoPathResolver`, `CsvTableReader`, `GameConfigModels`, `GameConfigStore`.
+- **`src/AOPrivateServer/AoServerApp.cs` + `Program.cs`:** Tự nạp `appsettings.json` + `appsettings.Local.json`, boot in-process hỗ trợ Tầng 1.
+- **`src/AOPrivateServer/Endpoints/` (`6` file):** `AoEndpointContext`, `AuthAndHomeEndpoints` (gồm `/health` & `POST /admin/reload-config`), `FieldAndDungeonEndpoints`, `BattleEndpoints`, `AlchemyAndShopEndpoints`, `QuestAndPartyEndpoints`.
+- **`src/AOPrivateServer/Game/`:** `StarterStateBuilder` + `PlayerStateService.{Core, Field, Battle, AlchemyAndShop, Quest, Equipment}`.
 
-### B. Hệ thống Kiểm thử Tự động 2 Tầng (Gói 2)
-1. **Tầng 1 — `.NET 9` Protocol & State SmokeTest (`<2s`, không cần MuMu):**
-   - Chạy: `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build` (`44/44 PASS` trong `~1.5s`, `CatchAllCount == 0`).
-   - Phủ toàn bộ Title Auth → CharaCreate (cả `GEN=1` và `GEN=2`, `30029999`) → Area 99 solo → Alchemy (gồm `10510001` `妖精の粉`) / Shop / Gacha / Quest / Present → Equipment (`着がえ` Main/Sub/Recommend/Fav `0/1/2`/Visual `CD_V`) → Area 1 unbuffed (`10..34`) vs buffed (`40..72`) → Multi-enemy wave (`1..3`, `DR` in `{0,1,3}`) → `BattleFinish` drops/EXP/AET.
-   - Sinh checkpoint DB: `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build -- --generate-checkpoints tests\checkpoints` (tạo `00_fresh_newgame.db`, `01_field_tutorial_area99.db`, `02_post_ch1_albus.db`, `03_female_newgame.db`).
-2. **Tầng 2 — Unified MuMu E2E Runner ([scripts/ao_e2e.py](file:///E:/PostGitHub/AOPrivateServer/scripts/ao_e2e.py)):**
-   - Thay thế toàn bộ script lẻ: hỗ trợ `checkpoints`, `start --checkpoint <name>` (tự backup save active `.pre_e2e.bak`, nối ADB/Frida/logcat/server), `wait-api <regex>`, `battle-auto` (bấm chiêu 0.35s tới khi có `[RESP] BattleFinish`), `cap`/`tap`/`swipe`, `audit` (`0 [CATCH-ALL] / 0 5xx / 0 Unity Exception`), `stop --restore-db`, và `run <scenario>` (`smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`).
-
-### C. Workspace Rules, Auto-Skill Hooks, 4 Skills Chuyên môn & `--only` Bundle Builder (Gói 1)
-- **Đính chính & nâng cấp [AGENTS.md](file:///E:/PostGitHub/AOPrivateServer/AGENTS.md):** Sửa quy tắc đồ tân thủ (`30029999` mặc lúc New Game cả Nam/Nữ trước khi vào Học viện; `30020001`/`30020002` nhận ở Học viện), bổ sung Bảng Tự động Kích hoạt 4 Skills và Kim tự tháp Kiểm chứng 2 Tầng.
-- **Auto-Skill Router & Caches Guard ([.agents/hooks.json](file:///E:/PostGitHub/AOPrivateServer/.agents/hooks.json) + [.agents/hooks/ao_hook.py](file:///E:/PostGitHub/AOPrivateServer/.agents/hooks/ao_hook.py)):**
-  - `PreInvocation` (`invocationNum == 0` để tránh lặp): tự động phân tích câu lệnh user và tiêm nhắc đọc đúng `SKILL.md` theo ngữ cảnh.
-  - `PreToolUse` (`run_command`): chặn cứng mọi lệnh phá hủy nhắm vào `jp.nhnpa.SJAO/files/Caches`.
-- **4 Skills trong `.agents/skills/`:**
-  1. `ao-og-research` (+ [scripts/re_lookup.py](file:///E:/PostGitHub/AOPrivateServer/.agents/skills/ao-og-research/scripts/re_lookup.py)): Tra nhanh `dump.cs` (`class`), `exportAOJP.c` (`formatter`), `callers`, `master`, `adv`, `tuto-sample` và lập Spec Contract chống NRE.
-  2. `ao-server-implement` (+ [references/protocol_pitfalls.md](file:///E:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/references/protocol_pitfalls.md)): Chuẩn module hóa & checklist cạm bẫy v3.15.3.
-  3. `ao-mumu-e2e-test` (+ [references/mumu_coords.md](file:///E:/PostGitHub/AOPrivateServer/.agents/skills/ao-mumu-e2e-test/references/mumu_coords.md)): Quy trình chạy MuMu 12 không lặp tay mù + tiêu chuẩn QA model `Gemini 4 Hydrogen (Low)`.
-  4. `ao-bundle-builder` (+ [scripts/verify_bundle.py](file:///E:/PostGitHub/AOPrivateServer/.agents/skills/ao-bundle-builder/scripts/verify_bundle.py)): Build chọn lọc `--only` (`~2s` thay vì `57s`, gộp giữ nguyên `5,069` entries trong `custom_manifest.json`, lấy fallback `CustomBundles/version_list_base.json`) và assert UnityPy `--manifest --check-known`.
-
----
-
-## 2. Nguồn Tư liệu Gốc (`v3.15.3`)
-1. `E:\PostGitHub\AOPrivateServer` (`tools\dump_arm64\`: `dump.cs`, `script.json`, `il2cpp.h`, `stringliteral.json`)
-2. `E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal` (`ExportedProject\Assets\Resources\tutorialserverdata\`)
-3. `E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches` (`3,946` file — **READ-ONLY**), `AOFullJPData`, `AssetStudioExport`, `E:\ProjectAO\ProjectAOJP\APK\ｱﾄﾘｴｵﾝﾗｲﾝ2_3.15.3.apk`
-4. `E:\PostGitHub\atelier_online_data_unpack` (MasterData JSON, ADV, SpawnList, Voice, BGM, ảnh)
-5. `E:\ProjectAO\GhỉraExport\exportAOJP.c` (`148 MB` logic IL2CPP + `*Formatter`) & `dump.txt`
-*(Tham khảo C# rebuild: `e:\PostGitHub\AO`)*
+### B. Hệ thống Kiểm thử Tự động 2 Tầng
+1. **Tầng 1 — `.NET 9` SmokeTest (`~3.2s`):**
+   - `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build` (**`55/55 PASS`**, `CatchAllCount == 0`).
+   - 4 DB checkpoint chuẩn hóa tại [tests/checkpoints/](file:///E:/PostGitHub/AOPrivateServer/tests/checkpoints/).
+2. **Tầng 2 — MuMu E2E ([scripts/ao_e2e.py](file:///E:/PostGitHub/AOPrivateServer/scripts/ao_e2e.py)):**
+   - Tự dò đường dẫn `adb.exe` đa ổ đĩa; hỗ trợ `checkpoints`, `start`, `wait-api`, `battle-auto`, `cap`/`tap`/`swipe`, `audit`, `stop --restore-db`, `run`.

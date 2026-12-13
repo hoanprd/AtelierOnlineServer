@@ -17,7 +17,9 @@ import json
 import re
 import sys
 
-SKILL_ROOT = r"E:\PostGitHub\AOPrivateServer\.agents\skills"
+from pathlib import Path
+
+SKILL_ROOT = str(Path(__file__).resolve().parent.parent / "skills")
 
 SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
     (
@@ -123,12 +125,18 @@ def handle_pre_tool(payload: dict) -> dict:
 
 
 def main() -> int:
+    try:
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         raw = sys.stdin.read()
         payload = json.loads(raw) if raw.strip() else {}
     except Exception:
-        print("{}")
+        print('{"decision": "allow"}' if mode == "pre-tool" else "{}")
         return 0
 
     try:
@@ -139,7 +147,7 @@ def main() -> int:
         else:
             out = {}
     except Exception:
-        out = {}
+        out = {"decision": "allow"} if mode == "pre-tool" else {}
 
     print(json.dumps(out, ensure_ascii=False))
     return 0

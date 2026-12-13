@@ -1,4 +1,5 @@
 using AOPrivateServer.Assets;
+using AOPrivateServer.Config;
 using AOPrivateServer.Endpoints;
 using AOPrivateServer.Game;
 using AOPrivateServer.Storage;
@@ -15,6 +16,13 @@ public static class AoServerApp
         bool skipAssetStoreInit = false)
     {
         var builder = WebApplication.CreateBuilder(args);
+        var repoRoot = AoPathResolver.FindRepoRoot();
+
+        foreach (var localCfgPath in AoPathResolver.GetLocalSettingsCandidates(builder.Environment.ContentRootPath, repoRoot))
+        {
+            builder.Configuration.AddJsonFile(localCfgPath, optional: true, reloadOnChange: false);
+        }
+
         if (configOverrides is not null)
         {
             builder.Configuration.AddInMemoryCollection(configOverrides);
@@ -24,12 +32,14 @@ public static class AoServerApp
         var dbPath = builder.Configuration["AOServer:DatabasePath"] ?? "data/ao_private.db";
         var assetCacheDir = skipAssetStoreInit
             ? string.Empty
-            : builder.Configuration["AOServer:AssetCacheDir"]
-                ?? @"E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches";
+            : AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:AssetCacheDir"], "AO_ASSET_CACHE_DIR", Path.Combine("data", "Caches"), repoRoot);
         var customBundlesDir = skipAssetStoreInit
             ? null
-            : builder.Configuration["AOServer:CustomBundlesDir"]
-                ?? @"E:\PostGitHub\AOPrivateServer\CustomBundles";
+            : AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:CustomBundlesDir"], "AO_CUSTOM_BUNDLES_DIR", "CustomBundles", repoRoot);
+        var configDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:ConfigDir"], "AO_CONFIG_DIR", "config", repoRoot);
+        var masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
+        var spawnListDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:SpawnListDir"], "AO_SPAWN_LIST_DIR", Path.Combine("data", "SpawnList"), repoRoot);
+        var autoReloadConfig = builder.Configuration.GetValue("AOServer:AutoReloadConfig", true);
         var clientVersion = builder.Configuration.GetValue("AOServer:ClientVersion", 31503);
         var skipForceTutorial = builder.Configuration.GetValue("AOServer:SkipForceTutorial", false);
         var verboseLogging = builder.Configuration.GetValue("AOServer:VerboseLogging", true);
@@ -38,18 +48,22 @@ public static class AoServerApp
         {
             dbPath = Path.Combine(AppContext.BaseDirectory, dbPath);
         }
-        if (!string.IsNullOrWhiteSpace(customBundlesDir) && !Path.IsPathRooted(customBundlesDir))
-        {
-            customBundlesDir = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, customBundlesDir));
-        }
 
         builder.WebHost.UseUrls(listenUrlOverride ?? $"http://0.0.0.0:{port}");
 
         var app = builder.Build();
+        var configStore = new GameConfigStore(configDir, autoReload: autoReloadConfig);
+        if (configOverrides is null || !configOverrides.ContainsKey("AOServer:ConfigDir"))
+        {
+            GameConfigStore.SetDefault(configStore);
+        }
+
         var db = new PlayerDatabase(dbPath);
-        var stateSvc = new PlayerStateService(db);
+        var stateSvc = new PlayerStateService(db, configStore, masterDataDir, spawnListDir);
         var assetStore = new AoAssetStore(assetCacheDir, customBundlesDir);
         var contentTypeProvider = new FileExtensionContentTypeProvider();
+
+        app.Lifetime.ApplicationStopping.Register(() => configStore.Dispose());
 
         if (verboseLogging)
         {
@@ -57,9 +71,10 @@ public static class AoServerApp
             Console.WriteLine($"  Atelier Online JP v3.15.3 Local Private Server");
             Console.WriteLine($"  Listening  : {listenUrlOverride ?? $"http://0.0.0.0:{port}"}");
             Console.WriteLine($"  SQLite DB  : {dbPath}");
+            Console.WriteLine($"  CSV Config : {configStore.ConfigDir} (mode={configStore.Current.SourceMode}, tables={configStore.Current.LoadedTableCount}, autoReload={autoReloadConfig})");
             Console.WriteLine($"  Assets Dir : {assetStore.CacheDir} (exists={assetStore.Exists}, files={assetStore.LocalCacheFileCount}, custom={assetStore.CustomBundleCount})");
             Console.WriteLine($"  Manifest   : {assetStore.VersionListRelativePath ?? "n/a"} | lastupdate={assetStore.HeaderLastUpdate ?? "n/a"} | entries={assetStore.VersionListEntryCount}");
-            Console.WriteLine($"  Tutorial   : SkipForceTutorial={skipForceTutorial} (forceFlags={StarterStateBuilder.ForceTutorialDfs.Length})");
+            Console.WriteLine($"  Tutorial   : SkipForceTutorial={skipForceTutorial} (forceFlags={configStore.Current.Global.ForceTutorialDfs.Length})");
             Console.WriteLine("============================================================");
         }
 
@@ -70,7 +85,8 @@ public static class AoServerApp
             contentTypeProvider,
             clientVersion,
             skipForceTutorial,
-            verboseLogging);
+            verboseLogging,
+            configStore);
 
         AuthAndHomeEndpoints.MapAuthAndHomeEndpoints(app, ctx);
         FieldAndDungeonEndpoints.MapFieldAndDungeonEndpoints(app, ctx);

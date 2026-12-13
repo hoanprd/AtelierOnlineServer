@@ -1,0 +1,3 @@
+﻿//,GachaDF,ItemDF,Weight,Qty,QtExp,Grade,Lv,TraitID,IsPickup
+Gõ // hoặc # để ẩn dòng,Mã banner GachaDF tương ứng (0=áp dụng chung),Mã vật phẩm/trang bị trong pool,Trọng số xác suất quay ra,Phẩm chất khi quay ra,Điểm QTEXP khi quay ra,Số sao hiển thị ở kết quả Gacha,Cấp độ khi quay ra,TraitID gắn kèm (0=không),"1=hiển thị trong danh sách Pickup (ShopGachaShow), 0=pool thường"
+,10000,20090001,100,60,90358,2,1,0,1

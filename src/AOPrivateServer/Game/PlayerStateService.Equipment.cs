@@ -11,11 +11,12 @@ public sealed partial class PlayerStateService
     /// Ensures <c>s.Party.ITM</c> is non-null with valid <c>MANU</c>, <c>AUTO</c>, and <c>ENB</c>
     /// populated from battle-usable items in the player's inventory.
     /// </summary>
-    private static PartyItemInfoData EnsurePartyItemInfoLocked(PlayerGameState s)
+    private PartyItemInfoData EnsurePartyItemInfoLocked(PlayerGameState s)
     {
+        var g = Config.Global;
         s.Party.ITM ??= new PartyItemInfoData();
         s.Party.ITM.MANU ??= new PartyItemManualInfoData();
-        s.Party.ITM.MANU.LIM = s.Party.ITM.MANU.LIM > 0 ? s.Party.ITM.MANU.LIM : 2;
+        s.Party.ITM.MANU.LIM = s.Party.ITM.MANU.LIM > 0 ? s.Party.ITM.MANU.LIM : g.ManualItemSlotLimit;
         s.Party.ITM.MANU.LIST ??= [];
         s.Party.ITM.AUTO ??= [];
 
@@ -90,9 +91,9 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static EquipFavoListData BuildEquipFavListLocked(PlayerGameState s, int df) => new()
+    private EquipFavoListData BuildEquipFavListLocked(PlayerGameState s, int df) => new()
     {
-        MAX = 10,
+        MAX = Config.Global.EquipFavMax,
         FAV = [.. s.EquipFavs.Where(f => f.CHARA_DF == df).OrderBy(f => f.NO)],
         CD = [.. s.EquipFavCd.Where(f => f.CHARA_DF == df).OrderBy(f => f.NO)],
         SUB = [.. s.EquipFavSub.Where(f => f.CHARA_DF == df).OrderBy(f => f.NO)]
@@ -190,7 +191,7 @@ public sealed partial class PlayerStateService
     }
 
 
-    private static void SyncEquipOwnershipLocked(PlayerGameState s)
+    private void SyncEquipOwnershipLocked(PlayerGameState s)
     {
         s.Inventory.CON ??= [];
         s.Inventory.RCK ??= [];
@@ -253,6 +254,53 @@ public sealed partial class PlayerStateService
         SyncInventoryCounts(s.Inventory);
     }
 
+    private InventoryListData BuildFilteredEquipInventoryLocked(
+        PlayerGameState s,
+        PartyMemberData? mmb,
+        int charaDf,
+        int categFilter)
+    {
+        var g = Config.Global;
+        bool Matches(InventoryInfoData it) =>
+            IsEquipCategory(it.CATEG)
+            && (categFilter <= 0 || it.CATEG == categFilter)
+            && (it.EC == 0 || it.EC == charaDf)
+            && (mmb is null || CanCharacterEquip(mmb, it));
+
+        return new InventoryListData
+        {
+            INFO = new InventoryListInfoData
+            {
+                CON = new InventoryListHaveData
+                {
+                    CNT = s.Inventory.INFO?.CON?.CNT ?? s.Inventory.CON?.Count ?? 0,
+                    SZ = Math.Max(g.ContainerSize, s.Inventory.INFO?.CON?.SZ ?? g.ContainerSize)
+                },
+                RCK = new InventoryListHaveData
+                {
+                    CNT = s.Inventory.INFO?.RCK?.CNT ?? s.Inventory.RCK?.Count ?? 0,
+                    SZ = Math.Max(g.RucksackSize, s.Inventory.INFO?.RCK?.SZ ?? g.RucksackSize)
+                }
+            },
+            CON = (s.Inventory.CON ?? []).Where(Matches).ToList(),
+            RCK = (s.Inventory.RCK ?? []).Where(Matches).ToList(),
+            EQU = (s.Inventory.EQU ?? []).Where(Matches).ToList(),
+            CD_EQU = (s.Inventory.CD_EQU ?? []).Where(Matches).ToList()
+        };
+    }
+
+    public (PartyInfoData Party, InventoryListData Inv) GetEquipInfo(PlayerAccount acc, PartyEquipInfoRequest? req)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var charaDf = req?.DF > 0 ? req.DF : 1;
+            var ct = req?.CT ?? 0;
+            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == charaDf);
+            return (s.Party, BuildFilteredEquipInventoryLocked(s, mmb, charaDf, ct));
+        }
+    }
+
     private static EquipDataModel ConvertSlotToModel(EquipSlotData? slot) => new()
     {
         HD = slot?.HD ?? 0,
@@ -263,6 +311,81 @@ public sealed partial class PlayerStateService
         HD_V = slot?.HD_V ?? 0,
         SD_V = slot?.SD_V ?? 0
     };
+
+    private static Dictionary<long, InventoryInfoData> BuildItemLookupLocked(PlayerGameState s)
+    {
+        var byId = new Dictionary<long, InventoryInfoData>();
+        foreach (var it in (s.Inventory.EQU ?? [])
+            .Concat(s.Inventory.RCK ?? [])
+            .Concat(s.Inventory.CON ?? [])
+            .Concat(s.Inventory.CD_EQU ?? []))
+        {
+            if (it.ID > 0) byId.TryAdd(it.ID, it);
+        }
+        return byId;
+    }
+
+    private static bool EquipModelsEqual(EquipDataModel? a, EquipDataModel b)
+    {
+        if (a is null) return false;
+        if (a.HD != b.HD || a.WR != b.WR || a.WL != b.WL || a.BD != b.BD || a.HD_V != b.HD_V || a.SD_V != b.SD_V)
+            return false;
+        var aAc = a.AC ?? [];
+        var bAc = b.AC ?? [];
+        if (aAc.Count != bAc.Count) return false;
+        for (var i = 0; i < aAc.Count; i++)
+        {
+            if (aAc[i].NO != bAc[i].NO || aAc[i].ID != bAc[i].ID) return false;
+        }
+        return true;
+    }
+
+    private EquipDataModel SanitizeEquipModelLocked(
+        PlayerGameState s,
+        PartyMemberData mmb,
+        EquipDataModel? candidate,
+        EquipDataModel? fallback,
+        bool isVisual)
+    {
+        var byId = BuildItemLookupLocked(s);
+
+        bool IsValidForSlot(long id, int expectedCateg)
+        {
+            if (id <= 0 || !byId.TryGetValue(id, out var it)) return false;
+            return it.CATEG == expectedCateg
+                && CanCharacterEquip(mmb, it)
+                && (isVisual || it.EC == 0 || it.EC == mmb.DF);
+        }
+
+        long ValidateSlot(long id, int expectedCateg, long fallbackId)
+        {
+            if (id <= 0) return 0;
+            if (IsValidForSlot(id, expectedCateg)) return id;
+            return fallbackId > 0 && IsValidForSlot(fallbackId, expectedCateg) ? fallbackId : 0;
+        }
+
+        var cand = candidate ?? new EquipDataModel();
+        var cleanAc = new List<EquipAccessoryData>();
+        var seenAc = new HashSet<long>();
+        foreach (var a in cand.AC ?? [])
+        {
+            if (a.ID <= 0 || a.NO <= 0) continue;
+            if (!IsValidForSlot(a.ID, 40) || !seenAc.Add(a.ID)) continue;
+            cleanAc.Add(new EquipAccessoryData { NO = a.NO, ID = a.ID });
+            if (cleanAc.Count >= 2) break;
+        }
+
+        return new EquipDataModel
+        {
+            HD = ValidateSlot(cand.HD, 31, fallback?.HD ?? 0),
+            WR = ValidateSlot(cand.WR, 20, fallback?.WR ?? 0),
+            WL = ValidateSlot(cand.WL, 21, fallback?.WL ?? 0),
+            BD = ValidateSlot(cand.BD, 32, fallback?.BD ?? 0),
+            AC = cleanAc,
+            HD_V = cand.HD_V,
+            SD_V = cand.SD_V
+        };
+    }
 
     public (PartyInfoData Party, InventoryListData Inv) ChoosePartyEquip(PlayerAccount acc, PartyEquipChooseRequest? req)
     {
@@ -276,14 +399,15 @@ public sealed partial class PlayerStateService
                 if (mmb is not null)
                 {
                     var isVisual = req.CD_V is { Length: 9 };
-                    var model = ConvertSlotToModel(req.EQU);
+                    var rawModel = ConvertSlotToModel(req.EQU);
                     if (isVisual)
                     {
-                        mmb.CD_EQU = model;
+                        mmb.CD_EQU = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.CD_EQU, isVisual: true);
                         mmb.CD_V = [.. req.CD_V!];
                     }
                     else
                     {
+                        var model = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.EQU, isVisual: false);
                         mmb.EQU = model;
                         var mainIds = new HashSet<long> { model.HD, model.WR, model.WL, model.BD };
                         foreach (var a in model.AC ?? []) mainIds.Add(a.ID);
@@ -311,10 +435,11 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var df = charaDf > 0 ? charaDf : 1;
+            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == df);
             var list = s.SubEquips.TryGetValue(df, out var subs)
                 ? subs.Where(x => x.ID > 0).OrderBy(x => x.NO).ToArray()
                 : [];
-            return (new SubEquipInfoData { SUB = list }, s.Party, s.Inventory);
+            return (new SubEquipInfoData { SUB = list }, s.Party, BuildFilteredEquipInventoryLocked(s, mmb, df, categFilter: 0));
         }
     }
 
@@ -340,7 +465,9 @@ public sealed partial class PlayerStateService
                 var validOwnIds = (s.Inventory.EQU ?? [])
                     .Concat(s.Inventory.RCK ?? [])
                     .Concat(s.Inventory.CON ?? [])
-                    .Where(it => IsEquipCategory(it.CATEG) && (it.EC == 0 || it.EC == charaDf))
+                    .Where(it => IsEquipCategory(it.CATEG)
+                        && (it.EC == 0 || it.EC == charaDf)
+                        && (mmb is null || CanCharacterEquip(mmb, it)))
                     .Select(it => it.ID)
                     .ToHashSet();
 
@@ -364,7 +491,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static CharaDetailExactData ToCharaDetailExact(PlayerGameState s, PartyMemberData mmb)
+    private CharaDetailExactData ToCharaDetailExact(PlayerGameState s, PartyMemberData mmb)
     {
         static EquipSlotData ToSlot(EquipDataModel? e) => new()
         {
@@ -420,17 +547,17 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem)
+    private bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem)
     {
         if (!IsEquipCategory(invItem.CATEG)) return false;
-        if (!ItemMasterLookup.Value.ByDf.TryGetValue(invItem.DF, out var master)) return true;
+        if (!GetItemMasterLookup().ByDf.TryGetValue(invItem.DF, out var master)) return true;
 
         var charaGen = mmb.GEN > 0 ? mmb.GEN : 2;
-        if (master.AllowedGenders.Count > 0 && invItem.DF != 30029999 && !master.AllowedGenders.Contains(charaGen))
+        if (master.AllowedGenders.Count > 0 && invItem.DF != Config.Global.DefaultHeroBodyDf && !master.AllowedGenders.Contains(charaGen))
         {
             return false;
         }
-        if (invItem.CATEG == 20 && mmb.DF > 2 && CharaWeaponLookup.Value.TryGetValue(mmb.DF, out var cm))
+        if (invItem.CATEG == 20 && mmb.DF > 2 && GetCharaWeaponLookup().TryGetValue(mmb.DF, out var cm))
         {
             if (cm.WeaponGens.Count > 0 && !cm.WeaponGens.Contains(0) && !cm.WeaponGens.Contains(master.Gen))
             {
@@ -440,11 +567,11 @@ public sealed partial class PlayerStateService
         return true;
     }
 
-    private static double ScoreEquipItem(InventoryInfoData invItem, int statusPriority)
+    private double ScoreEquipItem(InventoryInfoData invItem, int statusPriority)
     {
         var qtyScale = 0.5 + Math.Clamp(invItem.QTY, 1, 120) / 100.0;
         var lv = Math.Max(1, invItem.STT?.LV ?? 1);
-        if (!ItemMasterLookup.Value.ByDf.TryGetValue(invItem.DF, out var master))
+        if (!GetItemMasterLookup().ByDf.TryGetValue(invItem.DF, out var master))
         {
             return invItem.QTY * 2.0 + lv * 10.0;
         }

@@ -29,9 +29,22 @@ SMOKE_CSPROJ = ROOT_DIR / "tests" / "AOPrivateServer.SmokeTest" / "AOPrivateServ
 SERVER_CSPROJ = ROOT_DIR / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"
 
 
+def _find_default_adb() -> str:
+    for drive in ("E", "C", "D", "F"):
+        for rel in (
+            r"Program Files\Netease\MuMuPlayer\nx_main\adb.exe",
+            r"Program Files\Netease\MuMuPlayerGlobal-12.0\shell\adb.exe",
+            r"Program Files\Netease\MuMu Player 12\shell\adb.exe",
+        ):
+            cand = Path(f"{drive}:\\{rel}")
+            if cand.exists():
+                return str(cand)
+    return "adb"
+
+
 def load_settings() -> dict:
     defaults = {
-        "AdbExePath": r"E:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe",
+        "AdbExePath": _find_default_adb(),
         "AdbSerial": "127.0.0.1:16416",
         "FridaPort": 27042,
         "PythonExe": sys.executable,

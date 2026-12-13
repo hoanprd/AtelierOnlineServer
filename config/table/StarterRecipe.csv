@@ -1,0 +1,15 @@
+﻿//,RecipeDF,Name,VisibilityLv,UnlockOnStart
+Gõ // hoặc # để ẩn dòng,Mã ItemDF công thức giả kim,Tên công thức tham khảo,"Mức hiển thị VL (1=điều chế ngay đầu, 2=mở khóa theo tiến độ)",1=đưa vào danh sách ULRCP đã mở sẵn ngay khi tạo acc
+,10490001,ヒーリングサルブ,1,1
+,20090001,ルーキーロッド,1,1
+,10340001,ジャム,2,1
+,10350001,ぷにボール,2,1
+,10790001,錬金公認証/Nguyên liệu,2,0
+,10830001,Công thức VL2,2,0
+,10840001,Công thức VL2,2,0
+,10860001,Công thức VL2,2,0
+,30010003,アカデミーの魔法使い帽,2,0
+,30020001,Học viện đồng phục (Nam),2,1
+,30020002,Học viện đồng phục (Nữ),2,0
+,30020003,Áo Sorel,2,0
+,30020004,Áo Anise,2,0

@@ -17,8 +17,10 @@ tests/e2e_run/
 __pycache__/
 *.py[cod]
 
-# Local launcher user settings
+# Local launcher & machine-specific settings
 launcher_settings.json
+src/AOPrivateServer/appsettings.Local.json
+config/compiled/
 
 # Reproducible / oversized binaries (>100MB GitHub limit)
 CustomBundles/

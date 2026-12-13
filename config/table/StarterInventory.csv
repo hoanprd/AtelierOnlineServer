@@ -1,0 +1,18 @@
+﻿//,Place,SlotID,ItemDF,ItemName,Categ,Qty,QtExp,EquipCharaDF,GenderFilter
+Gõ // hoặc # để ẩn dòng,"Vị trí lưu: RCK (Ba-lô), CON (Kho Học viện), EQU (Đang trang bị)",ID duy nhất trong tài khoản khởi tạo (1..999),Mã vật phẩm (item.json DF),Tên vật phẩm tham khảo,"Mã loại ItemCategory (11=Nguyên liệu, 12=Hồi phục, 13=Tấn công, 20=Vũ khí, 32=Áo...)",Phẩm chất khởi đầu (0..100),Điểm kinh nghiệm phẩm chất nội bộ,"CharaDF người đang trang bị món này (chỉ dùng cho EQU, vd 1=Hero)","Lọc giới tính nhân vật chính (0=Tất cả, 1=Chỉ Nam, 2=Chỉ Nữ)"
+,RCK,1,10490001,ヒーリングサルブ,12,50,27631,0,0
+,RCK,2,10490001,ヒーリングサルブ,12,50,27631,0,0
+,RCK,3,10490001,ヒーリングサルブ,12,50,27631,0,0
+,RCK,4,10350001,ぷにボール,13,50,27631,0,0
+,RCK,5,10350001,ぷにボール,13,50,27631,0,0
+,RCK,6,10350001,ぷにボール,13,50,27631,0,0
+,RCK,7,10710001,ヒース草,11,50,27631,0,0
+,RCK,8,10920001,朝露の雫,11,50,27631,0,0
+,RCK,9,20090001,ルーキーロッド (QTY60),20,60,90358,0,0
+,RCK,10,20090001,ルーキーロッド (QTY30),20,30,1008,0,0
+,EQU,22,20090001,ルーキーロッド (Đang trang bị),20,20,81,1,0
+,EQU,23,30029999,Tân thủ phục OG (Đang trang bị),32,20,81,1,0
+,CON,24,10710001,ヒース草 (Nguyên liệu kho),11,50,13090,0,0
+,CON,25,10710001,ヒース草 (Nguyên liệu kho),11,50,13090,0,0
+,CON,26,10920001,朝露の雫 (Nguyên liệu kho),11,50,13090,0,0
+,CON,27,10920001,朝露の雫 (Nguyên liệu kho),11,50,13090,0,0

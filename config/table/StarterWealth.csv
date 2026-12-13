@@ -1,0 +1,7 @@
+﻿//,WealthDF,Name,Amount
+Gõ // hoặc # để ẩn dòng,"Mã tiền tệ (1=Cole, 2=Ether, 3=Vé Tiên, 4=Muỗng Tiên, 9999=Điểm Học viện)",Tên tiền tệ tham khảo,Số lượng cấp sẵn cho tài khoản mới tạo
+,1,コール (Cole),10000
+,2,エーテル (Ether),3000
+,3,妖精チケット (Fairy Ticket),5
+,4,妖精スプーン (Fairy Spoon),5
+,9999,アカデミーポイント (Academy Pt),100

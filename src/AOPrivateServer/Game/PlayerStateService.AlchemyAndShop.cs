@@ -1,5 +1,4 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
@@ -16,6 +15,7 @@ public sealed partial class PlayerStateService
 
     public AlchemyConfirmData ConfirmAlchemy(AlchemyConfirmRequest? req)
     {
+        var g = Config.Global;
         var recipeDf = req?.DF > 0 ? req.DF : 10490001;
         return new AlchemyConfirmData
         {
@@ -23,8 +23,8 @@ public sealed partial class PlayerStateService
             {
                 ID = 0,
                 DF = recipeDf,
-                QTY = 50,
-                TRC = [new CandidateSkillData { DF = 300102, LW = 0, EV = 0, LWP = string.Empty }],
+                QTY = g.AlchemyDefaultQty,
+                TRC = [new CandidateSkillData { DF = g.AlchemyDefaultConfirmSkill, LW = 0, EV = 0, LWP = string.Empty }],
                 EQU = new ItemParamData()
             }
         };
@@ -33,6 +33,7 @@ public sealed partial class PlayerStateService
     public (AlchemyAlterData Data, AlchemyUserInfoData Alc, InventoryListData InvAdd, InventoryListData FullInv)
         ExecuteAlchemy(PlayerAccount acc, AlchemyAlterRequest? req)
     {
+        var g = Config.Global;
         var recipeDf = req?.DF > 0 ? req.DF : 10490001;
         lock (_lock)
         {
@@ -50,16 +51,16 @@ public sealed partial class PlayerStateService
             }
 
             var categ = GetItemCategory(recipeDf);
-            var crafted = CreateInventoryItem(++s.NextItemId, recipeDf, categ, qty: 50, plc: 2);
+            var crafted = CreateInventoryItem(++s.NextItemId, recipeDf, categ, qty: g.AlchemyDefaultQty, plc: 2);
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(crafted);
 
-            s.Alchemy.EXP += 2;
+            s.Alchemy.EXP += g.AlchemyExpPerCraft;
             while (s.Alchemy.EXP >= s.Alchemy.EXN)
             {
                 s.Alchemy.EXP -= s.Alchemy.EXN;
                 s.Alchemy.LV++;
-                s.Alchemy.EXN = s.Alchemy.LV * 3;
+                s.Alchemy.EXN = Math.Max(1, s.Alchemy.LV * g.AlchemyNextExpMultiplier);
             }
 
             var rcp = s.Recipes.FirstOrDefault(r => r.DF == recipeDf);
@@ -84,29 +85,28 @@ public sealed partial class PlayerStateService
         }
     }
 
-
-
     public CompositeInfoResponseData GetForgeInfo(PlayerAccount acc, long targetId)
     {
+        var g = Config.Global;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             var tar = (targetId > 0 ? FindItemById(s, targetId) : null)
                 ?? s.Inventory.EQU?.FirstOrDefault(x => x.EC == 1 && x.CATEG == 20)
                 ?? s.Inventory.RCK?.FirstOrDefault(x => IsEquipCategory(x.CATEG))
-                ?? CreateInventoryItem(22, 20090001, 20, qty: 60, plc: 3, ec: 1);
+                ?? CreateInventoryItem(22, g.DefaultHeroWeaponDf, 20, qty: 60, plc: 3, ec: 1);
 
             var mats = new List<CompositeMaterialData>();
             foreach (var item in (s.Inventory.RCK ?? []).Concat(s.Inventory.CON ?? []))
             {
                 if (item.ID == tar.ID || !IsEquipCategory(item.CATEG)) continue;
-                var stt = item.STT ?? new InventoryStatusData { LV = 1, LVCAP = 10, LVBRK = 0, EXP = 0 };
+                var stt = item.STT ?? new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 };
                 mats.Add(new CompositeMaterialData
                 {
                     DF = item.DF,
                     ID = item.ID,
                     QTY = item.QTY,
-                    EXP = 30,
+                    EXP = g.ForgeExpPerMaterial,
                     BRK = 1,
                     HLD = item.HLD,
                     STT = new CompositeInventoryStatusData { LV = stt.LV, LVCAP = stt.LVCAP, LVBRK = stt.LVBRK, EXP = stt.EXP },
@@ -117,10 +117,12 @@ public sealed partial class PlayerStateService
                 });
             }
 
-            var tarStt = tar.STT ?? new InventoryStatusData { LV = 1, LVCAP = 10, LVBRK = 0, EXP = 0 };
+            var tarStt = tar.STT ?? new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 };
+            var expCoef = new FormulaData { G = g.ForgeExpCoefG, M = g.ForgeExpCoefM, R = g.ForgeExpCoefR, B = g.ForgeExpCoefB };
+            var lvLim = new ForgeLevelInfoData { MIN_LV = 1, MAX_LV = g.ForgeMaxLv };
             return new CompositeInfoResponseData
             {
-                INFO = new CompositeInfoData { MAG = 1.0, QTLM = 100 },
+                INFO = new CompositeInfoData { MAG = g.ForgeMag, QTLM = g.DefaultQualityLimit },
                 TAR = new CompositeTargetData
                 {
                     ID = tar.ID,
@@ -129,17 +131,17 @@ public sealed partial class PlayerStateService
                     QTY = tar.QTY,
                     QTYLM = tar.QTYLM,
                     QUA = tar.QUA,
-                    STT = new CompositeInventoryStatusData { LV = tarStt.LV, LVCAP = Math.Max(25, tarStt.LVCAP), LVBRK = tarStt.LVBRK, EXP = tarStt.EXP },
+                    STT = new CompositeInventoryStatusData { LV = tarStt.LV, LVCAP = Math.Max(g.ForgeDefaultLvCap, tarStt.LVCAP), LVBRK = tarStt.LVBRK, EXP = tarStt.EXP },
                     TRT = tar.TRT,
                     HLD = tar.HLD,
                     EC = tar.EC,
                     PLC = tar.PLC,
                     NEW = tar.NEW,
                     QTEXP = tar.QTEXP,
-                    LV_LIMIT = new ForgeLevelInfoData { MIN_LV = 1, MAX_LV = 60 },
-                    EXP_COEF = new FormulaData { G = 3.0, M = 20000, R = 60, B = 10 },
-                    LV_LIMIT_FORGE_QTY = new ForgeLevelInfoData { MIN_LV = 1, MAX_LV = 60 },
-                    EXP_COEF_FORGE_QTY = new FormulaData { G = 3.0, M = 20000, R = 60, B = 10 }
+                    LV_LIMIT = lvLim,
+                    EXP_COEF = expCoef,
+                    LV_LIMIT_FORGE_QTY = lvLim,
+                    EXP_COEF_FORGE_QTY = expCoef
                 },
                 MAT = mats
             };
@@ -149,20 +151,21 @@ public sealed partial class PlayerStateService
     public (RespireResultData Result, WealthListData Wealth, InventoryListData Inventory)
         ExecuteForgeEnforce(PlayerAccount acc, ForgeEnforceRequest? req)
     {
+        var g = Config.Global;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             var tarId = req?.TAR ?? 22;
             var tar = FindItemById(s, tarId)
                 ?? s.Inventory.EQU?.FirstOrDefault()
-                ?? CreateInventoryItem(22, 20090001, 20, qty: 60, plc: 3, ec: 1);
+                ?? CreateInventoryItem(22, g.DefaultHeroWeaponDf, 20, qty: 60, plc: 3, ec: 1);
 
-            tar.STT ??= new InventoryStatusData { LV = 1, LVCAP = 25, LVBRK = 0, EXP = 0 };
+            tar.STT ??= new InventoryStatusData { LV = 1, LVCAP = g.ForgeDefaultLvCap, LVBRK = 0, EXP = 0 };
             var bf = new RespireForgeResultExpData
             {
                 LV = tar.STT.LV,
                 EXP = tar.STT.EXP,
-                LVCAP = Math.Max(25, tar.STT.LVCAP),
+                LVCAP = Math.Max(g.ForgeDefaultLvCap, tar.STT.LVCAP),
                 LVBRK = tar.STT.LVBRK,
                 QTEXP = tar.QTEXP,
                 QTY = tar.QTY
@@ -177,9 +180,9 @@ public sealed partial class PlayerStateService
             }
 
             tar.STT.LV += Math.Max(1, feedCount);
-            tar.STT.EXP += 30 * Math.Max(1, feedCount);
-            tar.STT.LVCAP = Math.Max(25, tar.STT.LVCAP);
-            AddWealthLocked(s, df: 1, delta: -100);
+            tar.STT.EXP += g.ForgeExpPerMaterial * Math.Max(1, feedCount);
+            tar.STT.LVCAP = Math.Max(g.ForgeDefaultLvCap, tar.STT.LVCAP);
+            AddWealthLocked(s, df: 1, delta: -g.ForgeColeCost);
 
             if (req?.TUTO is { DF: > 0 })
             {
@@ -200,7 +203,7 @@ public sealed partial class PlayerStateService
             var result = new RespireResultData
             {
                 GET = new RespireResultItemData { ID = tar.ID, DF = tar.DF, QTY = tar.QTY, TRT = tar.TRT },
-                INFO = new RespireForgeResultData { SUC = 1, MN = 100, BF = bf, AF = af }
+                INFO = new RespireForgeResultData { SUC = 1, MN = g.ForgeColeCost, BF = bf, AF = af }
             };
             return (result, s.Wealth, s.Inventory);
         }
@@ -210,63 +213,87 @@ public sealed partial class PlayerStateService
 
     #region Gacha
 
-    public GachaInfoListData GetGachaInfo() => new()
+    public GachaInfoListData GetGachaInfo()
     {
-        CTG =
-        [
-            new GachaInfoData
-            {
-                NO = 1,
-                NAME = "ノーマルガチャ",
-                LIST =
-                [
-                    new GachaDataItem
+        var banners = Config.GachaBanners;
+        return new GachaInfoListData
+        {
+            CTG = banners
+                .GroupBy(b => (b.CategoryNo, b.CategoryName))
+                .OrderBy(grp => grp.Key.CategoryNo)
+                .Select(grp => new GachaInfoData
+                {
+                    NO = grp.Key.CategoryNo,
+                    NAME = grp.Key.CategoryName,
+                    LIST = grp.Select(b => new GachaDataItem
                     {
-                        DF = 10000,
-                        CATEG = 1,
-                        ICON = 1,
-                        IMG = "banner_shop_event_S_00004",
-                        NAME = "チュートリアルガチャ",
-                        DESC = "チュートリアルガチャ",
-                        BNR = new ShopBannerData { IMG = "banner_gacha_event_tutorial", URL = string.Empty, ATTRS = [] },
-                        BNR_L = new ShopBannerData { IMG = "banner_gacha_event_tutorial", URL = string.Empty, ATTRS = [] },
+                        DF = b.GachaDf,
+                        CATEG = b.Categ,
+                        ICON = b.Icon,
+                        IMG = b.Img,
+                        NAME = b.Name,
+                        DESC = b.Desc,
+                        BNR = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
+                        BNR_L = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
                         MRK = new GachaEventInfoData { SALE = 0, EVE = 0 },
                         PRD = new GachaProductionInfoData { STA = string.Empty, END = string.Empty },
                         LMT = new GachaLimitInfoData(),
-                        PRC = [new GachaPriceInfoData { DF = 1, CNT_1 = 0, CNT_10 = 0, CNT_P = 10 }],
+                        PRC = [new GachaPriceInfoData { DF = (int)b.PriceWealthDf, CNT_1 = b.Price1, CNT_10 = b.Price10, CNT_P = b.PriceP }],
                         SELL =
                         [
                             new GachaSellInfoData
                             {
-                                SELLID = 1,
-                                SELLGRPID = 1,
-                                WTHDF = 1,
+                                SELLID = b.SellId,
+                                SELLGRPID = b.SellGrpId,
+                                WTHDF = (int)b.PriceWealthDf,
                                 PAYONLY = 0,
-                                WTHCNT = 0,
-                                LOTCNT = 1
+                                WTHCNT = b.Price1,
+                                LOTCNT = b.LotCount
                             }
                         ],
-                        DISPORDER = "1"
-                    }
-                ]
-            }
-        ]
-    };
+                        DISPORDER = b.DispOrder
+                    }).ToArray()
+                }).ToList()
+        };
+    }
 
-    public ShopGachaShowData GetGachaShow() => new()
+    public ShopGachaShowData GetGachaShow()
     {
-        PKU = new GachaShowPickupInfoData
+        var pickups = Config.GachaPools.Where(p => p.IsPickup).ToList();
+        if (pickups.Count == 0 && Config.GachaPools.Count > 0)
         {
-            CRD = [],
-            CHR = [],
-            ITM = [new GachaShowItemData { DF = 20090001, QTY = 60, TRT = [], LV = 1 }]
-        },
-        BENEINFO = []
-    };
+            pickups = [Config.GachaPools[0]];
+        }
+        return new ShopGachaShowData
+        {
+            PKU = new GachaShowPickupInfoData
+            {
+                CRD = [],
+                CHR = [],
+                ITM = pickups.Select(p => new GachaShowItemData
+                {
+                    DF = p.ItemDf,
+                    QTY = p.Qty,
+                    TRT = p.TraitId > 0 ? [p.TraitId] : [],
+                    LV = p.Lv
+                }).ToList()
+            },
+            BENEINFO = []
+        };
+    }
 
     public (ShopGachaLotData Lot, InventoryListData InvAdd, WealthListData Wealth, InventoryListData FullInv)
-        ExecuteGachaLot(PlayerAccount acc, int count = 1)
+        ExecuteGachaLot(PlayerAccount acc, int count = 1, int gachaDf = 10000)
     {
+        var snap = Config;
+        var banner = snap.GachaBanners.FirstOrDefault(b => b.GachaDf == gachaDf) ?? snap.GachaBanners.FirstOrDefault();
+        var pool = snap.GachaPools.Where(p => p.GachaDf == (banner?.GachaDf ?? 10000) || p.GachaDf == 0).ToList();
+        if (pool.Count == 0)
+        {
+            pool = [new GachaPoolRow(10000, snap.Global.DefaultHeroWeaponDf, 100, 60, 90358, 2, 1, 0, true)];
+        }
+        var weightedPool = pool.Select((p, idx) => (idx, p.Weight)).ToArray();
+
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
@@ -276,21 +303,29 @@ public sealed partial class PlayerStateService
 
             for (var i = 1; i <= n; i++)
             {
-                var item = CreateInventoryItem(++s.NextItemId, 20090001, 20, qty: 60, plc: 2, qtExp: 90358);
+                var entry = pool[PickWeightedId(weightedPool, fallback: 0)];
+                var item = CreateInventoryItem(
+                    ++s.NextItemId,
+                    entry.ItemDf,
+                    GetItemCategory(entry.ItemDf),
+                    qty: entry.Qty,
+                    plc: 2,
+                    qtExp: entry.QtExp,
+                    trt: entry.TraitId);
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(item);
                 added.Add(item);
                 lots.Add(new GachaLotResultData
                 {
                     NO = i,
-                    DF = 20090001,
+                    DF = entry.ItemDf,
                     NEW = 1,
-                    GRD = 2,
+                    GRD = entry.Grade,
                     WTH = 0,
                     ID = item.ID,
-                    QTY = 60,
-                    TRT = 0,
-                    LV = 1,
+                    QTY = entry.Qty,
+                    TRT = entry.TraitId,
+                    LV = entry.Lv,
                     MAT = []
                 });
             }
@@ -298,7 +333,7 @@ public sealed partial class PlayerStateService
             SaveLocked(acc.Id, s);
             var data = new ShopGachaLotData
             {
-                PRC = [new GachaLotPriceInfoData { DF = 1, CNT = 0 }],
+                PRC = [new GachaLotPriceInfoData { DF = (int)(banner?.PriceWealthDf ?? AoWealthType.Cole), CNT = count >= 10 ? (banner?.Price10 ?? 0) : (banner?.Price1 ?? 0) }],
                 LOT = lots,
                 BEN = []
             };
@@ -308,18 +343,22 @@ public sealed partial class PlayerStateService
 
     #endregion
 
-
-    public OverwritePickTraitData PickOverwriteTrait(PlayerAccount acc, long itemId) => new()
+    public OverwritePickTraitData PickOverwriteTrait(PlayerAccount acc, long itemId)
     {
-        WTH_COSTS = new Dictionary<string, List<OverwriteWealthAmountData>>
+        var g = Config.Global;
+        return new()
         {
-            ["1"] = [new OverwriteWealthAmountData { TYPE = 1, AMOUNT = 100 }]
-        },
-        ENABLED_TRT = [300102]
-    };
+            WTH_COSTS = new Dictionary<string, List<OverwriteWealthAmountData>>
+            {
+                ["1"] = [new OverwriteWealthAmountData { TYPE = 1, AMOUNT = g.OverwriteColeCost }]
+            },
+            ENABLED_TRT = [.. g.OverwriteEnabledTraits]
+        };
+    }
 
     public (OverwriteExecuteData Data, WealthListData Wealth, InventoryListData Inv) ExecuteOverwrite(PlayerAccount acc, OverwriteExecuteRequest? req)
     {
+        var g = Config.Global;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
@@ -330,7 +369,7 @@ public sealed partial class PlayerStateService
                 baseItem.TRT = matItem.TRT;
                 s.Inventory.RCK?.RemoveAll(i => i.ID == matItem.ID);
                 s.Inventory.CON?.RemoveAll(i => i.ID == matItem.ID);
-                AddWealthLocked(s, df: 1, delta: -100);
+                AddWealthLocked(s, df: 1, delta: -g.OverwriteColeCost);
                 SaveLocked(acc.Id, s);
             }
             return (new OverwriteExecuteData { OVERWRITTEN = baseItem }, s.Wealth, s.Inventory);
@@ -339,67 +378,29 @@ public sealed partial class PlayerStateService
 
     public (RespireResultData Result, WealthListData Wealth, InventoryListData Inventory) ExecuteForgeQualityEnforce(PlayerAccount acc, long targetId)
     {
+        var g = Config.Global;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             var tar = (targetId > 0 ? FindItemById(s, targetId) : null)
                 ?? s.Inventory.EQU?.FirstOrDefault()
-                ?? CreateInventoryItem(22, 20090001, 20, qty: 60, plc: 3, ec: 1);
-            tar.STT ??= new InventoryStatusData { LV = 1, LVCAP = 25, LVBRK = 0, EXP = 0 };
-            var bf = new RespireForgeResultExpData { LV = tar.STT.LV, EXP = tar.STT.EXP, LVCAP = Math.Max(25, tar.STT.LVCAP), LVBRK = tar.STT.LVBRK, QTEXP = tar.QTEXP, QTY = tar.QTY };
-            tar.QTY = Math.Min(tar.QTYLM > 0 ? tar.QTYLM : 100, tar.QTY + 5);
-            tar.QTEXP += 50;
-            AddWealthLocked(s, df: 1, delta: -100);
+                ?? CreateInventoryItem(22, g.DefaultHeroWeaponDf, 20, qty: 60, plc: 3, ec: 1);
+            tar.STT ??= new InventoryStatusData { LV = 1, LVCAP = g.ForgeDefaultLvCap, LVBRK = 0, EXP = 0 };
+            var bf = new RespireForgeResultExpData { LV = tar.STT.LV, EXP = tar.STT.EXP, LVCAP = Math.Max(g.ForgeDefaultLvCap, tar.STT.LVCAP), LVBRK = tar.STT.LVBRK, QTEXP = tar.QTEXP, QTY = tar.QTY };
+            tar.QTY = Math.Min(tar.QTYLM > 0 ? tar.QTYLM : g.DefaultQualityLimit, tar.QTY + g.ForgeQualityStep);
+            tar.QTEXP += g.ForgeQualityExpStep;
+            AddWealthLocked(s, df: 1, delta: -g.ForgeColeCost);
             SaveLocked(acc.Id, s);
             var af = new RespireForgeResultExpData { LV = tar.STT.LV, EXP = tar.STT.EXP, LVCAP = tar.STT.LVCAP, LVBRK = tar.STT.LVBRK, QTEXP = tar.QTEXP, QTY = tar.QTY };
             return (new RespireResultData
             {
                 GET = new RespireResultItemData { ID = tar.ID, DF = tar.DF, QTY = tar.QTY, TRT = tar.TRT },
-                INFO = new RespireForgeResultData { SUC = 1, MN = 100, BF = bf, AF = af }
+                INFO = new RespireForgeResultData { SUC = 1, MN = g.ForgeColeCost, BF = bf, AF = af }
             }, s.Wealth, s.Inventory);
         }
     }
 
-
-
-    private sealed record ShopCatalogEntry(
-        int ShopDf,
-        int CategNo,
-        int ItemDf,
-        int Icon,
-        string Name,
-        string Kana,
-        string Desc,
-        int Count,
-        int PriceCole);
-
-    private static readonly ShopCatalogEntry[] OgShopCatalog =
-    [
-        // NO=1: 装備
-        new(101, 1, 20010002, 2001, "騎士の剣", "キシノケン", "扱いやすい万人向けの剣。", 1, 300),
-        new(102, 1, 30010003, 3001, "アカデミーの魔法使い帽", "アカデミーノマホウツカイボウ", "魔法使いを目指すアカデミー生の制帽。", 1, 250),
-        // NO=2: アイテム
-        new(201, 2, 10490001, 1049, "ヒーリングサルブ", "ヒーリングサルブ", "別名『妖精の塗り薬』と呼ばれる家庭用の傷薬。", 1, 100),
-        new(202, 2, 10200001, 1020, "うに", "ウニ", "森などで採取できるウニのような植物。", 1, 80),
-        new(203, 2, 10500001, 1050, "戦士の秘薬", "センシノヒヤク", "一時的に物理攻撃力を高める秘薬。", 1, 150),
-        // NO=3: 錬金材料
-        new(301, 3, 10010002, 1001, "鉄鉱石", "テッコウセキ", "オルビュースの岩などから採掘できる鉄を多く含んだ石。", 1, 60),
-        new(302, 3, 10010003, 1001, "黒曜石", "コクヨウセキ", "オルビュースの岩などから採掘できる漆黒に輝く火山岩。", 1, 90),
-        new(303, 3, 10340001, 1034, "ジャム", "ジャム", "リンゴを煮詰めた甘くて美味しいジャム。", 1, 120),
-        // NO=4: パック (default si_StartTab = 4)
-        new(401, 4, 10490001, 1049, "ヒーリングサルブ", "ヒーリングサルブ", "冒険の助けになる傷薬のセット。", 3, 100),
-        new(402, 4, 10440002, 1044, "妖精のピッケル", "ヨウセイノピッケル", "妖精の力が宿る採掘用ピッケル。", 1, 200),
-    ];
-
-    private static readonly (int No, string Name)[] OgShopCategories =
-    [
-        (1, "装備"),
-        (2, "アイテム"),
-        (3, "錬金材料"),
-        (4, "パック"),
-    ];
-
-    private static ShopComItemInfoData ToShopItemData(ShopCatalogEntry e) => new()
+    private static ShopComItemInfoData ToShopItemData(ShopCatalogRow e) => new()
     {
         DF = e.ShopDf,
         CATEG = e.CategNo,
@@ -413,37 +414,43 @@ public sealed partial class PlayerStateService
         MRK = new ShopEventInfoData(),
         PRD = new ShopProductionInfoData(),
         LMT = new ShopLimitInfoData(),
-        PRC = [new ShopPriceInfoData { DF = 1, CNT = e.PriceCole }],
-        SELL = [new ShopSellInfoData { SELLID = e.ShopDf, SELLGRPID = e.ShopDf, WTHDF = 1, PAYONLY = 0, WTHCNT = e.PriceCole, LMT = [new ShopLimitTypeInfoData { TYPE = 0, INFO = new ShopLimitInfoData() }] }]
+        PRC = [new ShopPriceInfoData { DF = (int)e.PriceWealthDf, CNT = e.PriceAmount }],
+        SELL = [new ShopSellInfoData { SELLID = e.ShopDf, SELLGRPID = e.ShopDf, WTHDF = (int)e.PriceWealthDf, PAYONLY = 0, WTHCNT = e.PriceAmount, LMT = [new ShopLimitTypeInfoData { TYPE = 0, INFO = new ShopLimitInfoData() }] }]
     };
 
-    private static ShopComDetailData ToShopDetailData(ShopCatalogEntry e) => new()
+    private static ShopComDetailData ToShopDetailData(ShopCatalogRow e) => new()
     {
-        ITM = [new ShopComDetailItemData { DF = e.ItemDf, CNT = e.Count, QTY = 50, TRT = 0, LV = 1 }],
+        ITM = [new ShopComDetailItemData { DF = e.ItemDf, CNT = e.Count, QTY = e.Qty, TRT = 0, LV = 1 }],
         WTH = []
     };
 
-    public ShopComInfoListData GetShopComInfo() => new()
+    public ShopComInfoListData GetShopComInfo()
     {
-        CTG = OgShopCategories.Select(c => new ShopComInfoData
+        var snap = Config;
+        return new()
         {
-            NO = c.No,
-            NAME = c.Name,
-            LIST = OgShopCatalog.Where(x => x.CategNo == c.No).Select(ToShopItemData).ToArray()
-        }).ToList()
-    };
+            CTG = snap.ShopCategories.Select(c => new ShopComInfoData
+            {
+                NO = c.No,
+                NAME = c.Name,
+                LIST = snap.ShopCatalog.Where(x => x.CategNo == c.No).Select(ToShopItemData).ToArray()
+            }).ToList()
+        };
+    }
 
     public ShopComDetailData GetShopComDetail(int shopDf)
     {
-        var entry = OgShopCatalog.FirstOrDefault(x => x.ShopDf == shopDf) ?? OgShopCatalog[0];
+        var catalog = Config.ShopCatalog;
+        var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf) ?? catalog[0];
         return ToShopDetailData(entry);
     }
 
     public ShopComDetailInfoListData GetShopComSummary(List<int>? shopDfs)
     {
+        var catalog = Config.ShopCatalog;
         var entries = shopDfs is { Count: > 0 }
-            ? shopDfs.Select(df => OgShopCatalog.FirstOrDefault(x => x.ShopDf == df)).Where(x => x is not null).Cast<ShopCatalogEntry>()
-            : OgShopCatalog;
+            ? shopDfs.Select(df => catalog.FirstOrDefault(x => x.ShopDf == df)).Where(x => x is not null).Cast<ShopCatalogRow>()
+            : catalog;
         return new ShopComDetailInfoListData
         {
             SDIL = entries.Select(e => new ShopComDetailInfoEntryData { DF = e.ShopDf, SCD = ToShopDetailData(e) }).ToList()
@@ -453,22 +460,24 @@ public sealed partial class PlayerStateService
     public (ShopBuyData Data, InventoryListData InvAdd, InventoryListData FullInv, WealthListData Wealth)
         BuyShopComItem(PlayerAccount acc, int shopDf, int sellId)
     {
-        var entry = OgShopCatalog.FirstOrDefault(x => x.ShopDf == shopDf)
-            ?? OgShopCatalog.FirstOrDefault(x => x.ShopDf == sellId)
-            ?? OgShopCatalog[0];
+        var catalog = Config.ShopCatalog;
+        var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf)
+            ?? catalog.FirstOrDefault(x => x.ShopDf == sellId)
+            ?? catalog[0];
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            var cole = s.Wealth.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.GVN ?? 0;
-            if (cole >= entry.PriceCole)
+            var priceWthDf = (int)entry.PriceWealthDf;
+            var bal = s.Wealth.LIST?.FirstOrDefault(w => w.DF == priceWthDf)?.CHG.GVN ?? 0;
+            if (bal >= entry.PriceAmount)
             {
-                AddWealthLocked(s, df: 1, delta: -entry.PriceCole);
+                AddWealthLocked(s, df: priceWthDf, delta: -entry.PriceAmount);
             }
             var added = new List<InventoryInfoData>();
             var getItems = new List<ShopBuyGetItemData>();
             for (var i = 0; i < Math.Max(1, entry.Count); i++)
             {
-                var item = CreateInventoryItem(++s.NextItemId, entry.ItemDf, GetItemCategory(entry.ItemDf), qty: 50, plc: 2, qtExp: 13090);
+                var item = CreateInventoryItem(++s.NextItemId, entry.ItemDf, GetItemCategory(entry.ItemDf), qty: entry.Qty, plc: 2, qtExp: entry.QtExp);
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(item);
                 added.Add(item);

@@ -1,0 +1,73 @@
+﻿EnumGroup,Code,Name,Description
+Nhóm phân loại Enum hoặc Ký hiệu,Mã giá trị dùng nhập trong các file .csv,Tên định danh dễ nhớ,Giải thích chi tiết ý nghĩa và nơi áp dụng
+Syntax,//,HideRowColumn,"Cột đầu tiên ở mọi bảng dữ liệu: gõ bất kỳ ký tự nào (vd '//', '#', 'x') để ẩn/tắt dòng đó mà không cần xóa"
+Syntax,#,CommentLine,Bất kỳ dòng nào có ô đầu tiên bắt đầu bằng '#' hoặc '//' đều bị bỏ qua khi import
+Syntax,|,ListSeparator,Dấu ngăn cách nhiều phần tử trong 1 ô (ví dụ: 3101|401|301 hoặc 1=35|2=45|3=20)
+Syntax,=,TupleSeparator,Dấu nối cặp khóa=giá_trị hoặc bộ_ba=chi_tiết trong 1 phần tử (ví dụ: ItemDF=Count=Qty=Trait hoặc ItemDF=Weight)
+Syntax,0,WildcardOrNone,"Ở cột ID lọc/điều kiện (như AreaID, EnemyDF, ItemDF, SpotNo): giá trị 0 thường mang nghĩa 'mặc định / áp dụng chung / không có'"
+Gender,0,UnsetOrAll,Chưa chọn giới tính (khi vừa tạo acc mới -> mở màn Tạo nhân vật) HOẶC dùng cho mọi giới tính
+Gender,1,Male,Nam (Nhân vật chính Nam hoặc đồng đội Nam như Cresson)
+Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như Sorel, Anise)"
+ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
+ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
+ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
+ItemCategory,20,WeaponRight,Vũ khí tay phải (Trang bị)
+ItemCategory,21,ShieldLeft,Khiên / tay trái (Trang bị)
+ItemCategory,31,Head,Mũ / nón (Trang bị)
+ItemCategory,32,Body,"Trang phục thân (Trang bị, vd 30029999 đồ tân thủ OG)"
+ItemCategory,40,Accessory,Phụ kiện (Trang bị)
+ItemCategory,50,ExpPotion,Thuốc tăng EXP nhân vật (vd 50010001 = EXP Potion Tiểu)
+InventoryPlace,CON,Container,Kho chứa đồ tại Học viện (PLC=1)
+InventoryPlace,RCK,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (PLC=2)
+InventoryPlace,EQU,Equipped,Danh sách vật phẩm đang trang bị hoặc túi trang bị đặc biệt (PLC=3)
+SpotKind,1,Kinoko,"Bãi nấm (Area 1: マッシュルーム, 消臭ゴケ)"
+SpotKind,2,Grass,"Bụi cỏ (Area 1: ヒース草, 小麦, リーキ, 木の蔓, うに)"
+SpotKind,3,Stone,"Mỏ đá / quặng (Area 1: 鉄鉱石, 黒曜石)"
+SpotKind,4,Flower,"Bụi hoa thường (Area 1: 睡蓮花, ヒース草)"
+SpotKind,5,Fishing,"Điểm câu cá thường (Area 1: 魚のウロコ, サーモン)"
+SpotKind,8,RainWater,"Vũng nước sương mai (Area 1: 朝露の雫, 玉露の雫)"
+SpotKind,9,Tree,"Cây táo (Area 1: 青リンゴ, はちみつ, 完熟リンゴ, うに, 絹糸)"
+SpotKind,10,FrogOil,"Điểm ếch / ven hồ (Area 1: ガマの油, カエルのタマゴ)"
+SpotKind,12,Bird,Tổ chim / bầy chim (Area 1: ふわふわの羽毛)
+SpotKind,13,Rabbits,Hang thỏ (Area 1: まるいフン)
+SpotKind,14,Carriage,"Xe ngựa hỏng (Area 1: rớt cố định 3 món, QTY=70/85, TRT=100103)"
+SpotKind,15,TreeS,"Cây lớn / cây rừng (Area 1: トネリコの枝, 木の蔓, ウォールナッツ, 絹糸, うに)"
+SpotKind,16,FlowerN,Hoa trắng ven đường (Area 1: 睡蓮花)
+SpotKind,17,StoneN,"Đá nhỏ / mỏ khoáng nhỏ (Area 1: 鉄鉱石, 黒曜石)"
+SpotKind,20,ShiningFishing,"Điểm câu cá lấp lánh (Area 1: 魚のウロコ, サーモン)"
+PoolMode,Normal,NormalPool,Bảng tỉ lệ rớt khi nhặt bình thường (không dùng Dụng cụ tiên)
+PoolMode,Rare,RareToolPool,Bảng tỉ lệ rớt nâng cao khi dùng Dụng cụ tiên (tăng tỉ lệ món hiếm)
+DropTier,0,NoChest,Quái không rớt rương khi bị tiêu diệt
+DropTier,1,WoodChest,Quái rớt rương gỗ thường (DR=1)
+DropTier,3,GoldChest,Quái rớt rương vàng hiếm (DR=3)
+WealthDF,1,Cole,Tiền vàng Cole (コ－ル)
+WealthDF,2,Ether,Tinh thể Ether (エーテル)
+WealthDF,3,FairyTicket,Vé Tiên (妖精チケット)
+WealthDF,4,FairySpoon,Muỗng Tiên (妖精スプーン)
+WealthDF,9999,AcademyPoint,Điểm Học viện (アカデミーポイント)
+QuestCategory,1,MainQuest,"Nhiệm vụ Chính tuyến (CATEG=1, không thể từ bỏ)"
+QuestCategory,2,SubQuest,Nhiệm vụ Phụ / Nhân vật (CATEG=2)
+QuestCategory,3,BulletinQuest,Nhiệm vụ Bảng ủy thác / Hàng ngày (CATEG=3)
+QuestSTT,2,CanOrder,"Nhiệm vụ khả dụng, có thể nhận (CanOrder)"
+QuestSTT,3,Ordering,Nhiệm vụ đang thực hiện (Ordering)
+QuestSTT,4,Achieve,Nhiệm vụ đã hoàn thành (Achieve)
+QuestSTP,1,BeforeOrder,Bước trạng thái trước khi nhận
+QuestSTP,2,TryTarget,Bước đang thực hiện mục tiêu
+QuestSTP,3,OnAchieve,Bước hoàn tất mục tiêu
+CondKind,REG,ReachArea,Điều kiện: Đặt chân vào Area/Vùng bản đồ (DF = AreaID)
+CondKind,ENM,KillEnemy,Điều kiện: Tiêu diệt quái (DF = EnemyDF)
+CondKind,DLV,DeliverItem,Điều kiện: Giao nộp vật phẩm (DF = ItemDF)
+CondKind,TALK,TalkNpc,Điều kiện: Nói chuyện NPC (DF = NpcDF hoặc 0)
+TraitFamily,1001,QualityUp,品質上昇 (Tăng phẩm chất - TraitId 100101..100115 theo cấp)
+TraitFamily,1002,DestroyUp,"破壊力増加 (Tăng sức công phá - うに, 鉄鉱石, 黒曜石)"
+TraitFamily,1003,HealUp,回復力増加 (Tăng hiệu quả hồi phục - ヒース草)
+TraitFamily,1010,SleepCure,眠り回復 (Giải ngủ - 睡蓮花)
+TraitScope,Gather,GatherPerItem,Quy tắc chọn Trait cố định/mặc định theo từng ItemDF khi nhặt dã ngoại
+TraitScope,GatherExtra,GatherMidAreaMix,Nhóm Trait mở rộng trộn thêm khi AreaLevel nằm trong [AreaLvMin..AreaLvMax]
+TraitScope,Enemy,EnemyDropTraits,Nhóm Trait dùng khi rớt từ rương quái vật
+RuleType,SpotTool,SpotToolMapping,Ánh xạ SpotKind -> Dụng cụ tiên tương ứng (ToolItemDF)
+RuleType,ToolDurability,ToolUsesByQty,Số lần sử dụng của Dụng cụ tiên dựa theo phẩm chất [MinQty..MaxQty]
+RuleType,PowderDuration,PowderMinutesByQty,Thời gian hiệu lực (phút) của Bột tiên dựa theo phẩm chất [MinQty..MaxQty]
+OverrideAction,Edit,EditSpawnLine,Sửa dòng SpawnList có sẵn trùng PosNo (giữ nguyên giá trị cũ ở các ô bỏ trống)
+OverrideAction,Add,AddSpawnLine,Thêm mới 1 điểm Spawn có PosNo vào cuối SpawnList của AreaID
+OverrideAction,Disable,RemoveSpawnLine,Xóa/ẩn hoàn toàn dòng Spawn có PosNo ra khỏi SpawnList của AreaID

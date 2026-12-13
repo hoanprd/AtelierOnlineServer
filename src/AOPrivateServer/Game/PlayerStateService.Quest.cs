@@ -1,5 +1,4 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
@@ -60,10 +59,14 @@ public sealed partial class PlayerStateService
             {
                 q.DLV[0].NOW = q.DLV[0].BDR;
             }
-            q.STT = 4; // EQuestSTT.Acheive
-            q.STP = 3; // EQuestSTP.OnAcheive
+            var alreadyCleared = q.CLR == 1;
+            q.STT = 4;
+            q.STP = 3;
             q.CLR = 1;
-            AddWealthLocked(s, df: 2, delta: 200);
+            if (!alreadyCleared)
+            {
+                GrantQuestClearRewardsLocked(acc, s, q.DF, invAddItems: null, changedQuests: null);
+            }
             RecruitCompanionForQuestLocked(s, q.DF);
             SaveLocked(acc.Id, s);
 
@@ -89,8 +92,8 @@ public sealed partial class PlayerStateService
 
             if (q is not null)
             {
-                q.STT = 4; // EQuestSTT.Acheive
-                q.STP = 3; // EQuestSTP.OnAcheive
+                q.STT = 4;
+                q.STP = 3;
                 q.CLR = 1;
                 if (!alreadyCleared)
                 {
@@ -98,13 +101,9 @@ public sealed partial class PlayerStateService
                 }
             }
 
-            if (questDf == 100001001)
+            if (!alreadyCleared)
             {
-                GrantChapter1ClearRewardsAndUnlockCh2Locked(acc, s, invAddItems, changed);
-            }
-            else if (questDf == 300001003 && !alreadyCleared)
-            {
-                AddWealthLocked(s, df: 2, delta: 200);
+                GrantQuestClearRewardsLocked(acc, s, questDf, invAddItems, changed);
             }
             RecruitCompanionForQuestLocked(s, questDf);
 
@@ -119,26 +118,21 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static readonly Dictionary<int, int> QuestRecruitMap = new()
+    private void RecruitCompanionForQuestLocked(PlayerGameState s, int questDf)
     {
-        [200001009] = 3, // ソレル
-        [200001016] = 4, // アニスヒソップ
-        [200002003] = 5, // クレソン
-        [200010007] = 6  // アンゼリカ
-    };
-
-    private static void RecruitCompanionForQuestLocked(PlayerGameState s, int questDf)
-    {
-        if (!QuestRecruitMap.TryGetValue(questDf, out var charaDf))
+        var snap = Config;
+        var joinCfg = snap.CompanionJoins.Values.FirstOrDefault(c => c.JoinQuestDf == questDf);
+        if (joinCfg is null)
         {
             return;
         }
+        var charaDf = joinCfg.CharaDf;
         s.Party.MMB ??= [];
         if (s.Party.MMB.Any(m => m.DF == charaDf))
         {
             return;
         }
-        var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId);
+        var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId, snap);
         if (joined is null)
         {
             return;
@@ -153,53 +147,57 @@ public sealed partial class PlayerStateService
         }
     }
 
-    /// <summary>
-    /// Idempotently grants Chapter 1 (100001001) OG clear rewards, adds Chapter 2 (100002001) as available (STT=2)
-    /// without auto-forcing it open outside the gate, and seeds Present 1002 if DF=44 is unfinished.
-    /// </summary>
-    private void GrantChapter1ClearRewardsAndUnlockCh2Locked(
+    private void GrantQuestClearRewardsLocked(
         PlayerAccount acc,
         PlayerGameState s,
+        int questDf,
         List<InventoryInfoData>? invAddItems,
         List<QuestDetailData>? changedQuests)
     {
-        if (!s.Quests.Any(x => x.DF == 100002001))
-        {
-            // OG Chapter 1 Clear Reward: EXP Potion Small (50010001) x1 (QTY=50) + Ether (DF=2) x100
-            var rewardPotion = CreateInventoryItem(++s.NextItemId, 50010001, 50, qty: 50, plc: 2);
-            s.Inventory.RCK ??= [];
-            s.Inventory.RCK.Add(rewardPotion);
-            invAddItems?.Add(rewardPotion);
-            AddWealthLocked(s, df: 2, delta: 100);
+        var snap = Config;
+        var qCfg = snap.Quests.FirstOrDefault(q => q.QuestDf == questDf);
+        if (qCfg is null) return;
 
-            var ch2 = MakeQuest(
-                df: 100002001,
-                name: "出会い",
-                desc: "「ソレル」を誘って出かけよう",
-                categ: 1,
-                type: 5017,
-                questNo: "1",
-                stt: 2,
-                stp: 1,
-                talk: [new QuestConditionsData { DF = 0, BDR = 1, NOW = 0, QTY = 0, kind = 0 }]);
-            s.Quests.Insert(0, ch2);
-            changedQuests?.Add(ch2);
+        // Idempotency guard for Ch1 quest unlock/rewards
+        if (qCfg.UnlockQuestDf > 0 && s.Quests.Any(x => x.DF == qCfg.UnlockQuestDf))
+        {
+            return;
         }
 
-        if (s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
+        s.Inventory.RCK ??= [];
+        foreach (var (df, cnt, qty, trt) in qCfg.RewardItems)
         {
-            s.Presents.Add(new PresentInfoData
+            var n = Math.Max(1, cnt);
+            for (var i = 0; i < n; i++)
             {
-                ID = 1002,
-                TTL = "第1章クリア記念プレゼント",
-                MSG = "第1章「オルビュースの探索」クリアおめでとうございます！",
-                ICON = 1,
-                EPR = "2099-12-31 23:59:59",
-                SND = NowJstString(),
-                ITEM = [new PresentItemInfoData { DF = 50010001, CNT = 1, QTY = 50, TRT = 0 }],
-                WTH = [new PresentWealthInfoData { DF = 1, CNT = 500 }],
-                CHR = null
-            });
+                var item = CreateInventoryItem(++s.NextItemId, df, GetItemCategory(df), qty: Math.Max(1, qty), plc: 2, trt: trt);
+                s.Inventory.RCK.Add(item);
+                invAddItems?.Add(item);
+            }
+        }
+        foreach (var (wDf, amt) in qCfg.RewardWealth)
+        {
+            AddWealthLocked(s, wDf, amt);
+        }
+
+        if (qCfg.UnlockQuestDf > 0 && !s.Quests.Any(x => x.DF == qCfg.UnlockQuestDf))
+        {
+            var nextCfg = snap.Quests.FirstOrDefault(q => q.QuestDf == qCfg.UnlockQuestDf);
+            if (nextCfg is not null)
+            {
+                var unlocked = StarterStateBuilder.MakeQuestFromConfig(nextCfg);
+                s.Quests.Insert(0, unlocked);
+                changedQuests?.Add(unlocked);
+            }
+        }
+
+        if (qCfg.GrantPresentId > 0 && s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
+        {
+            var pTpl = snap.Presents.FirstOrDefault(p => p.PresentId == qCfg.GrantPresentId);
+            if (pTpl is not null)
+            {
+                s.Presents.Add(ToPresentInfoData(pTpl));
+            }
         }
     }
 
@@ -220,8 +218,6 @@ public sealed partial class PlayerStateService
         }
     }
 
-
-
     public (PresentReceiveData Data, PresentListData Presents, InventoryListData InvAdd, WealthListData Wealth, InventoryListData FullInv)
         ReceivePresents(PlayerAccount acc, long[] ids)
     {
@@ -240,7 +236,7 @@ public sealed partial class PlayerStateService
                     var cnt = Math.Max(1, it.CNT);
                     for (var c = 0; c < cnt; c++)
                     {
-                        var created = CreateInventoryItem(++s.NextItemId, it.DF, GetItemCategory(it.DF), qty: Math.Max(1, it.QTY), plc: 2);
+                        var created = CreateInventoryItem(++s.NextItemId, it.DF, GetItemCategory(it.DF), qty: Math.Max(1, it.QTY), plc: 2, trt: it.TRT);
                         s.Inventory.RCK ??= [];
                         s.Inventory.RCK.Add(created);
                         added.Add(created);
@@ -250,7 +246,6 @@ public sealed partial class PlayerStateService
                 {
                     AddWealthLocked(s, w.DF, w.CNT);
                 }
-                // OG PresentManager.CreateReceivedMessage treats PRD as failed items (valid REASON keys: 97, 113, 99999).
                 s.Presents.Remove(p);
             }
 
@@ -264,8 +259,6 @@ public sealed partial class PlayerStateService
             );
         }
     }
-
-
 
     public PlayerInfoData GetPlayerInfo(PlayerAccount acc)
     {

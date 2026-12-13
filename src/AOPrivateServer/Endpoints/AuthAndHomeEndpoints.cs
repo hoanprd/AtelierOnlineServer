@@ -24,7 +24,13 @@ public static class AuthAndHomeEndpoints
             localCacheFileCount = assetStore.LocalCacheFileCount,
             manifestLastUpdate = assetStore.HeaderLastUpdate,
             manifestEntryCount = assetStore.VersionListEntryCount,
-            catchAllCount = ctx.CatchAllCount
+            catchAllCount = ctx.CatchAllCount,
+            configDir = ctx.ConfigStore.ConfigDir,
+            configSource = ctx.ConfigStore.Current.SourceMode,
+            configReloadCount = ctx.ConfigStore.ReloadCount,
+            configLoadedUtc = ctx.ConfigStore.LastLoadedUtc,
+            configTables = ctx.ConfigStore.Current.LoadedTableCount,
+            configLastError = ctx.ConfigStore.LastError
         }));
 
         // Webview placeholder (News / Terms / Gacha Info)
@@ -310,7 +316,7 @@ public static class AuthAndHomeEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var savedDfs = db.GetCompletedTutorialDfs(account.Id);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(savedDfs, skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(savedDfs, skipForceTutorial, ctx.ConfigStore.Current);
 
             var resp = new ResponseDataCommon
             {
@@ -336,7 +342,7 @@ public static class AuthAndHomeEndpoints
                 db.MarkTutorialFinished(account.Id, parsed.DF);
             }
             var (_, scnt) = db.BumpSession(account.Id);
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
 
             var resp = new TutorialFinishResponse
             {
@@ -364,7 +370,9 @@ public static class AuthAndHomeEndpoints
 
             var (pty, inv, wth, gt, reg, alc, pnt, qst) = stateSvc.GetHomeSnapshot(account);
             var dms = stateSvc.BuildDailyMission();
-            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial);
+            var cfg = ctx.ConfigStore.Current;
+            var g = cfg.Global;
+            var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, cfg);
 
             var resp = new HomeEnterResponse
             {
@@ -387,8 +395,8 @@ public static class AuthAndHomeEndpoints
                     MIN = [],
                     PNT = new HomePresentInfo { CNT = pnt.CNT },
                     MVD = 0,
-                    EXP_COEF = new FormulaData { G = 1.0, M = 1, R = 1, B = 100 },
-                    LV_LIMIT = new HomeLevelLimit { MIN_LV = 1, MAX_LV = 100 },
+                    EXP_COEF = new FormulaData { G = g.HomeExpCoefG, M = g.HomeExpCoefM, R = g.HomeExpCoefR, B = g.HomeExpCoefB },
+                    LV_LIMIT = new HomeLevelLimit { MIN_LV = g.HomeLvLimitMin, MAX_LV = g.HomeLvLimitMax },
                     LOGIN_BONUS = new LoginBonusResponseData { loginBonusList = [] },
                     BNRS = [],
                     GB = new HomeGachaBadgeInfo { IS_UPDT = 0, GI = new Dictionary<string, List<object>>() },
@@ -567,12 +575,31 @@ public static class AuthAndHomeEndpoints
             });
         });
 
-        // 23) Local Dev Reset Endpoint
+        // 23) Local Dev Reset & Config Reload Endpoints
         app.MapPost("/admin/reset", () =>
         {
             stateSvc.ResetAll();
             ctx.Log("\n[ADMIN] Reset all players (fresh GEN=0 tutorial/Ch1 state)");
             return Results.Json(new { ok = true });
+        });
+
+        app.MapPost("/admin/reload-config", () =>
+        {
+            var cfgRes = ctx.ConfigStore.Reload();
+            assetStore.ReloadManifest();
+            ctx.Log($"\n[ADMIN] Reload config -> ok={cfgRes.Ok}, count={cfgRes.ReloadCount}, tables={cfgRes.TableCount}, manifest={assetStore.HeaderLastUpdate ?? "n/a"}, err={cfgRes.Error ?? "none"}");
+            return Results.Json(new
+            {
+                ok = cfgRes.Ok,
+                reloadCount = cfgRes.ReloadCount,
+                loadedUtc = cfgRes.LoadedUtc,
+                tableCount = cfgRes.TableCount,
+                sourceMode = ctx.ConfigStore.Current.SourceMode,
+                warnings = cfgRes.Warnings,
+                error = cfgRes.Error,
+                manifestLastUpdate = assetStore.HeaderLastUpdate,
+                customBundleCount = assetStore.CustomBundleCount
+            });
         });
     }
 

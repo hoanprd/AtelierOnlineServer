@@ -1,54 +1,130 @@
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
 namespace AOPrivateServer.Game;
 
 /// <summary>
-/// Builds authentic Atelier Online JP v3.15.3 starter player data cross-checked against:
-///   - AssetRipperExportFinal/ExportedProject/Assets/Resources/tutorialserverdata/PartyInfo.json & PartyInv.json & AlchemyInfo.json
-///   - atelier_online_data_unpack/public/jp/export/master/{chara,wealth,gateInfo,areaInfo,quest}.json
-///   - exportAOJP.c (Tutorial_Define..cctor, AcademyLauncher.Init, GameStateManager.ModifyResponseData)
+/// Builds authentic Atelier Online JP v3.15.3 starter player data driven by CSV configuration tables
+/// (ExpTable, GlobalConfig, StarterInventory, StarterWealth, StarterRecipe, CompanionJoin, QuestConfig).
 /// </summary>
 public static class StarterStateBuilder
 {
-    /// <summary>
-    /// Forced tutorial DF IDs (eTutorial 0..30: Main01_Academy001 through Main14_Present)
-    /// extracted directly from Tutorial_Define..cctor in exportAOJP.c (JP v3.15.3).
-    /// </summary>
-    public static readonly int[] ForceTutorialDfs =
-    [
-        1, 2, 3, 43, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
-        50, 15, 51, 52, 16, // 0..19 (End_FieldTutorial)
-        17, 18, 19, 42, 20, 22, 23, 24, // 20..27 (End_AcademyTutorial)
-        25, // 28 (End_ForceTutorial: unlocks Academy_CharaManager.InitLocation!)
-        26, // 29 (Main13_ManualItem)
-        44  // 30 (Main14_Present)
-    ];
+    public static int[] ForceTutorialDfs => GameConfigStore.Default.Current.Global.ForceTutorialDfs;
 
-    public static AppearanceInfoData BuildAppearance(PlayerAccount acc) => new()
+    public static AppearanceInfoData BuildAppearance(PlayerAccount acc, GameConfigSnapshot? cfg = null)
     {
-        NAME = string.IsNullOrWhiteSpace(acc.Name) ? "アトリエ" : acc.Name,
-        GEN = acc.Gender > 0 ? acc.Gender : 2,
-        HAI = acc.Hair > 0 ? acc.Hair : 1,
-        HAI_C = acc.HairColor > 0 ? acc.HairColor : 1,
-        SKI = acc.Skin > 0 ? acc.Skin : 1,
-        FAC = acc.Face > 0 ? acc.Face : 1,
-        EYE = acc.Eye > 0 ? acc.Eye : 2
-    };
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        return new AppearanceInfoData
+        {
+            NAME = string.IsNullOrWhiteSpace(acc.Name) ? snap.Global.DefaultHeroName : acc.Name,
+            GEN = acc.Gender > 0 ? acc.Gender : 2,
+            HAI = acc.Hair > 0 ? acc.Hair : 1,
+            HAI_C = acc.HairColor > 0 ? acc.HairColor : 1,
+            SKI = acc.Skin > 0 ? acc.Skin : 1,
+            FAC = acc.Face > 0 ? acc.Face : 1,
+            EYE = acc.Eye > 0 ? acc.Eye : 2
+        };
+    }
 
-    private static List<ExpTableData> BuildStarterExpTable() =>
-    [
-        new() { LV = 1, MIN = 0, MAX = 100 },
-        new() { LV = 2, MIN = 100, MAX = 250 },
-        new() { LV = 3, MIN = 250, MAX = 450 },
-        new() { LV = 4, MIN = 450, MAX = 700 },
-        new() { LV = 5, MIN = 700, MAX = 1000 }
-    ];
-
-    public static PartyInfoData BuildParty(PlayerAccount acc)
+    public static List<ExpTableData> BuildExpTable(int maxLv = 100, GameConfigSnapshot? cfg = null)
     {
-        var heroMk = BuildAppearance(acc);
-        var expLv = BuildStarterExpTable();
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        var list = snap.ExpTable
+            .Where(r => r.Lv <= maxLv)
+            .Select(r => new ExpTableData { LV = r.Lv, MIN = r.MinExp, MAX = r.MaxExp })
+            .ToList();
+
+        if (list.Count < maxLv)
+        {
+            var nextLv = list.Count == 0 ? 1 : list[^1].LV + 1;
+            var cum = list.Count == 0 ? 0 : (int)list[^1].MAX;
+            for (var lv = nextLv; lv <= maxLv; lv++)
+            {
+                var delta = lv switch
+                {
+                    1 => 5,
+                    2 => 10,
+                    3 => 18,
+                    4 => 28,
+                    5 => 42,
+                    _ => (int)Math.Round(5.0 * Math.Pow(lv - 1, 1.95))
+                };
+                list.Add(new ExpTableData { LV = lv, MIN = cum, MAX = cum + delta });
+                cum += delta;
+            }
+        }
+        return list;
+    }
+
+    public static (int Min, int Max) GetExpBounds(List<ExpTableData>? table, int lv, GameConfigSnapshot? cfg = null)
+    {
+        var clampedLv = Math.Max(1, lv);
+        var entry = table?.FirstOrDefault(e => e.LV == clampedLv);
+        if (entry is not null)
+        {
+            return ((int)entry.MIN, (int)entry.MAX);
+        }
+        var fallback = BuildExpTable(Math.Max(100, clampedLv), cfg);
+        var fb = fallback.FirstOrDefault(e => e.LV == clampedLv) ?? fallback[^1];
+        return ((int)fb.MIN, (int)fb.MAX);
+    }
+
+    public static bool SyncLevelFromExp(PartyMemberData m, GameConfigSnapshot? cfg = null)
+    {
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        var changed = false;
+        var firstMax = snap.ExpTable.Count > 0 ? snap.ExpTable[0].MaxExp : 5;
+        if (m.EXP_LV is null || m.EXP_LV.Count < snap.ExpTable.Count || m.EXP_LV[0].MAX != firstMax)
+        {
+            m.EXP_LV = BuildExpTable(100, snap);
+            changed = true;
+        }
+
+        var cap = Math.Max(1, m.LVCAP > 0 ? m.LVCAP : snap.Global.DefaultHeroLvCap);
+        var targetLv = 1;
+        while (targetLv < cap)
+        {
+            var bounds = GetExpBounds(m.EXP_LV, targetLv, snap);
+            if (m.EXP < bounds.Max) break;
+            targetLv++;
+        }
+        if (m.LV != targetLv)
+        {
+            m.LV = targetLv;
+            changed = true;
+        }
+        return changed;
+    }
+
+    public static PartyInfoData BuildParty(PlayerAccount acc, GameConfigSnapshot? cfg = null)
+    {
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        var g = snap.Global;
+        var heroMk = BuildAppearance(acc, snap);
+        var expLv = BuildExpTable(100, snap);
+
+        var heroEquRows = snap.StarterInventory
+            .Where(x => x.Place == AoInventoryPlace.Equipped
+                && x.EquipCharaDf == 1
+                && (x.GenderFilter == AoGender.UnsetOrAll || (int)x.GenderFilter == heroMk.GEN))
+            .ToList();
+        var wrId = heroEquRows.FirstOrDefault(x => x.Categ == AoItemCategory.WeaponRight)?.SlotId ?? 22;
+        var wlId = heroEquRows.FirstOrDefault(x => x.Categ == AoItemCategory.ShieldLeft)?.SlotId ?? 0;
+        var hdId = heroEquRows.FirstOrDefault(x => x.Categ == AoItemCategory.Head)?.SlotId ?? 0;
+        var bdId = heroEquRows.FirstOrDefault(x => x.Categ == AoItemCategory.Body)?.SlotId ?? 23;
+        var acList = heroEquRows
+            .Where(x => x.Categ == AoItemCategory.Accessory)
+            .Select((x, idx) => new EquipAccessoryData { NO = idx + 1, ID = x.SlotId })
+            .ToList();
+
+        var enbList = snap.StarterInventory
+            .Where(x => x.Place != AoInventoryPlace.Equipped && (int)x.Categ is 12 or 13 or 14 or 15 or 16)
+            .GroupBy(x => (x.ItemDf, Categ: (int)x.Categ))
+            .Select(grp => grp.Key)
+            .OrderBy(k => k.ItemDf)
+            .Select(k => new PartyItemEnableData { DF = k.ItemDf, CATEG = k.Categ })
+            .ToList();
 
         return new PartyInfoData
         {
@@ -56,15 +132,11 @@ public static class StarterStateBuilder
             {
                 MANU = new PartyItemManualInfoData
                 {
-                    LIM = 2,
+                    LIM = g.ManualItemSlotLimit,
                     LIST = []
                 },
                 AUTO = [],
-                ENB =
-                [
-                    new() { DF = 10350001, CATEG = 13 },
-                    new() { DF = 10490001, CATEG = 12 }
-                ]
+                ENB = enbList
             },
             FRM =
             [
@@ -72,23 +144,22 @@ public static class StarterStateBuilder
             ],
             MMB =
             [
-                // DF=1: Protagonist only at game start (companions join through story quests)
                 new PartyMemberData
                 {
                     DF = 1,
                     GEN = heroMk.GEN,
                     NA = heroMk.NAME,
-                    ICON = "./hero.png",
-                    DESC = "主人公である",
+                    ICON = g.DefaultHeroIcon,
+                    DESC = g.DefaultHeroDesc,
                     CTG = 1,
                     LV = 1,
                     EXP = 0,
-                    EQU = new EquipDataModel { HD = 0, WR = 22, WL = 0, BD = 23, AC = [], HD_V = 0, SD_V = 0 },
+                    EQU = new EquipDataModel { HD = hdId, WR = wrId, WL = wlId, BD = bdId, AC = acList, HD_V = 0, SD_V = 0 },
                     FAV = [],
                     MK = heroMk,
-                    GRD = 2,
+                    GRD = g.DefaultHeroGrade,
                     FDM = 0,
-                    LVCAP = 20,
+                    LVCAP = g.DefaultHeroLvCap,
                     CD_EQU = new EquipDataModel { AC = [] },
                     CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
                     EXP_LV = expLv,
@@ -100,150 +171,152 @@ public static class StarterStateBuilder
         };
     }
 
-    /// <summary>
-    /// Builds OG companion data and initial equipment when recruited via story PARTY_IN quests
-    /// (3=Sorel, 4=Anise Hyssop, 5=Cresson, 6=Angelica).
-    /// </summary>
     public static (PartyMemberData Member, List<InventoryInfoData> Equips)? CreateCompanionJoinData(
         int charaDf,
-        Func<long> nextItemId)
+        Func<long> nextItemId,
+        GameConfigSnapshot? cfg = null)
     {
-        var expLv = BuildStarterExpTable();
-        PartyMemberData? make(int df, int gen, string name, string desc, int hd, int wr, int bd, int hdV, int acDf,
-            out List<InventoryInfoData> eqs)
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        if (!snap.CompanionJoins.TryGetValue(charaDf, out var row))
         {
-            eqs = [];
-            long hdId = 0, wrId = 0, bdId = 0;
-            if (hd > 0) { hdId = nextItemId(); eqs.Add(MakeEquipItem(hdId, hd, 31, ec: df)); }
-            if (wr > 0) { wrId = nextItemId(); eqs.Add(MakeEquipItem(wrId, wr, 20, ec: df)); }
-            if (bd > 0) { bdId = nextItemId(); eqs.Add(MakeEquipItem(bdId, bd, 32, ec: df)); }
-            var acList = new List<EquipAccessoryData>();
-            if (acDf > 0)
-            {
-                var acId = nextItemId();
-                eqs.Add(MakeEquipItem(acId, acDf, 40, ec: df));
-                acList.Add(new EquipAccessoryData { NO = 1, ID = acId });
-            }
-
-            return new PartyMemberData
-            {
-                DF = df,
-                GEN = gen,
-                NA = name,
-                ICON = "./chara.png",
-                DESC = desc,
-                CTG = 2,
-                LV = 1,
-                EXP = 0,
-                EQU = new EquipDataModel { HD = hdId, WR = wrId, WL = 0, BD = bdId, AC = acList, HD_V = hdV, SD_V = 0 },
-                FAV = [],
-                MK = new AppearanceInfoData { NAME = name, GEN = gen, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
-                GRD = 2,
-                FDM = 0,
-                LVCAP = 20,
-                CD_EQU = new EquipDataModel { AC = [] },
-                CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
-                EXP_LV = expLv,
-                ROLE = new MemberRoleData { ROLETYPE = 1, FID = 0, ROLETM = string.Empty },
-                BAL = []
-            };
+            return null;
         }
 
-        List<InventoryInfoData> eqs = [];
-        var member = charaDf switch
+        var g = snap.Global;
+        var expLv = BuildExpTable(100, snap);
+        var eqs = new List<InventoryInfoData>();
+
+        InventoryInfoData MakeEq(long id, int df, int categ) => new()
         {
-            3 => make(3, 2, "ソレル", "ソレルの説明。", 30010003, 20050017, 30020003, 1, 0, out eqs),
-            4 => make(4, 2, "アニスヒソップ", "アニスヒソップの説明。", 0, 20050018, 30020004, 0, 40010016, out eqs),
-            5 => make(5, 1, "クレソン", "クレソンの説明。", 0, 20010023, 30020005, 0, 0, out eqs),
-            6 => make(6, 2, "アンゼリカ", "アンゼリカの説明。", 30010006, 20040018, 30020006, 0, 0, out eqs),
-            _ => null
+            ID = id,
+            DF = df,
+            CATEG = categ,
+            QTY = row.InitQty,
+            QTYLM = g.DefaultQualityLimit,
+            QUA = 1,
+            STT = new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 },
+            TRT = 0,
+            HLD = 0,
+            EC = row.CharaDf,
+            PLC = 3,
+            NEW = 0,
+            QTEXP = 81
         };
-        return member is null ? null : (member, eqs);
+
+        long hdId = 0, wrId = 0, bdId = 0;
+        if (row.HeadDf > 0) { hdId = nextItemId(); eqs.Add(MakeEq(hdId, row.HeadDf, 31)); }
+        if (row.WeaponDf > 0) { wrId = nextItemId(); eqs.Add(MakeEq(wrId, row.WeaponDf, 20)); }
+        if (row.BodyDf > 0) { bdId = nextItemId(); eqs.Add(MakeEq(bdId, row.BodyDf, 32)); }
+        var acList = new List<EquipAccessoryData>();
+        if (row.AccDf > 0)
+        {
+            var acId = nextItemId();
+            eqs.Add(MakeEq(acId, row.AccDf, 40));
+            acList.Add(new EquipAccessoryData { NO = 1, ID = acId });
+        }
+
+        var member = new PartyMemberData
+        {
+            DF = row.CharaDf,
+            GEN = (int)row.Gender,
+            NA = row.Name,
+            ICON = row.Icon,
+            DESC = row.Desc,
+            CTG = 2,
+            LV = row.InitLv,
+            EXP = 0,
+            EQU = new EquipDataModel { HD = hdId, WR = wrId, WL = 0, BD = bdId, AC = acList, HD_V = row.HeadVisible, SD_V = 0 },
+            FAV = [],
+            MK = new AppearanceInfoData { NAME = row.Name, GEN = (int)row.Gender, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+            GRD = row.Grade,
+            FDM = 0,
+            LVCAP = row.LvCap,
+            CD_EQU = new EquipDataModel { AC = [] },
+            CD_V = [0, 0, 0, 0, 0, 0, 0, 0, 0],
+            EXP_LV = expLv,
+            ROLE = new MemberRoleData { ROLETYPE = 1, FID = 0, ROLETM = string.Empty },
+            BAL = []
+        };
+        return (member, eqs);
     }
 
-    private static InventoryInfoData MakeRckItem(long id, int df, int categ, int qty = 50, int qtExp = 27631, bool isEquip = false) => new()
+    private static InventoryInfoData CreateFromStarterRow(StarterInventoryRow row, int plc, GameConfigSnapshot snap)
     {
-        ID = id,
-        DF = df,
-        CATEG = categ,
-        QTY = qty,
-        QTYLM = 100,
-        QUA = 1,
-        STT = isEquip
-            ? new InventoryStatusData { LV = 1, LVCAP = 10, LVBRK = 0, EXP = 0 }
-            : new InventoryStatusData { LV = 0, LVCAP = 0, LVBRK = 0, EXP = 0 },
-        TRT = 0,
-        HLD = 0,
-        EC = 0,
-        PLC = 2,
-        NEW = 0,
-        QTEXP = qtExp
-    };
-
-    private static InventoryInfoData MakeEquipItem(long id, int df, int categ, int ec) => new()
-    {
-        ID = id,
-        DF = df,
-        CATEG = categ,
-        QTY = 20,
-        QTYLM = 100,
-        QUA = 1,
-        STT = new InventoryStatusData { LV = 1, LVCAP = 10, LVBRK = 0, EXP = 0 },
-        TRT = 0,
-        HLD = 0,
-        EC = ec,
-        PLC = 3,
-        NEW = 0,
-        QTEXP = 81
-    };
-
-    public static InventoryListData BuildInventory(int heroGender = 2) => new()
-    {
-        INFO = new InventoryListInfoData
+        var g = snap.Global;
+        var categInt = (int)row.Categ;
+        var isEquip = categInt is >= 20 and <= 49;
+        return new InventoryInfoData
         {
-            CON = new InventoryListHaveData { CNT = 0, SZ = 500 },
-            RCK = new InventoryListHaveData { CNT = 10, SZ = 100 }
-        },
-        CON = [],
-        RCK =
-        [
-            MakeRckItem(1, 10490001, 12), // ヒーリングサルヴ
-            MakeRckItem(2, 10490001, 12),
-            MakeRckItem(3, 10490001, 12),
-            MakeRckItem(4, 10350001, 13), // ぷにボール
-            MakeRckItem(5, 10350001, 13),
-            MakeRckItem(6, 10350001, 13),
-            MakeRckItem(7, 10710001, 11), // 素材
-            MakeRckItem(8, 10920001, 11),
-            MakeRckItem(9, 20090001, 20, qty: 60, qtExp: 90358, isEquip: true),
-            MakeRckItem(10, 20090001, 20, qty: 30, qtExp: 1008, isEquip: true)
-        ],
-        EQU =
-        [
-            // Protagonist (DF=1): Starter Staff + OG Rookie T-shirt & Shorts (30029999 works for both Male GEN=1 & Female GEN=2)
-            MakeEquipItem(22, 20090001, 20, ec: 1),
-            MakeEquipItem(23, 30029999, 32, ec: 1)
-        ],
-        CD_EQU = []
-    };
+            ID = row.SlotId,
+            DF = row.ItemDf,
+            CATEG = categInt,
+            QTY = row.Qty,
+            QTYLM = g.DefaultQualityLimit,
+            QUA = 1,
+            STT = isEquip
+                ? new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 }
+                : new InventoryStatusData { LV = 0, LVCAP = 0, LVBRK = 0, EXP = 0 },
+            TRT = 0,
+            HLD = 0,
+            EC = row.EquipCharaDf,
+            PLC = plc,
+            NEW = plc == 1 ? 1 : 0,
+            QTEXP = row.QtExp >= 0 ? row.QtExp : Math.Max(0, row.Qty * 100)
+        };
+    }
 
-    public static WealthListData BuildWealth() => new()
+    public static InventoryListData BuildInventory(int heroGender = 2, GameConfigSnapshot? cfg = null)
     {
-        LIST =
-        [
-            new() { DF = 1, CHG = new WealthCompensationData { PRC = 0, GVN = 10000 } },    // コール (Cole)
-            new() { DF = 2, CHG = new WealthCompensationData { PRC = 0, GVN = 3000 } },     // エーテル (Ether)
-            new() { DF = 3, CHG = new WealthCompensationData { PRC = 0, GVN = 5 } },        // 妖精チケット
-            new() { DF = 4, CHG = new WealthCompensationData { PRC = 0, GVN = 5 } },        // 妖精スプーン
-            new() { DF = 9999, CHG = new WealthCompensationData { PRC = 0, GVN = 100 } }    // アカデミーポイント
-        ],
-        WTH_ADD = []
-    };
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        var g = snap.Global;
+        var filtered = snap.StarterInventory
+            .Where(x => x.GenderFilter == AoGender.UnsetOrAll || (int)x.GenderFilter == heroGender);
+
+        var con = filtered
+            .Where(x => x.Place == AoInventoryPlace.Container)
+            .Select(x => CreateFromStarterRow(x, (int)AoInventoryPlace.Container, snap))
+            .ToList();
+        var rck = filtered
+            .Where(x => x.Place == AoInventoryPlace.Rucksack)
+            .Select(x => CreateFromStarterRow(x, (int)AoInventoryPlace.Rucksack, snap))
+            .ToList();
+        var equ = filtered
+            .Where(x => x.Place == AoInventoryPlace.Equipped)
+            .Select(x => CreateFromStarterRow(x, (int)AoInventoryPlace.Equipped, snap))
+            .ToList();
+
+        return new InventoryListData
+        {
+            INFO = new InventoryListInfoData
+            {
+                CON = new InventoryListHaveData { CNT = con.Count, SZ = g.ContainerSize },
+                RCK = new InventoryListHaveData { CNT = rck.Count, SZ = g.RucksackSize }
+            },
+            CON = con,
+            RCK = rck,
+            EQU = equ,
+            CD_EQU = []
+        };
+    }
+
+    public static WealthListData BuildWealth(GameConfigSnapshot? cfg = null)
+    {
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        return new WealthListData
+        {
+            LIST = snap.StarterWealth
+                .Select(w => new WealthInfoData
+                {
+                    DF = (int)w.WealthDf,
+                    CHG = new WealthCompensationData { PRC = 0, GVN = w.Amount }
+                })
+                .ToList(),
+            WTH_ADD = []
+        };
+    }
 
     public static UnlockGateListData BuildUnlockGates() => new()
     {
-        // Client unconditionally prepends Academy (-1) and Academy Main Gate (-2) via GetAcademyFrontGateData().
-        // GT.LIST stores only positive stamped field portals (1=ルフナ前, 2=白蓮池, 9=ゴブリンの巣穴前, ...).
         LIST = []
     };
 
@@ -255,15 +328,25 @@ public static class StarterStateBuilder
         ]
     };
 
-    public static AlchemyUserInfoData BuildAlchemy() => new()
+    public static AlchemyUserInfoData BuildAlchemy(GameConfigSnapshot? cfg = null)
     {
-        LV = 1,
-        EXP = 0,
-        EXN = 3,
-        EXB = 0,
-        NRC = 0,
-        ULRCP = [10340001, 10350001, 10490001, 20090001, 30020001]
-    };
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        var g = snap.Global;
+        var ulrcp = snap.StarterRecipes
+            .Where(r => r.UnlockOnStart)
+            .Select(r => r.RecipeDf)
+            .ToList();
+
+        return new AlchemyUserInfoData
+        {
+            LV = g.InitAlchemyLv,
+            EXP = 0,
+            EXN = g.InitAlchemyExn,
+            EXB = 0,
+            NRC = 0,
+            ULRCP = ulrcp
+        };
+    }
 
     public static PresentListData BuildPresentList() => new()
     {
@@ -271,57 +354,72 @@ public static class StarterStateBuilder
         LIST = []
     };
 
-    public static QuestSummaryData BuildQuestSummary() => new()
+    public static QuestDetailData MakeQuestFromConfig(QuestConfigRow q)
     {
-        LIST =
-        [
-            new QuestDetailData
-            {
-                DF = 100001001,
-                NAME = "オルビュースの探索",
-                DESC = "オルビュースの探索をしに行こう",
-                STT = 3, // EQuestSTT.Ordering (Active in Quest Guide & Quest Board!)
-                TL = string.Empty,
-                CHA_ICON = string.Empty,
-                QUEST_NO = "1",
-                CATEG = 1,
-                TYPE = 5011,
-                INT_VAL = 0,
-                LAST_ON = 0,
-                CST = null,
-                ENM = [],
-                BTL = [],
-                MIX = [],
-                SKL = [],
-                ACTSKL = [],
-                DLV = [],
-                GET = [],
-                PIC = [],
-                REG = [new QuestConditionsData { DF = 1, BDR = 1, NOW = 0, QTY = 0, kind = 0 }],
-                ARA = [],
-                VIL = [],
-                DUN = [],
-                ARR = [],
-                SPE = [],
-                TALK = [],
-                CLR = 0,
-                ALT = 0,
-                STP = 2, // EQuestSTP.TryTarget
-                UL = string.Empty,
-                CT = 0,
-                CC = 0,
-                LT = string.Empty,
-                LC = string.Empty
-            }
-        ]
-    };
+        var cond = new QuestConditionsData { DF = q.CondTargetDf, BDR = q.CondBdr, NOW = 0, QTY = 0, kind = 0 };
+        var kind = q.CondKind;
+        return new QuestDetailData
+        {
+            DF = q.QuestDf,
+            NAME = q.Name,
+            DESC = q.Desc,
+            STT = (int)q.InitStt,
+            TL = string.Empty,
+            CHA_ICON = string.Empty,
+            QUEST_NO = q.QuestNo,
+            CATEG = (int)q.Categ,
+            TYPE = q.Type,
+            INT_VAL = 0,
+            LAST_ON = 0,
+            CST = null,
+            ENM = kind == AoQuestCondKind.ENM ? [cond] : [],
+            BTL = [],
+            MIX = [],
+            SKL = [],
+            ACTSKL = [],
+            DLV = kind == AoQuestCondKind.DLV ? [cond] : [],
+            GET = kind == AoQuestCondKind.GET ? [cond] : [],
+            PIC = kind == AoQuestCondKind.PIC ? [cond] : [],
+            REG = kind == AoQuestCondKind.REG ? [cond] : [],
+            ARA = [],
+            VIL = [],
+            DUN = [],
+            ARR = [],
+            SPE = [],
+            TALK = kind == AoQuestCondKind.TALK ? [cond] : [],
+            CLR = 0,
+            ALT = 0,
+            STP = (int)q.InitStp,
+            UL = string.Empty,
+            CT = 0,
+            CC = 0,
+            LT = string.Empty,
+            LC = string.Empty
+        };
+    }
 
-    public static TutorialStatusListData BuildTutorialStatusList(IEnumerable<int> savedCompletedDfs, bool skipForceTutorials)
+    public static QuestSummaryData BuildQuestSummary(GameConfigSnapshot? cfg = null)
     {
+        var snap = cfg ?? GameConfigStore.Default.Current;
+        return new QuestSummaryData
+        {
+            LIST = snap.Quests
+                .Where(q => q.IsStarter && q.Categ == AoQuestCategory.Main)
+                .Select(MakeQuestFromConfig)
+                .ToArray()
+        };
+    }
+
+    public static TutorialStatusListData BuildTutorialStatusList(
+        IEnumerable<int> savedCompletedDfs,
+        bool skipForceTutorials,
+        GameConfigSnapshot? cfg = null)
+    {
+        var snap = cfg ?? GameConfigStore.Default.Current;
         var completed = new HashSet<int>(savedCompletedDfs);
         if (skipForceTutorials)
         {
-            foreach (var df in ForceTutorialDfs)
+            foreach (var df in snap.Global.ForceTutorialDfs)
             {
                 completed.Add(df);
             }

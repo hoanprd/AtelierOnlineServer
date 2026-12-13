@@ -1,0 +1,69 @@
+﻿Category,Name,Comment,Value
+Phân nhóm chức năng (chỉ để dễ tra cứu trong Excel),Tên khóa cấu hình (KHÔNG ĐỔI tên khóa này vì server tra cứu theo tên),Giải thích tác dụng của thông số và đơn vị / cú pháp nhập,"Giá trị cấu hình (số nguyên, số thực, chuỗi hoặc danh sách ngăn cách bởi dấu '|')"
+Tutorial,ForceTutorialDfs,Danh sách ID cờ tutorial bắt buộc hoàn thành (ngăn cách bởi |) từ Opening tới kết thúc Học viện,1|2|3|43|4|5|6|7|8|9|10|11|12|13|14|50|15|51|52|16|17|18|19|42|20|22|23|24|25|26|44
+Hero,DefaultHeroName,Tên mặc định của nhân vật chính nếu chưa đặt,アトリエ
+Hero,DefaultHeroIcon,Đường dẫn icon mặc định của nhân vật chính,./hero.png
+Hero,DefaultHeroDesc,Mô tả mặc định của nhân vật chính,主人公である
+Hero,DefaultHeroLvCap,Giới hạn cấp độ khởi đầu (LVCAP) của nhân vật chính,20
+Hero,DefaultHeroGrade,Cấp sao khởi đầu (GRD) của nhân vật chính,2
+Hero,DefaultHeroWeaponDF,ItemDF vũ khí mặc định khởi đầu (20090001 = Trượng tân thủ),20090001
+Hero,DefaultHeroBodyDF,ItemDF trang phục tân thủ mặc định (30029999 = Áo thun & quần short tân thủ OG),30029999
+Home,HomeLvLimitMin,Cấp nhân vật tối thiểu trong HomeEnter.LV_LIMIT,1
+Home,HomeLvLimitMax,Cấp nhân vật tối đa giai đoạn hiện tại trong HomeEnter.LV_LIMIT (chỉ là mốc cap UI/chương),10
+Home,HomeExpCoefG,Hệ số đường cong EXP Home (G),1.0
+Home,HomeExpCoefM,Hệ số đường cong EXP Home (M),1
+Home,HomeExpCoefR,Hệ số đường cong EXP Home (R),1
+Home,HomeExpCoefB,Hệ số đường cong EXP Home (B),100
+Inventory,ContainerSize,Sức chứa rương chứa đồ tại Học viện (CON.SZ),500
+Inventory,RucksackSize,Sức chứa ba-lô mang theo (RCK.SZ),100
+Inventory,ManualItemSlotLimit,Số ô sử dụng item thủ công trong chiến đấu lúc mở đầu (MANU.LIM = 2),2
+Inventory,EquipFavMax,Số bộ trang bị yêu thích tối đa lưu mỗi nhân vật (EquipFavoList.MAX),10
+Inventory,SubEquipBaseSlots,Số ô trang bị phụ (SubEquip) nền tảng ở Grade chuẩn,5
+Inventory,SubEquipBaseGrade,Grade nền tảng tương ứng với SubEquipBaseSlots (từ grade > mốc này mỗi bậc +1 ô),2
+Inventory,DefaultQualityLimit,Giới hạn phẩm chất mặc định (QTYLM = 100),100
+Inventory,DefaultEquipLvCap,Giới hạn cấp cường hóa trang bị mặc định khi mới tạo (LVCAP = 10),10
+Inventory,DisposeColePerItem,Số Cole (DF=1) nhận được khi vứt/bán hủy 1 vật phẩm,20
+Social,MaxFriends,Giới hạn số bạn bè tối đa (FriendLimit.FRND),50
+Social,MaxIgnore,Giới hạn danh sách chặn tối đa (FriendLimit.IGNR),50
+Social,MaxRecent,Giới hạn danh sách gặp gần đây (FriendLimit.RCNT),30
+Alchemy,InitAlchemyLv,Cấp giả kim khởi đầu của tài khoản mới,1
+Alchemy,InitAlchemyExn,EXP giả kim cần để lên cấp 2 lúc mới tạo,3
+Alchemy,AlchemyExpPerCraft,EXP giả kim nhận được mỗi lần điều chế thành công,2
+Alchemy,AlchemyNextExpMultiplier,Công thức EXN lên cấp giả kim tiếp theo = LV * hệ số này,3
+Alchemy,AlchemyDefaultQty,Phẩm chất mặc định của vật phẩm tạo ra khi xác nhận/điều chế,50
+Alchemy,AlchemyDefaultConfirmSkill,SkillDF mặc định hiển thị trong AlchemyConfirm.TRC,300102
+Forge,ForgeMag,Hệ số hiển thị trong Forge Info (INFO.MAG),1.0
+Forge,ForgeExpPerMaterial,EXP cộng thêm cho trang bị với mỗi nguyên liệu cường hóa (30),30
+Forge,ForgeDefaultLvCap,Giới hạn cấp cường hóa tối thiểu khi mở Forge/Quality (25),25
+Forge,ForgeMaxLv,Mốc cấp tối đa của ForgeLevelInfo (MAX_LV = 60),60
+Forge,ForgeColeCost,Phí Cole (DF=1) cho mỗi lần cường hóa trang bị / phẩm chất,100
+Forge,ForgeQualityStep,Số điểm phẩm chất (QTY) tăng mỗi lần cường hóa phẩm chất,5
+Forge,ForgeQualityExpStep,Số QTEXP tăng mỗi lần cường hóa phẩm chất,50
+Forge,ForgeExpCoefG,Hệ số đường cong EXP cường hóa (G),3.0
+Forge,ForgeExpCoefM,Hệ số đường cong EXP cường hóa (M),20000
+Forge,ForgeExpCoefR,Hệ số đường cong EXP cường hóa (R),60
+Forge,ForgeExpCoefB,Hệ số đường cong EXP cường hóa (B),10
+Forge,OverwriteColeCost,Phí Cole (DF=1) khi chuyển Trait (Overwrite Trait),100
+Forge,OverwriteEnabledTraits,Danh sách Trait ID cho phép hiển thị ở OverwritePickTrait (ngăn cách bởi |),300102
+Gather,FairyPowderBonusLe79,Bột tiên cộng phẩm chất khi phẩm gốc <= 79,15
+Gather,FairyPowderBonusLe89,Bột tiên cộng phẩm chất khi phẩm gốc 80..89,10
+Gather,FairyPowderBonusLe99,Bột tiên cộng phẩm chất khi phẩm gốc 90..99,5
+Gather,FairyToolExtraDropCount,Số nguyên liệu rớt thêm khi dùng Dụng cụ tiên (Skill 313301 = +2),2
+Gather,GatherDropCountWeights,Tỉ lệ số lượng nguyên liệu rớt mỗi lần nhặt thường (số_lượng=trọng_số|...),1=45|2=40|3=15
+Gather,GatherTraitChanceNone,Tỉ lệ (%) xuất hiện Trait khi không có Bột tiên & không có Dụng cụ tiên,35
+Gather,GatherTraitChanceOneBuff,Tỉ lệ (%) xuất hiện Trait khi có 1 trong 2 buff (Dụng cụ hoặc Bột tiên),55
+Gather,GatherTraitChanceBothBuff,Tỉ lệ (%) xuất hiện Trait khi có cả Dụng cụ tiên + Bột tiên,75
+Gather,CarriageDropCount,Số nguyên liệu cố định mỗi lần nhặt điểm Xe ngựa hỏng (SpotKind=14),3
+Gather,CarriageBaseQuality,"Phẩm chất nền cố định của điểm Xe ngựa hỏng (SpotKind=14, ☆3 = 70)",70
+Gather,CarriageFixedTraitLv,"Cấp Trait nền cố định của điểm Xe ngựa hỏng (SpotKind=14, Lv3)",3
+Battle,ChestTierRareRate,Tỉ lệ (%) quái thường rớt Rương Vàng (DropTier=3),12
+Battle,ChestTierWoodRate,Tỉ lệ (%) quái thường rớt Rương Gỗ (DropTier=1); phần còn lại là không rớt (0),63
+Battle,CompanionMixChance,Tỉ lệ (%) quái đi cùng (từ con thứ 2) bị trộn sang loại khác cùng khu vực,30
+Battle,BattleEtherBase,Ether (DF=2) cơ bản mỗi quái tiêu diệt,10
+Battle,BattleEtherPerLv,Ether (DF=2) cộng thêm theo mỗi cấp độ quái,10
+Battle,EnemyWoodChestTraitChance,Tỉ lệ (%) rương gỗ của quái có Trait khi không buff Bột tiên,30
+Battle,EnemyWoodChestTraitChancePowder,Tỉ lệ (%) rương gỗ của quái có Trait khi đang buff Bột tiên,50
+Battle,EnemyGoldChestTraitChance,Tỉ lệ (%) rương vàng của quái có Trait khi không buff Bột tiên,65
+Battle,EnemyGoldChestTraitChancePowder,Tỉ lệ (%) rương vàng của quái có Trait khi đang buff Bột tiên,80
+Battle,EnemyWoodChestPowderBonus,Điểm phẩm chất cộng thêm cho rương gỗ quái khi dùng Bột tiên,20
+Battle,EnemyGoldChestPowderBonus,Điểm phẩm chất cộng thêm cho rương vàng quái khi dùng Bột tiên,15

@@ -1,5 +1,4 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
@@ -9,7 +8,7 @@ public sealed partial class PlayerStateService
 {
     #region Battle
 
-    private static BattlePlayerInfoData ToBattlePlayer(PlayerGameState s, int formationNo, int ia, PartyMemberData mmb)
+    private BattlePlayerInfoData ToBattlePlayer(PlayerGameState s, int formationNo, int ia, PartyMemberData mmb)
     {
         EquipSlotData ConvertEquip(EquipDataModel? e) => new()
         {
@@ -64,30 +63,29 @@ public sealed partial class PlayerStateService
         };
     }
 
-    private static (int Df, int Weight, bool Rare)[] GetEnemyDropPool(int enemyDf, int areaId)
+    private (int Df, int Weight, bool Rare)[] GetEnemyDropPool(int enemyDf, int areaId)
     {
-        switch (enemyDf)
+        var areaSpecific = Config.EnemyDropPools
+            .Where(r => r.EnemyDf == enemyDf && r.AreaId == areaId)
+            .ToArray();
+        if (areaSpecific.Length > 0)
         {
-            case 3101: // ぷにぷに
-                return [(10060001, 70, false), (10060002, 30, true)];
-            case 3102: // 赤ぷに
-                return [(10060005, 70, false), (10060002, 30, true)];
-            case 3112: // ぷにぷに？ (Golden Rare)
-                return [(10330002, 100, true)];
-            case 301: // ウォルフ
-                return [(10190001, 50, false), (10250005, 35, false), (10190004, 15, true)];
-            case 401: // グレイウーズ
-                return [(10370007, 60, false), (10290001, 40, false)];
-            case 201: // ゴブリン
-                return [(10370007, 65, false), (10050003, 35, true)];
+            return areaSpecific.Select(r => (r.ItemDf, r.Weight, r.IsRare)).ToArray();
         }
 
-        // Fallback: parse JP 「item」 references in enemy.json strDesc against item.json
-        if (EnemyLookup.Value.ByDf.TryGetValue(enemyDf, out var em) && !string.IsNullOrEmpty(em.Desc))
+        var globalSpecific = Config.EnemyDropPools
+            .Where(r => r.EnemyDf == enemyDf && r.AreaId == 0)
+            .ToArray();
+        if (globalSpecific.Length > 0)
+        {
+            return globalSpecific.Select(r => (r.ItemDf, r.Weight, r.IsRare)).ToArray();
+        }
+
+        if (GetEnemyLookup().ByDf.TryGetValue(enemyDf, out var em) && !string.IsNullOrEmpty(em.Desc))
         {
             var matched = new List<(int Df, int Weight, bool Rare)>();
             var desc = em.Desc;
-            var nameToDf = ItemMasterLookup.Value.NameToDf;
+            var nameToDf = GetItemMasterLookup().NameToDf;
             var pos = 0;
             while (pos < desc.Length)
             {
@@ -105,14 +103,15 @@ public sealed partial class PlayerStateService
             if (matched.Count > 0) return [.. matched];
         }
 
-        if (AreaDropsLookup.Value.TryGetValue(areaId, out var areaDrops) && areaDrops.Length > 0)
+        var areaDrops = GetAreaDrops(areaId);
+        if (areaDrops.Length > 0)
         {
             return areaDrops.Select((df, i) => (df, 20, i == areaDrops.Length - 1)).ToArray();
         }
         return [(10060001, 70, false), (10060002, 30, true)];
     }
 
-    private static int PickEnemyChestItemDf(int enemyDf, int areaId, int dropTier)
+    private int PickEnemyChestItemDf(int enemyDf, int areaId, int dropTier)
     {
         var pool = GetEnemyDropPool(enemyDf, areaId);
         if (dropTier == 3)
@@ -131,10 +130,10 @@ public sealed partial class PlayerStateService
         return pool[0].Df;
     }
 
-    private static CharaSpecData BuildEnemySpec(int enemyDf, int lv)
+    private CharaSpecData BuildEnemySpec(int enemyDf, int lv)
     {
         var scale = Math.Max(1, lv);
-        if (EnemyLookup.Value.ByDf.TryGetValue(enemyDf, out var master))
+        if (GetEnemyLookup().ByDf.TryGetValue(enemyDf, out var master))
         {
             int Stat(string key, int fallback) =>
                 master.Spec.TryGetValue(key, out var curve) ? curve.Eval(scale) : fallback;
@@ -185,30 +184,33 @@ public sealed partial class PlayerStateService
         };
     }
 
-    private static int RollCompanionEnemyDf(int leadDf, int areaId)
+    private int RollCompanionEnemyDf(int leadDf, int areaId)
     {
-        if (areaId == 1 && Random.Shared.Next(100) < 30)
+        var mixChance = Config.Global.CompanionMixChance;
+        if (mixChance > 0 && Random.Shared.Next(100) < mixChance)
         {
-            return leadDf switch
+            var mixPool = Config.FieldEnemyZones
+                .Where(z => z.AreaId == areaId && !z.Disabled && z.EnemyDf == leadDf && z.CompanionMixDfs.Length > 0)
+                .SelectMany(z => z.CompanionMixDfs)
+                .Distinct()
+                .ToArray();
+            if (mixPool.Length > 0)
             {
-                3101 => 401,  // Daytime meadow can mix Grey Ooze
-                401 => 3101,
-                301 => 3101,  // Night Wolf can mix 24h Puni
-                201 => 3101,
-                _ => leadDf
-            };
+                return mixPool[Random.Shared.Next(mixPool.Length)];
+            }
         }
         return leadDf;
     }
 
-    private static int RollChestTier(int areaId, int enemyDf, EnemyMasterData? master)
+    private int RollChestTier(int areaId, int enemyDf, EnemyMasterData? master)
     {
         if (areaId == 99) return 1;
         if (enemyDf == 3112 || (master is not null && master.IsBoss)) return 3;
+        var g = Config.Global;
         var r = Random.Shared.Next(100);
-        if (r < 12) return 3; // Rare Gold Chest (binary checks DR == 3.0)
-        if (r < 75) return 1; // Normal Wood Chest
-        return 0;             // No Chest
+        if (r < g.ChestTierRareRate) return 3;
+        if (r < g.ChestTierRareRate + g.ChestTierWoodRate) return 1;
+        return 0;
     }
 
     public BattleStartData StartBattle(PlayerAccount acc, int battleSpotNo, bool isDungeon = false)
@@ -219,7 +221,7 @@ public sealed partial class PlayerStateService
             && _dungeonFloorCache.TryGetValue((acc.Id, dun.DungeonId, dun.FloorNo), out var dgnField))
         {
             spot = dgnField.ENS.FirstOrDefault(e => e.NO == battleSpotNo);
-            if (DungeonMasterLookup.Value.TryGetValue(dun.DungeonId, out var dm))
+            if (GetDungeonMasterLookup().TryGetValue(dun.DungeonId, out var dm))
             {
                 areaId = dm.ReturnArea;
             }
@@ -234,16 +236,19 @@ public sealed partial class PlayerStateService
 
         lock (_lock)
         {
+            var snap = Config;
             var s = GetOrLoadLocked(acc);
             var mmbs = s.Party.MMB ?? [];
             var frmList = s.Party.FRM ?? [];
             var heroLv = mmbs.FirstOrDefault(m => m.DF == 1)?.LV ?? 1;
             var starterPuniQuestActive = s.Quests.Any(q => q.DF == 300001003 && q.STT == 3);
-            EnemyLookup.Value.ByDf.TryGetValue(leadDf, out var leadMaster);
+            GetEnemyLookup().ByDf.TryGetValue(leadDf, out var leadMaster);
 
+            var zone = !isDungeon ? FindMatchingEnemyZone(areaId, battleSpotNo, leadDf) : null;
             var forceSolo = areaId == 99
                 || (leadMaster is not null && (leadMaster.IsBoss || leadMaster.Size >= 2))
                 || leadDf == 3112
+                || (zone is not null && zone.ForceSolo)
                 || (areaId == 1 && battleSpotNo == 12001 && (heroLv <= 1 || starterPuniQuestActive));
 
             int waveCount;
@@ -251,15 +256,13 @@ public sealed partial class PlayerStateService
             {
                 waveCount = 1;
             }
-            else if (areaId == 1 && battleSpotNo is >= 12002 and <= 12007 && !isDungeon)
+            else if (zone is not null && zone.WaveWeights.Length > 0)
             {
-                var wRoll = Random.Shared.Next(100);
-                waveCount = wRoll < 35 ? 1 : wRoll < 80 ? 2 : 3;
+                waveCount = PickWeightedId(zone.WaveWeights, fallback: 1);
             }
             else
             {
-                var wRoll = Random.Shared.Next(100);
-                waveCount = wRoll < 25 ? 1 : wRoll < 70 ? 2 : 3;
+                waveCount = PickWeightedId([(1, 25), (2, 45), (3, 30)], fallback: 1);
             }
 
             var waveEnemies = new List<ActiveBattleEnemy>(waveCount);
@@ -267,7 +270,7 @@ public sealed partial class PlayerStateService
             {
                 var eDf = i == 0 ? leadDf : RollCompanionEnemyDf(leadDf, areaId);
                 var eLv = i == 0 ? leadLv : Math.Clamp(leadLv + Random.Shared.Next(-1, 1), 1, 20);
-                EnemyLookup.Value.ByDf.TryGetValue(eDf, out var eMaster);
+                GetEnemyLookup().ByDf.TryGetValue(eDf, out var eMaster);
                 var dr = RollChestTier(areaId, eDf, eMaster);
                 waveEnemies.Add(new ActiveBattleEnemy(i + 1, eDf, eLv, dr));
             }
@@ -327,6 +330,32 @@ public sealed partial class PlayerStateService
         };
     }
 
+    private int RollEnemyDropTrait(int areaId, int enemyLv, int dropDf, int dropTier, bool hasPowder)
+    {
+        var g = Config.Global;
+        var areaLevel = GetAreaLevel(areaId);
+        var ruleKey = dropTier == 3 ? "Enemy_TraitLv_Gold" : "Enemy_TraitLv_Wood";
+        var rule = Config.DropQualityRules.FirstOrDefault(r => r.RuleKey.Equals(ruleKey, StringComparison.OrdinalIgnoreCase));
+        var traitChance = dropTier == 3
+            ? (hasPowder ? g.EnemyGoldChestTraitChancePowder : (rule?.TraitChance ?? g.EnemyGoldChestTraitChance))
+            : (hasPowder ? g.EnemyWoodChestTraitChancePowder : (rule?.TraitChance ?? g.EnemyWoodChestTraitChance));
+        if (Random.Shared.Next(100) >= traitChance) return 0;
+
+        var enemyFamilies = Config.ItemTraitPools
+            .Where(r => r.Scope == AoTraitScope.Enemy
+                && areaLevel >= r.AreaLvMin && areaLevel <= r.AreaLvMax
+                && (r.ItemDf == 0 || r.ItemDf == dropDf))
+            .Select(r => (r.TraitFamily, r.Weight))
+            .ToArray();
+
+        var family = PickWeightedId(
+            enemyFamilies.Length > 0 ? enemyFamilies : [(1001, 20), (1002, 20), (1015, 10)],
+            fallback: 1001);
+        var baseLv = RollTraitLevelFromRule(ruleKey, traitChance, fallbackLv: 1);
+        var lvBonus = Math.Clamp((Math.Max(enemyLv, areaLevel) - 1) / 10, 0, 5);
+        return ResolveTraitId(family, baseLv + lvBonus);
+    }
+
     public (BattleFinishData Data, InventoryListData InvAdd, PartyInfoData Party, QuestSummaryData? QuestDelta, WealthListData Wealth)
         FinishBattle(PlayerAccount acc, BattleFinishRequest? req)
     {
@@ -347,6 +376,8 @@ public sealed partial class PlayerStateService
 
         lock (_lock)
         {
+            var snap = Config;
+            var g = snap.Global;
             var s = GetOrLoadLocked(acc);
             if (req?.US is { Length: > 0 })
             {
@@ -362,7 +393,6 @@ public sealed partial class PlayerStateService
             }
 
             var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
-            var traits = MaterialTraitLookup.Value;
             s.Inventory.RCK ??= [];
 
             var addedItems = new List<InventoryInfoData>();
@@ -373,11 +403,11 @@ public sealed partial class PlayerStateService
 
             foreach (var killed in killedEnemies)
             {
-                var perExp = EnemyLookup.Value.ByDf.TryGetValue(killed.EnemyDf, out var em) && em.Spec.TryGetValue("EXP", out var expCurve)
-                    ? Math.Max(5, expCurve.Eval(killed.Level) * 10)
-                    : Math.Max(15, 10 + killed.Level * 10);
+                var perExp = GetEnemyLookup().ByDf.TryGetValue(killed.EnemyDf, out var em) && em.Spec.TryGetValue("EXP", out var expCurve)
+                    ? Math.Max(1, expCurve.Eval(killed.Level))
+                    : Math.Max(1, killed.Level);
                 gainedExp += perExp;
-                gainedEther += Math.Max(15, 20 + killed.Level * 10);
+                gainedEther += Math.Max(g.BattleEtherBase, g.BattleEtherBase + killed.Level * g.BattleEtherPerLv);
 
                 if (killed.DropTier > 0)
                 {
@@ -385,23 +415,16 @@ public sealed partial class PlayerStateService
                     int qty;
                     if (killed.DropTier == 3)
                     {
-                        qty = Math.Clamp(Random.Shared.Next(45, 76) + (hasPowder ? 15 : 0), 45, 95);
+                        var (baseQty, _) = RollByQualityRule("Enemy_GoldChest", 45, 75);
+                        qty = Math.Clamp(baseQty + (hasPowder ? g.EnemyGoldChestPowderBonus : 0), 45, 95);
                     }
                     else
                     {
-                        qty = Math.Clamp(Random.Shared.Next(15, 39) + (hasPowder ? 20 : 0), 10, 75);
+                        var (baseQty, _) = RollByQualityRule("Enemy_WoodChest", 15, 38);
+                        qty = Math.Clamp(baseQty + (hasPowder ? g.EnemyWoodChestPowderBonus : 0), 10, 75);
                     }
 
-                    var trt = 0;
-                    var traitChance = killed.DropTier == 3 ? 70 : 35;
-                    if (Random.Shared.Next(100) < traitChance)
-                    {
-                        if (killed.DropTier == 3 && traits.Lv2.Length > 0 && Random.Shared.Next(100) < 50)
-                            trt = traits.Lv2[Random.Shared.Next(traits.Lv2.Length)];
-                        else if (traits.Lv1.Length > 0)
-                            trt = traits.Lv1[Random.Shared.Next(traits.Lv1.Length)];
-                    }
-
+                    var trt = RollEnemyDropTrait(areaId, killed.Level, dropDf, killed.DropTier, hasPowder);
                     var dropItem = CreateInventoryItem(++s.NextItemId, dropDf, GetItemCategory(dropDf), qty: qty, plc: 2, trt: trt);
                     s.Inventory.RCK.Add(dropItem);
                     addedItems.Add(dropItem);
@@ -412,7 +435,6 @@ public sealed partial class PlayerStateService
 
             AddWealthLocked(s, df: 2, delta: gainedEther);
 
-            // Also mark enemy killed in active dungeon floor cache if in dungeon
             if (_activeDungeon.TryGetValue(acc.Id, out var dun)
                 && _dungeonFloorCache.TryGetValue((acc.Id, dun.DungeonId, dun.FloorNo), out var dgnField))
             {
@@ -426,26 +448,32 @@ public sealed partial class PlayerStateService
             {
                 var m = mmbs.FirstOrDefault(c => c.DF == f.DF);
                 if (m is null) continue;
+                StarterStateBuilder.SyncLevelFromExp(m, snap);
+                var bfBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
                 var bf = new BattleResultExpData
                 {
                     LV = m.LV,
                     LVCAP = m.LVCAP,
                     EXP = m.EXP,
-                    THR_H = m.LV * 100,
-                    THR_L = (m.LV - 1) * 100
+                    THR_H = bfBounds.Max,
+                    THR_L = bfBounds.Min
                 };
                 m.EXP += gainedExp;
-                while (m.EXP >= m.LV * 100 && m.LV < m.LVCAP)
+                var cap = Math.Max(1, m.LVCAP > 0 ? m.LVCAP : g.DefaultHeroLvCap);
+                while (m.LV < cap)
                 {
+                    var curBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
+                    if (m.EXP < curBounds.Max) break;
                     m.LV++;
                 }
+                var afBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
                 var af = new BattleResultExpData
                 {
                     LV = m.LV,
                     LVCAP = m.LVCAP,
                     EXP = m.EXP,
-                    THR_H = m.LV * 100,
-                    THR_L = (m.LV - 1) * 100
+                    THR_H = afBounds.Max,
+                    THR_L = afBounds.Min
                 };
                 ptResults.Add(new BattleResultCharaInfoData { NO = f.NO, BF = bf, AF = af });
             }
@@ -472,13 +500,10 @@ public sealed partial class PlayerStateService
                 if (!qChanged) continue;
                 if (q.ENM.All(e => e.NOW >= e.BDR))
                 {
-                    q.STT = 4; // EQuestSTT.Acheive
+                    q.STT = 4;
                     q.STP = 3;
                     q.CLR = 1;
-                    if (q.DF == 300001003)
-                    {
-                        AddWealthLocked(s, df: 2, delta: 200);
-                    }
+                    GrantQuestClearRewardsLocked(acc, s, q.DF, invAddItems: addedItems, changedQuests: null);
                     RecruitCompanionForQuestLocked(s, q.DF);
                     achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
                 }

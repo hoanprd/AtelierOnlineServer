@@ -58,11 +58,10 @@ DEFAULT_CHARA_ICON_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\
 DEFAULT_ASSETSTUDIO_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetStudioExport\Texture2D")
 DEFAULT_ASSETRIPPER_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\Texture2D")
 DEFAULT_UNPACK_IMG_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img")
-DEFAULT_OUT_DIR = Path(r"E:\PostGitHub\AOPrivateServer\CustomBundles")
-DEFAULT_VERSION_LIST = Path(
-    r"C:\Users\DELL\.gemini\antigravity\brain\a0c34c44-2b99-4d66-8777-bf42b2938bfa\scratch\version_list.json"
-)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUT_DIR = REPO_ROOT / "CustomBundles"
 REPO_BASE_VERSION_LIST = DEFAULT_OUT_DIR / "version_list_base.json"
+DEFAULT_VERSION_LIST = REPO_BASE_VERSION_LIST
 
 VALID_ONLY_GROUPS = (
     "chara_icon",

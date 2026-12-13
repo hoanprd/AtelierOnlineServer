@@ -1,0 +1,836 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AOPrivateServer.Config;
+
+/// <summary>
+/// Thread-safe singleton configuration store backed by CSV tables under config/table/ and
+/// master overrides under config/master_override/. Automatically compiles parsed config to
+/// config/compiled/game_config.json (and can boot directly from that JSON if CSVs are absent).
+/// Supports startup import, atomic hot-reload via FileSystemWatcher on file save (500ms debounce),
+/// and manual /admin/reload-config.
+/// </summary>
+public sealed class GameConfigStore : IDisposable
+{
+    private static readonly object DefaultLock = new();
+    private static GameConfigStore? _default;
+
+    public static readonly JsonSerializerOptions CompiledJsonOptions = new()
+    {
+        WriteIndented = true,
+        IncludeFields = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    private readonly object _reloadLock = new();
+    private volatile GameConfigSnapshot _current;
+    private FileSystemWatcher? _watcher;
+    private System.Threading.Timer? _debounceTimer;
+    private int _reloadCount;
+    private bool _disposed;
+
+    public string ConfigDir { get; }
+    public string TableDir => Path.Combine(ConfigDir, "table");
+    public string MasterOverrideDir => Path.Combine(ConfigDir, "master_override");
+    public string CompiledJsonPath => Path.Combine(ConfigDir, "compiled", "game_config.json");
+    public bool AutoReloadEnabled { get; }
+    public GameConfigSnapshot Current => _current;
+    public DateTime LastLoadedUtc { get; private set; }
+    public int ReloadCount => Volatile.Read(ref _reloadCount);
+    public string? LastError { get; private set; }
+    public IReadOnlyList<string> LastWarnings { get; private set; } = [];
+
+    public event Action? OnReloaded;
+
+    public static GameConfigStore Default
+    {
+        get
+        {
+            if (_default is not null) return _default;
+            lock (DefaultLock)
+            {
+                if (_default is null)
+                {
+                    var dir = ResolveConfigDir(null);
+                    _default = new GameConfigStore(dir, autoReload: false);
+                }
+                return _default;
+            }
+        }
+    }
+
+    public static void SetDefault(GameConfigStore store)
+    {
+        lock (DefaultLock)
+        {
+            _default = store;
+        }
+    }
+
+    public static string ResolveConfigDir(string? configured) =>
+        AoPathResolver.ResolveRepoOrEnvPath(configured, "AO_CONFIG_DIR", "config");
+
+    public GameConfigStore(string configDir, bool autoReload = true)
+    {
+        ConfigDir = Path.GetFullPath(configDir);
+        AutoReloadEnabled = autoReload;
+        _current = LoadSnapshotStrict(out var warnings);
+        LastWarnings = warnings;
+        LastLoadedUtc = DateTime.UtcNow;
+        _reloadCount = 1;
+
+        if (autoReload && Directory.Exists(ConfigDir))
+        {
+            SetupWatcher();
+        }
+    }
+
+    private void SetupWatcher()
+    {
+        _debounceTimer = new System.Threading.Timer(_ =>
+        {
+            if (_disposed) return;
+            var res = Reload();
+            if (res.Ok)
+            {
+                Console.WriteLine($"[CONFIG AUTO-RELOAD] #{res.ReloadCount} OK ({res.TableCount} tables, warnings={res.Warnings.Count})");
+            }
+            else
+            {
+                Console.WriteLine($"[CONFIG AUTO-RELOAD ERR] Keeping previous snapshot: {res.Error}");
+            }
+        }, null, Timeout.Infinite, Timeout.Infinite);
+
+        _watcher = new FileSystemWatcher(ConfigDir, "*.csv")
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.CreationTime | NotifyFilters.Size,
+            EnableRaisingEvents = true
+        };
+
+        void Trigger(object sender, FileSystemEventArgs e)
+        {
+            if (_disposed) return;
+            var name = Path.GetFileName(e.FullPath);
+            if (name.StartsWith("~$", StringComparison.Ordinal)) return;
+            _debounceTimer?.Change(500, Timeout.Infinite);
+        }
+
+        _watcher.Changed += Trigger;
+        _watcher.Created += Trigger;
+        _watcher.Deleted += Trigger;
+        _watcher.Renamed += (s, e) => Trigger(s, e);
+    }
+
+    public ConfigReloadResult Reload()
+    {
+        lock (_reloadLock)
+        {
+            Exception? lastEx = null;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    var next = LoadSnapshotStrict(out var warnings);
+                    _current = next;
+                    LastLoadedUtc = DateTime.UtcNow;
+                    LastError = null;
+                    LastWarnings = warnings;
+                    var count = Interlocked.Increment(ref _reloadCount);
+                    try
+                    {
+                        OnReloaded?.Invoke();
+                    }
+                    catch (Exception cbEx)
+                    {
+                        Console.WriteLine($"[CONFIG] Reload listener warning: {cbEx.Message}");
+                    }
+                    return new ConfigReloadResult(true, count, LastLoadedUtc, next.LoadedTableCount, warnings, null);
+                }
+                catch (IOException ioEx) when (attempt < 2)
+                {
+                    lastEx = ioEx;
+                    Thread.Sleep(150);
+                }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                    break;
+                }
+            }
+
+            LastError = lastEx?.Message ?? "Unknown config reload error";
+            return new ConfigReloadResult(false, ReloadCount, LastLoadedUtc, _current.LoadedTableCount, LastWarnings, LastError);
+        }
+    }
+
+    private string TablePath(string fileName) => Path.Combine(TableDir, fileName);
+    private string OverridePath(string fileName) => Path.Combine(MasterOverrideDir, fileName);
+
+    private GameConfigSnapshot LoadSnapshotStrict(out List<string> warnings)
+    {
+        warnings = [];
+        var hasCsvTables = File.Exists(TablePath("GlobalConfig.csv"));
+
+        if (!hasCsvTables)
+        {
+            if (!File.Exists(CompiledJsonPath))
+            {
+                throw new FileNotFoundException(
+                    $"Neither CSV tables ({TablePath("GlobalConfig.csv")}) nor compiled JSON ({CompiledJsonPath}) exist.");
+            }
+            var jsonText = File.ReadAllText(CompiledJsonPath, Encoding.UTF8);
+            var parsed = JsonSerializer.Deserialize<GameConfigSnapshot>(jsonText, CompiledJsonOptions)
+                ?? throw new FormatException($"Failed to deserialize {CompiledJsonPath}.");
+            warnings.Add($"Loaded from compiled JSON ({Path.GetFileName(CompiledJsonPath)}); CSV table directory absent.");
+            return parsed;
+        }
+
+        var tables = 0;
+        var global = LoadGlobalConfig(TablePath("GlobalConfig.csv"), ref tables);
+        var expTable = LoadExpTable(TablePath("ExpTable.csv"), ref tables);
+        var gatherDrops = LoadGatherDropPools(TablePath("GatherDropPool.csv"), ref tables);
+        var gatherTools = LoadGatherToolRules(TablePath("GatherToolRule.csv"), ref tables);
+        var qualityRules = LoadDropQualityRules(TablePath("DropQualityRule.csv"), ref tables);
+        var traitPools = LoadItemTraitPools(TablePath("ItemTraitPool.csv"), ref tables);
+        var gimmickDrops = LoadGimmickDropPools(TablePath("GimmickDropPool.csv"), ref tables);
+        var enemyDrops = LoadEnemyDropPools(TablePath("EnemyDropPool.csv"), ref tables);
+        var enemyZones = LoadFieldEnemyZones(TablePath("FieldEnemyZone.csv"), ref tables);
+        var starterInv = LoadStarterInventory(TablePath("StarterInventory.csv"), ref tables);
+        var starterWealth = LoadStarterWealth(TablePath("StarterWealth.csv"), ref tables);
+        var starterRecipes = LoadStarterRecipes(TablePath("StarterRecipe.csv"), ref tables);
+        var companions = LoadCompanions(TablePath("CompanionJoin.csv"), ref tables);
+        var quests = LoadQuests(TablePath("QuestConfig.csv"), ref tables);
+        var presents = LoadPresents(TablePath("PresentTemplate.csv"), ref tables);
+        var shopCats = LoadShopCategories(TablePath("ShopCategory.csv"), ref tables);
+        var shopCatalog = LoadShopCatalog(TablePath("ShopCatalog.csv"), ref tables);
+        var gachaBanners = LoadGachaBanners(TablePath("GachaBanner.csv"), ref tables);
+        var gachaPools = LoadGachaPools(TablePath("GachaPool.csv"), ref tables);
+        var dungeons = LoadDungeons(TablePath("DungeonConfig.csv"), ref tables);
+
+        if (expTable.Count < 10)
+        {
+            throw new FormatException($"[ExpTable.csv] Expected at least 10 level rows, got {expTable.Count}.");
+        }
+        if (gatherDrops.Count == 0) warnings.Add("GatherDropPool.csv has 0 active rows.");
+        if (shopCatalog.Count == 0) warnings.Add("ShopCatalog.csv has 0 active rows.");
+
+        var enemyOv = LoadEnemyOverrides(OverridePath("MasterOverride_Enemy.csv"), ref tables);
+        var itemOv = LoadItemOverrides(OverridePath("MasterOverride_Item.csv"), ref tables);
+        var areaOv = LoadAreaDetailOverrides(OverridePath("MasterOverride_AreaDetail.csv"), ref tables);
+        var spawnOv = LoadSpawnListOverrides(OverridePath("MasterOverride_SpawnList.csv"), ref tables);
+
+        var snapshot = new GameConfigSnapshot
+        {
+            Global = global,
+            ExpTable = expTable,
+            GatherDropPools = gatherDrops,
+            GatherToolRules = gatherTools,
+            DropQualityRules = qualityRules,
+            ItemTraitPools = traitPools,
+            GimmickDropPools = gimmickDrops,
+            EnemyDropPools = enemyDrops,
+            FieldEnemyZones = enemyZones,
+            StarterInventory = starterInv,
+            StarterWealth = starterWealth,
+            StarterRecipes = starterRecipes,
+            CompanionJoins = companions,
+            Quests = quests,
+            Presents = presents,
+            ShopCategories = shopCats,
+            ShopCatalog = shopCatalog,
+            GachaBanners = gachaBanners,
+            GachaPools = gachaPools,
+            Dungeons = dungeons,
+            EnemyOverrides = enemyOv,
+            ItemOverrides = itemOv,
+            AreaDetailOverrides = areaOv,
+            SpawnListOverrides = spawnOv,
+            LoadedTableCount = tables,
+            SourceMode = "CSV"
+        };
+
+        TryWriteCompiledJson(snapshot, warnings);
+        return snapshot;
+    }
+
+    private void TryWriteCompiledJson(GameConfigSnapshot snapshot, List<string> warnings)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(CompiledJsonPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var jsonSnap = new GameConfigSnapshot
+            {
+                Global = snapshot.Global,
+                ExpTable = snapshot.ExpTable,
+                GatherDropPools = snapshot.GatherDropPools,
+                GatherToolRules = snapshot.GatherToolRules,
+                DropQualityRules = snapshot.DropQualityRules,
+                ItemTraitPools = snapshot.ItemTraitPools,
+                GimmickDropPools = snapshot.GimmickDropPools,
+                EnemyDropPools = snapshot.EnemyDropPools,
+                FieldEnemyZones = snapshot.FieldEnemyZones,
+                StarterInventory = snapshot.StarterInventory,
+                StarterWealth = snapshot.StarterWealth,
+                StarterRecipes = snapshot.StarterRecipes,
+                CompanionJoins = snapshot.CompanionJoins,
+                Quests = snapshot.Quests,
+                Presents = snapshot.Presents,
+                ShopCategories = snapshot.ShopCategories,
+                ShopCatalog = snapshot.ShopCatalog,
+                GachaBanners = snapshot.GachaBanners,
+                GachaPools = snapshot.GachaPools,
+                Dungeons = snapshot.Dungeons,
+                EnemyOverrides = snapshot.EnemyOverrides,
+                ItemOverrides = snapshot.ItemOverrides,
+                AreaDetailOverrides = snapshot.AreaDetailOverrides,
+                SpawnListOverrides = snapshot.SpawnListOverrides,
+                LoadedTableCount = snapshot.LoadedTableCount,
+                SourceMode = "CompiledJSON"
+            };
+            var tmpPath = CompiledJsonPath + ".tmp";
+            var json = JsonSerializer.Serialize(jsonSnap, CompiledJsonOptions);
+            File.WriteAllText(tmpPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmpPath, CompiledJsonPath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"Could not write {CompiledJsonPath}: {ex.Message}");
+        }
+    }
+
+    private static GlobalConfigValues LoadGlobalConfig(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in tbl.Rows)
+        {
+            var key = row.GetString("Name");
+            if (string.IsNullOrEmpty(key)) continue;
+            map[key] = row.GetString("Value");
+        }
+
+        int Int(string k, int def) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s)
+            ? int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : throw new FormatException($"[GlobalConfig.csv] '{k}': expected int, got '{s}'.")
+            : def;
+        double Dbl(string k, double def) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s)
+            ? double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new FormatException($"[GlobalConfig.csv] '{k}': expected double, got '{s}'.")
+            : def;
+        string Str(string k, string def) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s) ? s : def;
+        int[] IntArr(string k, int[] def)
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
+            return s.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => int.TryParse(x, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
+                    ? v
+                    : throw new FormatException($"[GlobalConfig.csv] '{k}': bad int '{x}' in '{s}'."))
+                .ToArray();
+        }
+        (int, int)[] Pairs(string k, (int, int)[] def)
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
+            return s.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(tok =>
+                {
+                    var p = tok.Split('=');
+                    if (p.Length != 2
+                        || !int.TryParse(p[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var a)
+                        || !int.TryParse(p[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var b))
+                    {
+                        throw new FormatException($"[GlobalConfig.csv] '{k}': bad pair '{tok}'.");
+                    }
+                    return (a, b);
+                }).ToArray();
+        }
+
+        var d = new GlobalConfigValues();
+        return new GlobalConfigValues
+        {
+            ForceTutorialDfs = IntArr("ForceTutorialDfs", d.ForceTutorialDfs),
+            DefaultHeroName = Str("DefaultHeroName", d.DefaultHeroName),
+            DefaultHeroIcon = Str("DefaultHeroIcon", d.DefaultHeroIcon),
+            DefaultHeroDesc = Str("DefaultHeroDesc", d.DefaultHeroDesc),
+            DefaultHeroLvCap = Int("DefaultHeroLvCap", d.DefaultHeroLvCap),
+            DefaultHeroGrade = Int("DefaultHeroGrade", d.DefaultHeroGrade),
+            DefaultHeroWeaponDf = Int("DefaultHeroWeaponDF", d.DefaultHeroWeaponDf),
+            DefaultHeroBodyDf = Int("DefaultHeroBodyDF", d.DefaultHeroBodyDf),
+
+            HomeLvLimitMin = Int("HomeLvLimitMin", d.HomeLvLimitMin),
+            HomeLvLimitMax = Int("HomeLvLimitMax", d.HomeLvLimitMax),
+            HomeExpCoefG = Dbl("HomeExpCoefG", d.HomeExpCoefG),
+            HomeExpCoefM = Int("HomeExpCoefM", d.HomeExpCoefM),
+            HomeExpCoefR = Int("HomeExpCoefR", d.HomeExpCoefR),
+            HomeExpCoefB = Int("HomeExpCoefB", d.HomeExpCoefB),
+
+            ContainerSize = Int("ContainerSize", d.ContainerSize),
+            RucksackSize = Int("RucksackSize", d.RucksackSize),
+            ManualItemSlotLimit = Int("ManualItemSlotLimit", d.ManualItemSlotLimit),
+            EquipFavMax = Int("EquipFavMax", d.EquipFavMax),
+            SubEquipBaseSlots = Int("SubEquipBaseSlots", d.SubEquipBaseSlots),
+            SubEquipBaseGrade = Int("SubEquipBaseGrade", d.SubEquipBaseGrade),
+            DefaultQualityLimit = Int("DefaultQualityLimit", d.DefaultQualityLimit),
+            DefaultEquipLvCap = Int("DefaultEquipLvCap", d.DefaultEquipLvCap),
+            MaxFriends = Int("MaxFriends", d.MaxFriends),
+            MaxIgnore = Int("MaxIgnore", d.MaxIgnore),
+            MaxRecent = Int("MaxRecent", d.MaxRecent),
+            DisposeColePerItem = Int("DisposeColePerItem", d.DisposeColePerItem),
+
+            InitAlchemyLv = Int("InitAlchemyLv", d.InitAlchemyLv),
+            InitAlchemyExn = Int("InitAlchemyExn", d.InitAlchemyExn),
+            AlchemyExpPerCraft = Int("AlchemyExpPerCraft", d.AlchemyExpPerCraft),
+            AlchemyNextExpMultiplier = Int("AlchemyNextExpMultiplier", d.AlchemyNextExpMultiplier),
+            AlchemyDefaultQty = Int("AlchemyDefaultQty", d.AlchemyDefaultQty),
+            AlchemyDefaultConfirmSkill = Int("AlchemyDefaultConfirmSkill", d.AlchemyDefaultConfirmSkill),
+
+            ForgeMag = Dbl("ForgeMag", d.ForgeMag),
+            ForgeExpPerMaterial = Int("ForgeExpPerMaterial", d.ForgeExpPerMaterial),
+            ForgeDefaultLvCap = Int("ForgeDefaultLvCap", d.ForgeDefaultLvCap),
+            ForgeMaxLv = Int("ForgeMaxLv", d.ForgeMaxLv),
+            ForgeColeCost = Int("ForgeColeCost", d.ForgeColeCost),
+            ForgeQualityStep = Int("ForgeQualityStep", d.ForgeQualityStep),
+            ForgeQualityExpStep = Int("ForgeQualityExpStep", d.ForgeQualityExpStep),
+            ForgeExpCoefG = Dbl("ForgeExpCoefG", d.ForgeExpCoefG),
+            ForgeExpCoefM = Int("ForgeExpCoefM", d.ForgeExpCoefM),
+            ForgeExpCoefR = Int("ForgeExpCoefR", d.ForgeExpCoefR),
+            ForgeExpCoefB = Int("ForgeExpCoefB", d.ForgeExpCoefB),
+            OverwriteColeCost = Int("OverwriteColeCost", d.OverwriteColeCost),
+            OverwriteEnabledTraits = IntArr("OverwriteEnabledTraits", d.OverwriteEnabledTraits),
+
+            FairyPowderBonusLe79 = Int("FairyPowderBonusLe79", d.FairyPowderBonusLe79),
+            FairyPowderBonusLe89 = Int("FairyPowderBonusLe89", d.FairyPowderBonusLe89),
+            FairyPowderBonusLe99 = Int("FairyPowderBonusLe99", d.FairyPowderBonusLe99),
+            FairyToolExtraDropCount = Int("FairyToolExtraDropCount", d.FairyToolExtraDropCount),
+            GatherDropCountWeights = Pairs("GatherDropCountWeights", d.GatherDropCountWeights),
+            GatherTraitChanceNone = Int("GatherTraitChanceNone", d.GatherTraitChanceNone),
+            GatherTraitChanceOneBuff = Int("GatherTraitChanceOneBuff", d.GatherTraitChanceOneBuff),
+            GatherTraitChanceBothBuff = Int("GatherTraitChanceBothBuff", d.GatherTraitChanceBothBuff),
+            CarriageDropCount = Int("CarriageDropCount", d.CarriageDropCount),
+            CarriageBaseQuality = Int("CarriageBaseQuality", d.CarriageBaseQuality),
+            CarriageFixedTraitLv = Int("CarriageFixedTraitLv", d.CarriageFixedTraitLv),
+
+            ChestTierRareRate = Int("ChestTierRareRate", d.ChestTierRareRate),
+            ChestTierWoodRate = Int("ChestTierWoodRate", d.ChestTierWoodRate),
+            CompanionMixChance = Int("CompanionMixChance", d.CompanionMixChance),
+            BattleEtherBase = Int("BattleEtherBase", d.BattleEtherBase),
+            BattleEtherPerLv = Int("BattleEtherPerLv", d.BattleEtherPerLv),
+            EnemyWoodChestTraitChance = Int("EnemyWoodChestTraitChance", d.EnemyWoodChestTraitChance),
+            EnemyWoodChestTraitChancePowder = Int("EnemyWoodChestTraitChancePowder", d.EnemyWoodChestTraitChancePowder),
+            EnemyGoldChestTraitChance = Int("EnemyGoldChestTraitChance", d.EnemyGoldChestTraitChance),
+            EnemyGoldChestTraitChancePowder = Int("EnemyGoldChestTraitChancePowder", d.EnemyGoldChestTraitChancePowder),
+            EnemyWoodChestPowderBonus = Int("EnemyWoodChestPowderBonus", d.EnemyWoodChestPowderBonus),
+            EnemyGoldChestPowderBonus = Int("EnemyGoldChestPowderBonus", d.EnemyGoldChestPowderBonus)
+        };
+    }
+
+    private static List<ExpTableRow> LoadExpTable(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new ExpTableRow(r.GetInt("LV"), r.GetInt("DeltaExp"), r.GetInt("MinExp"), r.GetInt("MaxExp")))
+            .OrderBy(x => x.Lv)
+            .ToList();
+    }
+
+    private static List<GatherDropRow> LoadGatherDropPools(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new GatherDropRow(
+            r.GetInt("AreaID"),
+            r.GetInt("SpotKind"),
+            r.GetEnum("PoolMode", AoGatherPoolMode.Normal),
+            r.GetInt("ItemDF"),
+            r.GetInt("Weight", 10),
+            r.GetInt("FixedCount", 0),
+            r.GetInt("FixedQty", 0),
+            r.GetInt("FixedTraitLv", 0))).ToList();
+    }
+
+    private static List<GatherToolRuleRow> LoadGatherToolRules(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new GatherToolRuleRow(
+            r.GetEnum<AoGatherToolRuleType>("RuleType"),
+            r.GetInt("AreaID"),
+            r.GetInt("TargetKey"),
+            r.GetInt("ToolItemDF"),
+            r.GetInt("MinQty"),
+            r.GetInt("MaxQty"),
+            r.GetInt("Value"),
+            r.GetInt("ExtraDropCount"))).ToList();
+    }
+
+    private static List<DropQualityRuleRow> LoadDropQualityRules(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new DropQualityRuleRow(
+            r.GetString("RuleKey"),
+            r.GetInt("TierOrder", 1),
+            r.GetInt("Weight", 100),
+            r.GetInt("MinQty", 10),
+            r.GetInt("MaxQty", 29),
+            r.GetInt("TraitChance", 0),
+            r.GetInt("Lv1Weight", 0),
+            r.GetInt("Lv2Weight", 0),
+            r.GetInt("Lv3Weight", 0))).ToList();
+    }
+
+    private static List<ItemTraitPoolRow> LoadItemTraitPools(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new ItemTraitPoolRow(
+            r.GetEnum("Scope", AoTraitScope.Gather),
+            r.GetInt("AreaLvMin", 1),
+            r.GetInt("AreaLvMax", 100),
+            r.GetInt("ItemDF", 0),
+            r.GetInt("TraitFamily", 1001),
+            r.GetInt("Weight", 10))).ToList();
+    }
+
+    private static List<GimmickDropRow> LoadGimmickDropPools(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new GimmickDropRow(
+            r.GetInt("AreaID"),
+            r.GetString("PrefabKeyword"),
+            r.GetInt("EffectiveSpotKind", 2),
+            r.GetWeightedPairs("CountWeights"),
+            r.GetInt("ItemDF"),
+            r.GetInt("Weight", 10))).ToList();
+    }
+
+    private static List<EnemyDropRow> LoadEnemyDropPools(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new EnemyDropRow(
+            r.GetInt("AreaID"),
+            r.GetInt("EnemyDF"),
+            r.GetInt("ItemDF"),
+            r.GetInt("Weight", 10),
+            r.GetBool("IsRare"))).ToList();
+    }
+
+    private static List<FieldEnemyZoneRow> LoadFieldEnemyZones(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new FieldEnemyZoneRow(
+            r.GetInt("AreaID"),
+            r.GetInt("SpotNoMin"),
+            r.GetInt("SpotNoMax"),
+            r.GetInt("EnemyDF"),
+            r.GetInt("Level"),
+            r.GetWeightedPairs("WaveWeights"),
+            r.GetBool("ForceSolo"),
+            r.GetIntArray("CompanionMixDFs"),
+            r.GetString("TimeMask12"),
+            r.GetBool("Disabled"))).ToList();
+    }
+
+    private static List<StarterInventoryRow> LoadStarterInventory(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new StarterInventoryRow(
+            r.GetEnum("Place", AoInventoryPlace.Rucksack),
+            r.GetLong("SlotID"),
+            r.GetInt("ItemDF"),
+            r.GetEnum("Categ", AoItemCategory.Material),
+            r.GetInt("Qty", 50),
+            r.GetInt("QtExp", -1),
+            r.GetInt("EquipCharaDF", 0),
+            r.GetEnum("GenderFilter", AoGender.UnsetOrAll))).ToList();
+    }
+
+    private static List<StarterWealthRow> LoadStarterWealth(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new StarterWealthRow(
+            r.GetEnum("WealthDF", AoWealthType.Cole),
+            r.GetInt("Amount"))).ToList();
+    }
+
+    private static List<StarterRecipeRow> LoadStarterRecipes(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new StarterRecipeRow(
+            r.GetInt("RecipeDF"),
+            r.GetInt("VisibilityLv", 1),
+            r.GetBool("UnlockOnStart"))).ToList();
+    }
+
+    private static Dictionary<int, CompanionJoinRow> LoadCompanions(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var dict = new Dictionary<int, CompanionJoinRow>();
+        foreach (var r in tbl.Rows)
+        {
+            var df = r.GetInt("CharaDF");
+            dict[df] = new CompanionJoinRow(
+                df,
+                r.GetString("Name"),
+                r.GetString("Icon", "./chara.png"),
+                r.GetEnum("Gender", AoGender.Female),
+                r.GetString("Desc"),
+                r.GetInt("JoinQuestDF"),
+                r.GetInt("HeadDF"),
+                r.GetInt("WeaponDF"),
+                r.GetInt("BodyDF"),
+                r.GetInt("AccDF"),
+                r.GetInt("HeadVisible"),
+                r.GetInt("InitLv", 1),
+                r.GetInt("LvCap", 20),
+                r.GetInt("Grade", 2),
+                r.GetInt("InitQty", 20));
+        }
+        return dict;
+    }
+
+    private static List<QuestConfigRow> LoadQuests(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new QuestConfigRow(
+            r.GetInt("QuestDF"),
+            r.GetString("Name"),
+            r.GetString("Desc"),
+            r.GetEnum("Categ", AoQuestCategory.Main),
+            r.GetInt("Type", 5001),
+            r.GetString("QuestNo", "0"),
+            r.GetBool("IsStarter"),
+            r.GetEnum("InitSTT", AoQuestState.CanOrder),
+            r.GetEnum("InitSTP", AoQuestStep.BeforeOrder),
+            r.GetEnum("CondKind", AoQuestCondKind.None),
+            r.GetInt("CondTargetDF"),
+            r.GetInt("CondBdr", 1),
+            r.GetItemTuples("RewardItems"),
+            r.GetWealthPairs("RewardWealth"),
+            r.GetInt("UnlockQuestDF"),
+            r.GetLong("GrantPresentID"),
+            r.GetString("TriggerEvent"))).ToList();
+    }
+
+    private static List<PresentTemplateRow> LoadPresents(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new PresentTemplateRow(
+            r.GetLong("PresentID"),
+            r.GetEnum("TriggerKey", AoPresentTrigger.Manual),
+            r.GetString("Title"),
+            r.GetString("Message"),
+            r.GetInt("Icon", 1),
+            r.GetString("ExpireDate", "2099-12-31 23:59:59"),
+            r.GetItemTuples("Items"),
+            r.GetWealthPairs("Wealth"))).ToList();
+    }
+
+    private static List<ShopCategoryRow> LoadShopCategories(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new ShopCategoryRow(r.GetInt("No"), r.GetString("Name"))).ToList();
+    }
+
+    private static List<ShopCatalogRow> LoadShopCatalog(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new ShopCatalogRow(
+            r.GetInt("ShopDF"),
+            r.GetInt("CategNo"),
+            r.GetInt("ItemDF"),
+            r.GetInt("Icon"),
+            r.GetString("Name"),
+            r.GetString("Kana"),
+            r.GetString("Desc"),
+            r.GetInt("Count", 1),
+            r.GetInt("Qty", 50),
+            r.GetInt("QtExp", 13090),
+            r.GetEnum("PriceWealthDF", AoWealthType.Cole),
+            r.GetInt("PriceAmount", 100))).ToList();
+    }
+
+    private static List<GachaBannerRow> LoadGachaBanners(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new GachaBannerRow(
+            r.GetInt("CategoryNo", 1),
+            r.GetString("CategoryName", "ノーマルガチャ"),
+            r.GetInt("GachaDF", 10000),
+            r.GetInt("Categ", 1),
+            r.GetInt("Icon", 1),
+            r.GetString("Img"),
+            r.GetString("Name"),
+            r.GetString("Desc"),
+            r.GetString("BannerImg"),
+            r.GetEnum("PriceWealthDF", AoWealthType.Cole),
+            r.GetInt("Price1", 0),
+            r.GetInt("Price10", 0),
+            r.GetInt("PriceP", 10),
+            r.GetInt("SellID", 1),
+            r.GetInt("SellGrpID", 1),
+            r.GetInt("LotCount", 1),
+            r.GetString("DispOrder", "1"))).ToList();
+    }
+
+    private static List<GachaPoolRow> LoadGachaPools(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new GachaPoolRow(
+            r.GetInt("GachaDF", 10000),
+            r.GetInt("ItemDF", 20090001),
+            r.GetInt("Weight", 100),
+            r.GetInt("Qty", 60),
+            r.GetInt("QtExp", 90358),
+            r.GetInt("Grade", 2),
+            r.GetInt("Lv", 1),
+            r.GetInt("TraitID", 0),
+            r.GetBool("IsPickup"))).ToList();
+    }
+
+    private static Dictionary<int, DungeonConfigRow> LoadDungeons(string path, ref int tableCount)
+    {
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var dict = new Dictionary<int, DungeonConfigRow>();
+        foreach (var r in tbl.Rows)
+        {
+            var id = r.GetInt("DungeonID");
+            dict[id] = new DungeonConfigRow(
+                id,
+                r.GetString("Name"),
+                r.GetInt("ReturnArea", 1),
+                r.GetInt("MaxFloor", 5),
+                r.GetInt("UnlockQuestDF"),
+                r.GetIntArray("EnemyPoolDFs"),
+                r.GetStringArray("DifficultyNames"));
+        }
+        return dict;
+    }
+
+    private static Dictionary<int, EnemyMasterOverrideRow> LoadEnemyOverrides(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, EnemyMasterOverrideRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var df = r.GetInt("EnemyDF");
+            if (df <= 0) continue;
+            var stats = new Dictionary<string, (double? B, double? M)>(StringComparer.Ordinal);
+            foreach (var st in new[] { "HP", "SATK", "SDEF", "MATK", "MDEF", "SPD", "EXP" })
+            {
+                var b = r.GetNullableDouble($"{st}_B");
+                var m = r.GetNullableDouble($"{st}_M");
+                if (b.HasValue || m.HasValue) stats[st] = (b, m);
+            }
+            dict[df] = new EnemyMasterOverrideRow(
+                df,
+                r.TryGetNonEmptyString("Name", out var nm) ? nm : null,
+                r.TryGetNonEmptyString("Desc", out var desc) ? desc : null,
+                r.GetNullableInt("IsBoss"),
+                stats);
+        }
+        return dict;
+    }
+
+    private static Dictionary<int, ItemMasterOverrideRow> LoadItemOverrides(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, ItemMasterOverrideRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var df = r.GetInt("ItemDF");
+            if (df <= 0) continue;
+            var stats = new Dictionary<string, (double? B, double? M)>(StringComparer.Ordinal);
+            foreach (var st in new[] { "SATK", "MATK", "SDEF", "MDEF", "SPD" })
+            {
+                var b = r.GetNullableDouble($"{st}_B");
+                var m = r.GetNullableDouble($"{st}_M");
+                if (b.HasValue || m.HasValue) stats[st] = (b, m);
+            }
+            dict[df] = new ItemMasterOverrideRow(
+                df,
+                r.TryGetNonEmptyString("Name", out var nm) ? nm : null,
+                r.TryGetNonEmptyString("Desc", out var desc) ? desc : null,
+                r.GetNullableInt("Rar"),
+                stats);
+        }
+        return dict;
+    }
+
+    private static Dictionary<int, AreaDetailOverrideRow> LoadAreaDetailOverrides(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, AreaDetailOverrideRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var areaId = r.GetInt("AreaID");
+            if (areaId <= 0) continue;
+            var lv = r.GetNullableInt("Level");
+            var items = r.TryGetNonEmptyString("ItemIDList", out _) ? r.GetIntArray("ItemIDList") : null;
+            var enemies = r.TryGetNonEmptyString("EnemyIDList", out _) ? r.GetIntArray("EnemyIDList") : null;
+            dict[areaId] = new AreaDetailOverrideRow(areaId, lv, items, enemies);
+        }
+        return dict;
+    }
+
+    private static List<SpawnListOverrideRow> LoadSpawnListOverrides(string path, ref int tableCount)
+    {
+        var list = new List<SpawnListOverrideRow>();
+        if (!File.Exists(path)) return list;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var areaId = r.GetInt("AreaID");
+            var posNo = r.GetInt("PosNo");
+            if (areaId <= 0 || posNo <= 0) continue;
+            list.Add(new SpawnListOverrideRow(
+                areaId,
+                posNo,
+                r.GetEnum("Action", AoSpawnOverrideAction.Edit),
+                r.GetInt("SpotType"),
+                r.GetString("X"),
+                r.GetString("Y"),
+                r.GetString("Z"),
+                r.GetString("Rx"),
+                r.GetString("Ry"),
+                r.GetString("Rz"),
+                r.GetString("Flag"),
+                r.GetString("Meta")));
+        }
+        return list;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _watcher?.Dispose();
+        _debounceTimer?.Dispose();
+    }
+}
