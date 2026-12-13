@@ -73,16 +73,61 @@ public enum AoWealthType
 
 public enum AoQuestCategory
 {
+    None = 0,
     Main = 1,
+    Side = 2,
     Sub = 2,
-    Bulletin = 3
+    SubNormal = 3,
+    Bulletin = 3,
+    SubExtra = 4,
+    Chara = 5,
+    EventSpecial = 6,
+    EventNormal = 7,
+    EventExtra = 8
+}
+
+public enum AoQuestGroup
+{
+    None = 0,
+    Main = 1,
+    Chara = 2,
+    Side = 3,
+    Event = 4,
+    Normal = 5,
+    Ticket = 6,
+    Extra = 7
+}
+
+public enum AoQuestType
+{
+    Subjugation = 5001,
+    Battle = 5002,
+    Quest = 5003,
+    Alter = 5004,
+    SkillChain = 5005,
+    ActiveSkill = 5006,
+    Delivery = 5007,
+    Alchemy = 5008,
+    Item = 5009,
+    Pickup = 5010,
+    Area = 5011,
+    Place = 5012,
+    Town = 5013,
+    Dungeon = 5014,
+    Touch = 5015,
+    TalkItem = 5016,
+    Talk = 5017,
+    TalkDelivery = 5018
 }
 
 public enum AoQuestState
 {
+    Impossible = 1,
+    Orderable = 2,
     CanOrder = 2,
     Ordering = 3,
-    Achieve = 4
+    Achieve = 4,
+    Discard = 5
 }
 
 public enum AoQuestStep
@@ -100,7 +145,46 @@ public enum AoQuestCondKind
     DLV = 3,
     TALK = 4,
     GET = 5,
-    PIC = 6
+    PIC = 6,
+    ALC = 7,
+    MIX = 8,
+    BTL = 9,
+    ARA = 10
+}
+
+public enum AoDegreeMissionType
+{
+    None = 0,
+    Subjugation = 1,
+    Alter = 2,
+    Explore = 4,
+    Other = 5,
+    Ranking = 6
+}
+
+public enum AoDegreeMetricKind
+{
+    None = 0,
+    KeySideQuestsCleared = 1,
+    BattleWinCount = 2,
+    AlchemyLevel = 3,
+    OwnedCharaLevel = 4,
+    CharaOwned = 5,
+    ClearedQuestCount = 6,
+    EnemyKillCount = 7,
+    GatherCount = 8,
+    AlchemyCraftCount = 9,
+    SpecificQuestCleared = 10,
+    FlagSet = 11
+}
+
+public enum AoCommissionCycle
+{
+    None = 0,
+    Anytime = 1,
+    Daily = 2,
+    Weekly = 3,
+    Once = 4
 }
 
 public enum AoTraitScope
@@ -129,4 +213,11 @@ public enum AoPresentTrigger
     Manual = 0,
     Starter = 1,
     Ch1Clear = 2
+}
+
+public enum AoRecipeUnlockMode
+{
+    Disabled = 0,
+    AllMaterials = 1,
+    AnyMaterial = 2
 }

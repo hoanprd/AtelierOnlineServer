@@ -1,0 +1,20 @@
+﻿//,QuestDF,RequiredQuestDFs,Note
+Gõ // hoặc # để ẩn dòng,Mã QuestDF đầu chuỗi (Side/Sub),Danh sách QuestDF bắt buộc phải hoàn thành trước (cách nhau bằng | hoặc ;),Mô tả thứ tự mở khóa chuẩn OG
+,200001001,100001001,Ch.1 Key 1: 魔法・錬金術論争 (mở ngay sau Ch.1 Main 100001001)
+,200001005,200001004,Ch.1 Key 2: ソレルのお願い (khóa ổ khóa cho tới khi xong 魔法・錬金術論争4)
+,200001010,100001001,Ch.1 Key 3: 賢者アニス (mở ngay sau Ch.1 Main 100001001)
+,200001014,200001009|200001013,Ch.1 Key 4: アカデミー流度胸試し (khóa cho tới khi Sorel gia nhập & xong 賢者アニス4)
+,200001017,200001009|200001016,Ch.1 Key 5: 学園長の頼み (khóa cho tới khi Sorel & Anise cùng gia nhập)
+,200001019,200001009,Ch.1 Sub 6: 羽根のお手入れ (mở sau khi Sorel gia nhập)
+,200001021,100001001,Ch.1 Sub 7: 【練習】リンゴジュースの入手
+,200001022,100001001,Ch.1 Sub 8: 【練習】クラフトの入手
+,200001023,100001001,Ch.1 Sub 9: 【練習】うに袋の入手
+,200002001,100002007,Ch.2 Key 1: クレソン、燃える (mở sau khi xong Ch.2 Main 100002007)
+,200002004,100002007,Ch.2 Sub 2: 暴れウォルフの噂
+,200002007,100002007,Ch.2 Sub 3: ルーと研究
+,200002009,100002007,Ch.2 Sub 4: 歴戦のタンドリオン？
+,200002012,200002003,Ch.2 Sub 5: 災厄の魔物Lv5 (mở sau khi Cresson gia nhập)
+,200002013,100002007,Ch.2 Key 6: 【練習】頭装備の入手
+,200002014,100002007,Ch.2 Key 7: 【練習】指輪の入手
+,200002015,100002007,Ch.2 Sub 8: 【交換】小麦の納品
+,200002016,100002007,Ch.2 Sub 9: 【特別授業】特性継承

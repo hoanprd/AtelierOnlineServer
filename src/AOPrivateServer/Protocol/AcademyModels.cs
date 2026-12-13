@@ -528,10 +528,75 @@ public class TutorialFinishResponse : ResponseData<TutorialFinishData>
 }
 
 // ============================================================
-// Title Missions (com/mission/Title)
+// Title Missions (com/mission/Title) & Unlock Flags (com/flag/Info)
+// (Reuses RewardItemData / RewardWorthData from TutorialAndFieldModels.cs)
 // ============================================================
 
 [MessagePackObject]
-public class MissionTitleResponse : ResponseData<object[]>
+public class DegreeMissionStepData
 {
+    [Key(0)] public int STP { get; set; }
+    [Key(1)] public int RTY { get; set; }
+    [Key(2)] public int BDR { get; set; }
+    [Key(3)] public string NAME { get; set; } = string.Empty;
+    [Key(4)] public string DESC { get; set; } = string.Empty;
+    [Key(5)] public int CLR { get; set; }
+    [Key(6)] public int GVN { get; set; }
+    [Key(7)] public RewardItemData[] RWD_ITM { get; set; } = Array.Empty<RewardItemData>();
+    [Key(8)] public RewardWorthData[] RWD_WTH { get; set; } = Array.Empty<RewardWorthData>();
+}
+
+[MessagePackObject]
+public class DegreeMissionInfoData
+{
+    [Key(0)] public int DF { get; set; }
+    [Key(1)] public int NOW { get; set; }
+    [Key(2)] public int NXT { get; set; }
+    [Key(3)] public int BAS { get; set; }
+    [Key(4)] public int BDR { get; set; }
+    [Key(5)] public int CMP { get; set; }
+    [Key(6)] public int CNT { get; set; }
+    [Key(7)] public int TYP { get; set; }
+    [Key(8)] public int RTY { get; set; }
+    [Key(9)] public string NAME { get; set; } = string.Empty;
+    [Key(10)] public string DESC { get; set; } = string.Empty;
+    [Key(11)] public RewardItemData[] RWD_ITM { get; set; } = Array.Empty<RewardItemData>();
+    [Key(12)] public RewardWorthData[] RWD_WTH { get; set; } = Array.Empty<RewardWorthData>();
+    [Key(13)] public DegreeMissionStepData[] STPS { get; set; } = Array.Empty<DegreeMissionStepData>();
+}
+
+[MessagePackObject]
+public class MissionTitleResponse : ResponseData<DegreeMissionInfoData[]>
+{
+}
+
+[MessagePackObject]
+public class UnlockFlagData
+{
+    [Key(0)] public int flag_df { get; set; }
+    [Key(1)] public int flag_vl { get; set; }
+}
+
+[MessagePackObject]
+public class FlagInfoData
+{
+    [Key(0)] public List<UnlockFlagData> flags { get; set; } = new();
+}
+
+[MessagePackObject]
+public class FlagInfoRequest
+{
+    [Key(0)] public int[]? DF { get; set; }
+}
+
+[MessagePackObject]
+public class FlagInfoResponse : ResponseData<FlagInfoData>
+{
+}
+
+[MessagePackObject]
+public class ExtraQuestFinishRequest
+{
+    [Key(0)] public int QUEST_DF { get; set; }
+    [Key(1)] public int KEY_CHARA_NUM { get; set; }
 }

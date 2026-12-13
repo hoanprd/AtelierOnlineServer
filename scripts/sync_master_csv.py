@@ -209,6 +209,8 @@ def patch_enemy_bundle(rows: list[dict[str, str]], cache_dir: Path, custom_dir: 
             entry["strDesc"] = r["Desc"]
         if (boss := parse_opt_int(r.get("IsBoss", ""))) is not None:
             entry["bBoss"] = 1 if boss != 0 else 0
+        if (only_online := parse_opt_int(r.get("OnlyOnline", ""))) is not None:
+            entry["bOnlyOnline"] = 1 if only_online != 0 else 0
         spec = entry.setdefault("sParam", {}).setdefault("SPEC", {})
         for stat in ("HP", "SATK", "SDEF", "MATK", "MDEF", "SPD", "EXP"):
             b_val = parse_opt_float(r.get(f"{stat}_B", ""))

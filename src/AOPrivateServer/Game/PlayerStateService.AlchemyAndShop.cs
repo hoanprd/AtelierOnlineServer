@@ -10,7 +10,191 @@ public sealed partial class PlayerStateService
 
     public RecipeListData GetRecipes(PlayerAccount acc)
     {
-        lock (_lock) return new RecipeListData { RCP = [.. GetOrLoadLocked(acc).Recipes] };
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            return new RecipeListData { RCP = [.. s.Recipes.OrderBy(r => r.DF)] };
+        }
+    }
+
+    public AlchemyUserInfoData MarkRecipeViewed(PlayerAccount acc, int recipeDf)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var changed = false;
+            var rcp = recipeDf > 0 ? s.Recipes.FirstOrDefault(r => r.DF == recipeDf) : null;
+            if (rcp is not null && rcp.NEW != 0)
+            {
+                rcp.NEW = 0;
+                changed = true;
+            }
+            if (SyncAlchemyRecipesLocked(s) || changed)
+            {
+                SaveLocked(acc.Id, s);
+            }
+            return s.Alchemy;
+        }
+    }
+
+    private static bool RecordObtainedItemsFromInventoryLocked(PlayerGameState s)
+    {
+        var changed = false;
+        s.ObtainedItemDfs ??= [];
+        foreach (var list in new[] { s.Inventory.RCK, s.Inventory.CON, s.Inventory.EQU })
+        {
+            if (list is null) continue;
+            foreach (var it in list)
+            {
+                if (it.DF > 0 && s.ObtainedItemDfs.Add(it.DF))
+                {
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private static bool SyncAlchemyRecipesLocked(PlayerGameState s)
+    {
+        s.Recipes.Sort((a, b) => a.DF.CompareTo(b.DF));
+        var expectedUlrcp = s.Recipes.Select(r => r.DF).ToList();
+        var expectedNrc = s.Recipes.Count(r => r.NEW > 0);
+        var currentUlrcp = s.Alchemy.ULRCP ?? [];
+        var sameList = currentUlrcp.Count == expectedUlrcp.Count && currentUlrcp.SequenceEqual(expectedUlrcp);
+        if (sameList && s.Alchemy.NRC == expectedNrc) return false;
+
+        s.Alchemy.ULRCP = expectedUlrcp;
+        s.Alchemy.NRC = expectedNrc;
+        return true;
+    }
+
+    private bool DoesRecipeSatisfyUnlockLocked(PlayerGameState s, MasterRecipeEntry entry)
+    {
+        var mode = Config.Global.RecipeUnlockMode;
+        if (mode == AoRecipeUnlockMode.Disabled || entry.RequiredMaterialDfs.Length == 0) return false;
+        if (entry.StoryGated && !s.ClearedQuestDfs.Contains(100001001)) return false;
+
+        if (entry.RcpType == 1 && entry.LrcpCharaDfs.Length > 0)
+        {
+            var ownedCharas = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
+            if (!entry.LrcpCharaDfs.Any(c => ownedCharas.Contains(c))) return false;
+        }
+
+        return mode == AoRecipeUnlockMode.AnyMaterial
+            ? entry.RequiredMaterialDfs.Any(d => s.ObtainedItemDfs.Contains(d))
+            : entry.RequiredMaterialDfs.All(d => s.ObtainedItemDfs.Contains(d));
+    }
+
+    private bool UnlockRecipesForObtainedItemsLocked(PlayerGameState s, IEnumerable<int> itemDfs)
+    {
+        s.ObtainedItemDfs ??= [];
+        var newlyAddedDfs = new List<int>();
+        foreach (var df in itemDfs)
+        {
+            if (df > 0 && s.ObtainedItemDfs.Add(df))
+            {
+                newlyAddedDfs.Add(df);
+            }
+            else if (df > 0)
+            {
+                newlyAddedDfs.Add(df);
+            }
+        }
+
+        if (newlyAddedDfs.Count == 0 || Config.Global.RecipeUnlockMode == AoRecipeUnlockMode.Disabled)
+        {
+            return false;
+        }
+
+        var catalog = GetMasterRecipeCatalog();
+        if (catalog.AllRecipes.Count == 0) return false;
+
+        var existingDfs = s.Recipes.Select(r => r.DF).ToHashSet();
+        var candidates = new Dictionary<int, MasterRecipeEntry>();
+        foreach (var matDf in newlyAddedDfs.Distinct())
+        {
+            if (!catalog.RecipesByMaterialDf.TryGetValue(matDf, out var list)) continue;
+            foreach (var entry in list)
+            {
+                if (!existingDfs.Contains(entry.Df))
+                {
+                    candidates[entry.Df] = entry;
+                }
+            }
+        }
+
+        var unlockedAny = false;
+        foreach (var entry in candidates.Values.OrderBy(e => e.Df))
+        {
+            if (!DoesRecipeSatisfyUnlockLocked(s, entry)) continue;
+            s.Recipes.Add(new RecipeInfoData
+            {
+                DF = entry.Df,
+                VL = 1,
+                NEW = 1,
+                NUM = 0,
+                GFDT = NowJstString()
+            });
+            unlockedAny = true;
+        }
+
+        if (unlockedAny)
+        {
+            SyncAlchemyRecipesLocked(s);
+        }
+        return unlockedAny;
+    }
+
+    private bool ReconcileRecipesLocked(PlayerGameState s)
+    {
+        var changed = RecordObtainedItemsFromInventoryLocked(s);
+        var starterMap = Config.StarterRecipes
+            .Where(r => r.UnlockOnStart)
+            .GroupBy(r => r.RecipeDf)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var catalog = GetMasterRecipeCatalog();
+        var removed = s.Recipes.RemoveAll(r =>
+            r.VL != 1
+            && r.NUM == 0
+            && !starterMap.ContainsKey(r.DF)
+            && !(catalog.RecipesByDf.TryGetValue(r.DF, out var entry) && DoesRecipeSatisfyUnlockLocked(s, entry)));
+        if (removed > 0) changed = true;
+
+        foreach (var sr in starterMap.Values.OrderBy(r => r.RecipeDf))
+        {
+            var existing = s.Recipes.FirstOrDefault(r => r.DF == sr.RecipeDf);
+            if (existing is null)
+            {
+                s.Recipes.Add(new RecipeInfoData
+                {
+                    DF = sr.RecipeDf,
+                    VL = sr.VisibilityLv,
+                    NEW = 1,
+                    NUM = 0,
+                    GFDT = string.Empty
+                });
+                changed = true;
+            }
+            else if (existing.VL != sr.VisibilityLv)
+            {
+                existing.VL = sr.VisibilityLv;
+                changed = true;
+            }
+        }
+
+        if (UnlockRecipesForObtainedItemsLocked(s, [.. s.ObtainedItemDfs]))
+        {
+            changed = true;
+        }
+
+        if (SyncAlchemyRecipesLocked(s))
+        {
+            changed = true;
+        }
+
+        return changed;
     }
 
     public AlchemyConfirmData ConfirmAlchemy(AlchemyConfirmRequest? req)
@@ -30,7 +214,7 @@ public sealed partial class PlayerStateService
         };
     }
 
-    public (AlchemyAlterData Data, AlchemyUserInfoData Alc, InventoryListData InvAdd, InventoryListData FullInv)
+    public (AlchemyAlterData Data, AlchemyUserInfoData Alc, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta, WealthListData Wealth)
         ExecuteAlchemy(PlayerAccount acc, AlchemyAlterRequest? req)
     {
         var g = Config.Global;
@@ -38,6 +222,7 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            s.Stats.TotalAlchemyCount++;
             if (req?.MAT is { Length: > 0 })
             {
                 var matIds = req.MAT.Select(m => m.ID).ToHashSet();
@@ -54,6 +239,7 @@ public sealed partial class PlayerStateService
             var crafted = CreateInventoryItem(++s.NextItemId, recipeDf, categ, qty: g.AlchemyDefaultQty, plc: 2);
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(crafted);
+            SyncInventoryCounts(s.Inventory);
 
             s.Alchemy.EXP += g.AlchemyExpPerCraft;
             while (s.Alchemy.EXP >= s.Alchemy.EXN)
@@ -75,12 +261,52 @@ public sealed partial class PlayerStateService
                 _db.MarkTutorialFinished(acc.Id, req.TUTO.DF);
             }
 
+            var invAdded = new List<InventoryInfoData> { crafted };
+            var changedQuests = new List<QuestDetailData>();
+            foreach (var q in s.Quests.ToList())
+            {
+                if (q.STT != (int)AoQuestState.Ordering) continue;
+                var hit = false;
+                foreach (var arr in new[] { q.GET, q.MIX })
+                {
+                    if (arr is null) continue;
+                    foreach (var cond in arr)
+                    {
+                        if (cond.NOW >= cond.BDR) continue;
+                        if (cond.DF != recipeDf && cond.DF != 0) continue;
+                        cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
+                        hit = true;
+                    }
+                }
+                if (!hit) continue;
+                if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
+                {
+                    foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                    {
+                        if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                    }
+                }
+                else if (changedQuests.All(x => x.DF != q.DF))
+                {
+                    changedQuests.Add(q);
+                }
+            }
+
+            foreach (var reconciled in ReconcileQuestsAndDegreesLocked(s))
+            {
+                if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
+            }
+
+            UnlockRecipesForObtainedItemsLocked(s, invAdded.Select(i => i.DF));
+            SyncAlchemyRecipesLocked(s);
             SaveLocked(acc.Id, s);
             return (
                 new AlchemyAlterData { GRT = 0, RNK_PT = 0 },
                 s.Alchemy,
-                MakeInvAdd(crafted),
-                s.Inventory
+                MakeInvAdd([.. invAdded]),
+                s.Inventory,
+                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                s.Wealth
             );
         }
     }
@@ -457,7 +683,7 @@ public sealed partial class PlayerStateService
         };
     }
 
-    public (ShopBuyData Data, InventoryListData InvAdd, InventoryListData FullInv, WealthListData Wealth)
+    public (ShopBuyData Data, InventoryListData InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc)
         BuyShopComItem(PlayerAccount acc, int shopDf, int sellId)
     {
         var catalog = Config.ShopCatalog;
@@ -483,9 +709,10 @@ public sealed partial class PlayerStateService
                 added.Add(item);
                 getItems.Add(new ShopBuyGetItemData { ID = item.ID, DF = item.DF, QTY = item.QTY, TRT = item.TRT, CNT = 1 });
             }
+            var alcUnlocked = UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
             SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
-            return (new ShopBuyData { GET = [.. getItems] }, MakeInvAdd([.. added]), s.Inventory, s.Wealth);
+            return (new ShopBuyData { GET = [.. getItems] }, MakeInvAdd([.. added]), s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
         }
     }
 }

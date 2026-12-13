@@ -6,6 +6,14 @@ using AOPrivateServer.Storage;
 
 namespace AOPrivateServer.Game;
 
+public sealed class PlayerQuestStats
+{
+    public int BattleWinCount { get; set; }
+    public int TotalKillCount { get; set; }
+    public int TotalGatherCount { get; set; }
+    public int TotalAlchemyCount { get; set; }
+}
+
 public sealed class PlayerGameState
 {
     public long NextItemId { get; set; } = 1000;
@@ -23,6 +31,12 @@ public sealed class PlayerGameState
     public Dictionary<int, List<SubEquipData>> SubEquips { get; set; } = new();
     public List<EquipFavoInfoData> EquipFavCd { get; set; } = [];
     public List<EquipFavoSubInfoData> EquipFavSub { get; set; } = [];
+    public HashSet<int> ClearedQuestDfs { get; set; } = [];
+    public Dictionary<int, int> QuestClearCounts { get; set; } = new();
+    public Dictionary<int, string> QuestLastClearedJst { get; set; } = new();
+    public Dictionary<int, int> UnlockedFlags { get; set; } = new();
+    public HashSet<int> ObtainedItemDfs { get; set; } = [];
+    public PlayerQuestStats Stats { get; set; } = new();
 }
 
 /// <summary>
@@ -90,6 +104,8 @@ public sealed partial class PlayerStateService
     private Dictionary<(int Family, int Lv), int>? _traitIdLookupCache;
     private Dictionary<int, string>? _gateNameLookupCache;
     private Dictionary<int, (int ReturnArea, int MaxFloor)>? _dungeonMasterLookupCache;
+    private MasterQuestCatalog? _masterQuestCatalog;
+    private MasterRecipeCatalog? _masterRecipeCatalog;
 
     private readonly Dictionary<long, PlayerGameState> _states = new();
     private readonly ConcurrentDictionary<long, int> _roomToArea = new();
@@ -128,10 +144,29 @@ public sealed partial class PlayerStateService
             _areaDetailLookupCache = null;
             _itemMasterLookupCache = null;
             _dungeonMasterLookupCache = null;
+            _masterQuestCatalog = null;
+            _masterRecipeCatalog = null;
         }
         _spawnTemplateCache.Clear();
+        _questEnemyTemplateCache.Clear();
         _spotKinds.Clear();
         _gimmickPrefabs.Clear();
+    }
+
+    private MasterQuestCatalog GetMasterQuestCatalog()
+    {
+        lock (_masterLock)
+        {
+            return _masterQuestCatalog ??= MasterQuestCatalog.Load(_masterDataDir);
+        }
+    }
+
+    private MasterRecipeCatalog GetMasterRecipeCatalog()
+    {
+        lock (_masterLock)
+        {
+            return _masterRecipeCatalog ??= MasterRecipeCatalog.Load(_masterDataDir);
+        }
     }
 
     private static string NowJstString() => DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss");
@@ -550,6 +585,7 @@ public sealed partial class PlayerStateService
         SyncInventoryCounts(inv);
 
         var recipes = snap.StarterRecipes
+            .Where(r => r.UnlockOnStart)
             .Select(r => new RecipeInfoData { DF = r.RecipeDf, VL = r.VisibilityLv, NEW = 1, NUM = 0, GFDT = string.Empty })
             .OrderBy(r => r.DF)
             .ToList();
@@ -564,7 +600,7 @@ public sealed partial class PlayerStateService
             .Select(StarterStateBuilder.MakeQuestFromConfig)
             .ToList();
 
-        return new PlayerGameState
+        var starter = new PlayerGameState
         {
             NextItemId = 1000,
             NextRoomId = 10000,
@@ -578,6 +614,10 @@ public sealed partial class PlayerStateService
             Presents = starterPresents,
             Quests = starterQuests
         };
+        RecordObtainedItemsFromInventoryLocked(starter);
+        SyncAlchemyRecipesLocked(starter);
+        ReconcileQuestsAndDegreesLocked(starter);
+        return starter;
     }
 
     private static PresentInfoData ToPresentInfoData(PresentTemplateRow p) => new()
@@ -624,7 +664,6 @@ public sealed partial class PlayerStateService
                 var loaded = JsonSerializer.Deserialize<PlayerGameState>(json, JsonOpts);
                 if (loaded is not null && loaded.Party.MMB is { Count: > 0 })
                 {
-                    loaded.Recipes.RemoveAll(r => r.DF == 10890001);
                     var presentPatched = false;
                     foreach (var p in loaded.Presents)
                     {
@@ -659,10 +698,18 @@ public sealed partial class PlayerStateService
                     loaded.EquipFavCd ??= [];
                     loaded.EquipFavSub ??= [];
                     loaded.EquipFavs ??= [];
+                    loaded.ClearedQuestDfs ??= [];
+                    loaded.QuestClearCounts ??= new();
+                    loaded.QuestLastClearedJst ??= new();
+                    loaded.UnlockedFlags ??= new();
+                    loaded.ObtainedItemDfs ??= [];
+                    loaded.Stats ??= new();
+
+                    var snap = Config;
+                    var questBackfilled = BackfillQuestProgressLocked(loaded, snap);
                     var missingRole = loaded.Party.MMB.Any(m => m.ROLE is null);
                     var equipOrExpPatched = false;
                     var byId = BuildItemLookupLocked(loaded);
-                    var snap = Config;
                     foreach (var mmb in loaded.Party.MMB)
                     {
                         var cleanEqu = SanitizeEquipModelLocked(loaded, mmb, mmb.EQU, null, isVisual: false);
@@ -696,7 +743,12 @@ public sealed partial class PlayerStateService
                         SyncEquipOwnershipLocked(loaded);
                     }
                     SyncMemberRolesLocked(loaded);
-                    if (presentPatched || missingRole || equipOrExpPatched)
+                    var questCountBefore = loaded.Quests.Count;
+                    if (ReconcileQuestsAndDegreesLocked(loaded).Count > 0 || loaded.Quests.Count != questCountBefore)
+                    {
+                        questBackfilled = true;
+                    }
+                    if (presentPatched || missingRole || equipOrExpPatched || questBackfilled)
                     {
                         SaveLocked(acc.Id, loaded);
                     }
@@ -784,6 +836,8 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            var countBefore = s.Quests.Count;
+            if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore) SaveLocked(acc.Id, s);
             return (
                 s.Party,
                 s.Inventory,
@@ -823,7 +877,13 @@ public sealed partial class PlayerStateService
 
     public QuestSummaryData GetQuestSummary(PlayerAccount acc)
     {
-        lock (_lock) return new QuestSummaryData { LIST = [.. GetOrLoadLocked(acc).Quests] };
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var countBefore = s.Quests.Count;
+            if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore) SaveLocked(acc.Id, s);
+            return new QuestSummaryData { LIST = [.. s.Quests] };
+        }
     }
 
     public QuestDetailData GetQuest(PlayerAccount acc, int df)
@@ -831,7 +891,14 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            return s.Quests.FirstOrDefault(q => q.DF == df) ?? s.Quests[0];
+            var existing = s.Quests.FirstOrDefault(q => q.DF == df);
+            if (existing is not null) return existing;
+            var catalog = GetMasterQuestCatalog();
+            if (catalog.QuestsByDf.TryGetValue(df, out var m))
+            {
+                return MasterQuestCatalog.BuildQuestDetail(m, (int)AoQuestState.Impossible, (int)AoQuestStep.BeforeOrder);
+            }
+            return new QuestDetailData { DF = df, STT = (int)AoQuestState.Impossible, STP = (int)AoQuestStep.BeforeOrder };
         }
     }
 

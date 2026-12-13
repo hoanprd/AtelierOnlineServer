@@ -32,6 +32,7 @@ Alchemy,AlchemyExpPerCraft,EXP giả kim nhận được mỗi lần điều ch�
 Alchemy,AlchemyNextExpMultiplier,Công thức EXN lên cấp giả kim tiếp theo = LV * hệ số này,3
 Alchemy,AlchemyDefaultQty,Phẩm chất mặc định của vật phẩm tạo ra khi xác nhận/điều chế,50
 Alchemy,AlchemyDefaultConfirmSkill,SkillDF mặc định hiển thị trong AlchemyConfirm.TRC,300102
+Alchemy,RecipeUnlockMode,Chế độ tự mở công thức giả kim khi nhặt đủ nguyên liệu (Disabled=0/AllMaterials=1/AnyMaterial=2),AllMaterials
 Forge,ForgeMag,Hệ số hiển thị trong Forge Info (INFO.MAG),1.0
 Forge,ForgeExpPerMaterial,EXP cộng thêm cho trang bị với mỗi nguyên liệu cường hóa (30),30
 Forge,ForgeDefaultLvCap,Giới hạn cấp cường hóa tối thiểu khi mở Forge/Quality (25),25

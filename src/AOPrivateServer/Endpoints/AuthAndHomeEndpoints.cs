@@ -434,6 +434,7 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var titles = stateSvc.BuildTitleMissions(account);
 
             var resp = new MissionTitleResponse
             {
@@ -441,9 +442,31 @@ public static class AuthAndHomeEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = []
+                API = titles
             };
-            ctx.Log($"    [RESP] MissionTitle -> ID={account.Id}, API=0");
+            ctx.Log($"    [RESP] MissionTitle -> ID={account.Id}, count={titles.Length}");
+            return AoEndpointContext.MsgPackResult(resp);
+        });
+
+        // 11f) POST /aoserver/nat/api/com/flag/Info
+        app.MapPost("/aoserver/nat/api/com/flag/Info", async (HttpRequest req) =>
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<FlagInfoRequest>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var flags = stateSvc.GetFlags(account, parsed?.DF);
+
+            var resp = new FlagInfoResponse
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                API = flags
+            };
+            ctx.Log($"    [RESP] FlagInfo -> ID={account.Id}, flags={flags.flags.Count}");
             return AoEndpointContext.MsgPackResult(resp);
         });
 
@@ -541,7 +564,7 @@ public static class AuthAndHomeEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var ids = parsed?.LIST?.Select(x => x.ID).ToArray() ?? [];
-            var (res, pnt, invAdd, wth, _) = stateSvc.ReceivePresents(account, ids);
+            var (res, pnt, invAdd, wth, _, alc) = stateSvc.ReceivePresents(account, ids);
             ctx.Log($"    [RESP] PresentReceive -> received={res.PRD.Count}, remaining={pnt.CNT}");
             return AoEndpointContext.MsgPackResult(new PresentReceiveResponse
             {
@@ -551,6 +574,7 @@ public static class AuthAndHomeEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
                 PNT = pnt,
+                ALC = alc,
                 INV_ADD = invAdd,
                 API = res
             });

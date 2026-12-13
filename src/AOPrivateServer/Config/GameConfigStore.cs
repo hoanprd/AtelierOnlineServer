@@ -211,6 +211,11 @@ public sealed class GameConfigStore : IDisposable
         var gachaBanners = LoadGachaBanners(TablePath("GachaBanner.csv"), ref tables);
         var gachaPools = LoadGachaPools(TablePath("GachaPool.csv"), ref tables);
         var dungeons = LoadDungeons(TablePath("DungeonConfig.csv"), ref tables);
+        var questPolicy = LoadQuestChapterPolicy(TablePath("QuestChapterPolicy.csv"), ref tables);
+        var degreeRules = LoadDegreeMissionRules(TablePath("DegreeMissionRules.csv"), ref tables);
+        var commissionPool = LoadCommissionPool(TablePath("CommissionPool.csv"), ref tables);
+        var questEnemySpawns = LoadQuestEnemySpawns(TablePath("QuestEnemySpawn.csv"), ref tables);
+        var sideQuestPrereqs = LoadSideQuestPrerequisites(TablePath("SideQuestPrerequisite.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -246,6 +251,11 @@ public sealed class GameConfigStore : IDisposable
             GachaBanners = gachaBanners,
             GachaPools = gachaPools,
             Dungeons = dungeons,
+            QuestChapterPolicy = questPolicy,
+            DegreeMissionRules = degreeRules,
+            CommissionPool = commissionPool,
+            QuestEnemySpawns = questEnemySpawns,
+            SideQuestPrerequisites = sideQuestPrereqs,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             AreaDetailOverrides = areaOv,
@@ -286,6 +296,11 @@ public sealed class GameConfigStore : IDisposable
                 GachaBanners = snapshot.GachaBanners,
                 GachaPools = snapshot.GachaPools,
                 Dungeons = snapshot.Dungeons,
+                QuestChapterPolicy = snapshot.QuestChapterPolicy,
+                DegreeMissionRules = snapshot.DegreeMissionRules,
+                CommissionPool = snapshot.CommissionPool,
+                QuestEnemySpawns = snapshot.QuestEnemySpawns,
+                SideQuestPrerequisites = snapshot.SideQuestPrerequisites,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
@@ -323,6 +338,17 @@ public sealed class GameConfigStore : IDisposable
             ? double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new FormatException($"[GlobalConfig.csv] '{k}': expected double, got '{s}'.")
             : def;
         string Str(string k, string def) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s) ? s : def;
+        TEnum EnumVal<TEnum>(string k, TEnum def) where TEnum : struct, Enum
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
+            if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv))
+            {
+                var obj = Enum.ToObject(typeof(TEnum), iv);
+                if (Enum.IsDefined(typeof(TEnum), obj)) return (TEnum)obj;
+            }
+            if (Enum.TryParse<TEnum>(s, ignoreCase: true, out var parsed) && Enum.IsDefined(typeof(TEnum), parsed)) return parsed;
+            throw new FormatException($"[GlobalConfig.csv] '{k}': invalid {typeof(TEnum).Name} '{s}'.");
+        }
         int[] IntArr(string k, int[] def)
         {
             if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
@@ -387,6 +413,7 @@ public sealed class GameConfigStore : IDisposable
             AlchemyNextExpMultiplier = Int("AlchemyNextExpMultiplier", d.AlchemyNextExpMultiplier),
             AlchemyDefaultQty = Int("AlchemyDefaultQty", d.AlchemyDefaultQty),
             AlchemyDefaultConfirmSkill = Int("AlchemyDefaultConfirmSkill", d.AlchemyDefaultConfirmSkill),
+            RecipeUnlockMode = EnumVal("RecipeUnlockMode", d.RecipeUnlockMode),
 
             ForgeMag = Dbl("ForgeMag", d.ForgeMag),
             ForgeExpPerMaterial = Int("ForgeExpPerMaterial", d.ForgeExpPerMaterial),
@@ -748,6 +775,7 @@ public sealed class GameConfigStore : IDisposable
                 r.TryGetNonEmptyString("Name", out var nm) ? nm : null,
                 r.TryGetNonEmptyString("Desc", out var desc) ? desc : null,
                 r.GetNullableInt("IsBoss"),
+                r.HasColumn("OnlyOnline") ? r.GetNullableInt("OnlyOnline") : null,
                 stats);
         }
         return dict;
@@ -824,6 +852,138 @@ public sealed class GameConfigStore : IDisposable
                 r.GetString("Meta")));
         }
         return list;
+    }
+
+    private static QuestChapterPolicyValues LoadQuestChapterPolicy(string path, ref int tableCount)
+    {
+        var def = new QuestChapterPolicyValues();
+        if (!File.Exists(path)) return def;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in tbl.Rows)
+        {
+            var key = r.GetString("Key");
+            if (!string.IsNullOrEmpty(key)) map[key] = r.GetString("Value");
+        }
+
+        int Int(string k, int d) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s)
+            ? int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
+                ? v
+                : throw new FormatException($"[QuestChapterPolicy.csv] '{k}': expected int, got '{s}'.")
+            : d;
+        bool Bool(string k, bool d)
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return d;
+            if (s is "1" || s.Equals("true", StringComparison.OrdinalIgnoreCase) || s.Equals("yes", StringComparison.OrdinalIgnoreCase)) return true;
+            if (s is "0" || s.Equals("false", StringComparison.OrdinalIgnoreCase) || s.Equals("no", StringComparison.OrdinalIgnoreCase)) return false;
+            throw new FormatException($"[QuestChapterPolicy.csv] '{k}': expected bool, got '{s}'.");
+        }
+
+        return new QuestChapterPolicyValues
+        {
+            MaxImplementedMainChapter = Int("MaxImplementedMainChapter", def.MaxImplementedMainChapter),
+            MaxImplementedSideChapter = Int("MaxImplementedSideChapter", def.MaxImplementedSideChapter),
+            EnableCharaQuests = Bool("EnableCharaQuests", def.EnableCharaQuests),
+            MaxActiveCommissions = Int("MaxActiveCommissions", def.MaxActiveCommissions),
+            AllowSoloOnlineBoss = Bool("AllowSoloOnlineBoss", def.AllowSoloOnlineBoss),
+            EnableOfficialExams = Bool("EnableOfficialExams", def.EnableOfficialExams),
+            DailyResetHourJst = Int("DailyResetHourJst", def.DailyResetHourJst)
+        };
+    }
+
+    private static List<DegreeMissionRuleRow> LoadDegreeMissionRules(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new DegreeMissionRuleRow(
+                r.GetInt("DegreeDF"),
+                r.GetInt("Step"),
+                r.GetEnum("MissionType", AoDegreeMissionType.Other),
+                r.GetInt("Rarity", 1),
+                r.GetEnum("MetricKind", AoDegreeMetricKind.None),
+                r.GetInt("TargetParam"),
+                r.GetInt("Border", 1),
+                r.GetString("NameOverride"),
+                r.GetString("DescOverride"),
+                r.GetItemTuples("RewardItems"),
+                r.GetWealthPairs("RewardWealth")))
+            .Where(x => x.DegreeDf > 0)
+            .ToList();
+    }
+
+    private static List<CommissionPoolRow> LoadCommissionPool(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new CommissionPoolRow(
+                r.GetInt("QuestDF"),
+                r.GetEnum("Group", AoQuestGroup.Normal),
+                r.GetEnum("Cycle", AoCommissionCycle.Anytime),
+                r.GetInt("UnlockMainChapter", 1),
+                r.GetInt("UnlockQuestDF"),
+                r.GetBool("Repeatable", true),
+                r.GetInt("SortOrder"),
+                r.GetBool("Enabled", true)))
+            .Where(x => x.QuestDf > 0)
+            .ToList();
+    }
+
+    private static List<QuestEnemySpawnRow> LoadQuestEnemySpawns(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new QuestEnemySpawnRow(
+                r.GetInt("QuestDF"),
+                r.GetInt("EnemyDF"),
+                r.GetInt("AreaID", 1),
+                r.GetInt("SpotPosID"),
+                r.GetDouble("X"),
+                r.GetDouble("Y"),
+                r.GetDouble("Z"),
+                r.GetDouble("RotY", 180.0),
+                r.GetInt("GuaranteedDropItemDF"),
+                r.GetInt("GuaranteedDropQty", 50),
+                r.GetInt("GuaranteedDropCount"),
+                r.GetBool("OnlyOnlineInOG")))
+            .Where(x => x.QuestDf > 0 || x.EnemyDf > 0)
+            .ToList();
+    }
+
+    private static Dictionary<int, int[]> LoadSideQuestPrerequisites(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, int[]>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var df = r.GetInt("QuestDF");
+            if (df <= 0) continue;
+            var rawReqs = r.GetString("RequiredQuestDFs");
+            if (string.IsNullOrEmpty(rawReqs))
+            {
+                dict[df] = [];
+                continue;
+            }
+            var parts = rawReqs.Split(['|', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var reqs = new int[parts.Length];
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out reqs[i]))
+                {
+                    throw r.FormatErr("RequiredQuestDFs", $"Expected QuestDF list separated by '|' or ';', bad token '{parts[i]}' in '{rawReqs}'.");
+                }
+            }
+            dict[df] = reqs;
+        }
+        return dict;
     }
 
     public void Dispose()

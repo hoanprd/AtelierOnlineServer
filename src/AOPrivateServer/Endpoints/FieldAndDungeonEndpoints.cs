@@ -157,7 +157,7 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, invAdd, _, qstDelta) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
+            var (data, invAdd, _, qstDelta, alc, wth) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
             var droppedSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
@@ -169,6 +169,8 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qstDelta,
+                WTH = wth,
+                ALC = alc,
                 INV_ADD = invAdd,
                 API = data
             });
@@ -184,7 +186,7 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, invAdd, qstDelta) = stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
+            var (data, invAdd, qstDelta, alc, wth) = stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
             var droppedSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
@@ -196,6 +198,8 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qstDelta,
+                WTH = wth,
+                ALC = alc,
                 INV_ADD = invAdd,
                 API = data
             });
@@ -211,8 +215,8 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, qstDelta) = stateSvc.NpcQuestTalk(account, parsed?.DF ?? 0);
-            ctx.Log($"    [RESP] NpcQuestTalk (DF={parsed?.DF}) -> QST={data.QST?.DF ?? 0}");
+            var (data, qstDelta, invAdd, wth, pty, alc) = stateSvc.NpcQuestTalk(account, parsed?.DF ?? 0);
+            ctx.Log($"    [RESP] NpcQuestTalk (QuestDF={parsed?.DF}) -> QST={data.QST?.DF ?? 0}");
             return AoEndpointContext.MsgPackResult(new QuestTalkResponse
             {
                 ERR = 0,
@@ -220,9 +224,14 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qstDelta,
+                WTH = wth,
+                PTY = pty,
+                ALC = alc,
+                INV_ADD = invAdd,
                 API = data
             });
         }
+        app.MapPost("/aoserver/nat/api/home/npc/quest/Talk", HandleNpcQuestTalk);
         app.MapPost("/aoserver/nat/api/explore/field/npc/quest/Talk", HandleNpcQuestTalk);
         app.MapPost("/aoserver/nat/api/explore/dungeon/npc/quest/Talk", HandleNpcQuestTalk);
         app.MapPost("/aoserver/nat/api/explore/village/npc/quest/Talk", HandleNpcQuestTalk);

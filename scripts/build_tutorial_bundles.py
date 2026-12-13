@@ -47,6 +47,7 @@ DEFAULT_ADV_EN_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\en\e
 DEFAULT_ADV_TW_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\tw\export\adv")
 DEFAULT_MUSICS_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\musics")
 DEFAULT_VOICES_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\voices")
+DEFAULT_MASTER_QUEST_JSON = DEFAULT_ADV_DIR.parent / "master" / "quest.json"
 DEFAULT_SPAWN_99 = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt")
 DEFAULT_TUTORIAL_IMG_DIR = Path(r"E:\PostGitHub\AO\Assets\Resources\tutorial")
 DEFAULT_BG_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\bg_texture")
@@ -2405,20 +2406,51 @@ def build_fsb5_pcm16_from_m4a(
     return build_silent_fsb5_pcm16(seed), 2208, 44100, False
 
 
+def _collect_ch12_quest_adv_folders(master_quest_json: Path) -> set[str]:
+    """Return lowercase ADV folder names used by Ch.1-2 Main/Side and starter Chara (1,3,4,5) quests."""
+    folders: set[str] = {
+        "sq_03_010", "sq_03_020", "sq_03_025", "sq_03_030", "sq_03_040",
+        "sq_04_010", "sq_04_020", "sq_04_030", "sq_04_035", "sq_04_040",
+        "sq_05_010", "sq_05_020", "sq_05_030", "sq_05_040",
+        "sq_06_010", "sq_06_020", "sq_06_030",
+        "sq_07_010", "sq_07_020",
+        "sq_08_010", "sq_08_020", "sq_08_030",
+    }
+    if not master_quest_json.exists():
+        return folders
+    try:
+        data = json.loads(master_quest_json.read_text(encoding="utf-8-sig"))
+        qlist = data.get("m_vList") or data.get("List") or []
+        for q in qlist:
+            cat = q.get("CATEG")
+            ch = q.get("CHAPTER")
+            chara = q.get("CHARA")
+            if (cat in (1, 2) and ch in (1, 2)) or (cat == 5 and chara in (1, 3, 4, 5)):
+                for npc in q.get("NPC_FD") or []:
+                    adv = (npc.get("ADV") or "").strip()
+                    if adv:
+                        folders.add(adv.lower())
+    except Exception as exc:
+        print(f"  [WARN] Could not parse quest.json for voice folders: {exc}")
+    return folders
+
+
 def build_adv_voice_bundles(
     cache_dir: Path,
     voices_dir: Path,
     out_dir: Path,
     vl_all_paths: dict[str, str],
     manifest: dict[str, dict],
+    master_quest_json: Path = DEFAULT_MASTER_QUEST_JSON,
 ) -> tuple[int, int]:
-    """Build real PCM16 AudioClip bundles from JP .m4a voices for missing Ch.1/Tutorial ADV entries."""
+    """Build real PCM16 AudioClip bundles from JP .m4a voices for Tutorial & Ch.1-2 Main/Side/Chara ADV entries."""
     tpl_path = cache_dir / md5_hex("Sound/Vo/ADV/MQ_28_040/hero_m_229.dat")
     if not tpl_path.exists():
         raise FileNotFoundError(f"Missing ADV voice template bundle: {tpl_path}")
     tpl_bytes = tpl_path.read_bytes()
 
     voice_map = {p.stem.lower(): p for p in voices_dir.glob("*.m4a")} if voices_dir.exists() else {}
+    ch12_adv_folders = _collect_ch12_quest_adv_folders(master_quest_json)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
     jobs: list[tuple[str, str, str, str, str, Path | None]] = []
@@ -2431,6 +2463,7 @@ def build_adv_voice_bundles(
         folder_low = parts[3].lower()
         if not (
             folder_low.startswith(("mq_01_", "mq_02_"))
+            or folder_low in ch12_adv_folders
             or not folder_low.startswith(("mq_", "cq_", "ev_", "lg_", "sq_", "sub_", "b_"))
         ):
             continue

@@ -44,6 +44,7 @@ public sealed record GlobalConfigValues
     public int AlchemyNextExpMultiplier { get; init; } = 3;
     public int AlchemyDefaultQty { get; init; } = 50;
     public int AlchemyDefaultConfirmSkill { get; init; } = 300102;
+    public AoRecipeUnlockMode RecipeUnlockMode { get; init; } = AoRecipeUnlockMode.AllMaterials;
 
     public double ForgeMag { get; init; } = 1.0;
     public int ForgeExpPerMaterial { get; init; } = 30;
@@ -272,7 +273,60 @@ public sealed record EnemyMasterOverrideRow(
     string? Name,
     string? Desc,
     int? IsBoss,
+    int? OnlyOnline,
     Dictionary<string, (double? B, double? M)> StatOverrides);
+
+public sealed record QuestChapterPolicyValues
+{
+    public int MaxImplementedMainChapter { get; init; } = 2;
+    public int MaxImplementedSideChapter { get; init; } = 2;
+    public bool EnableCharaQuests { get; init; } = true;
+    public int MaxActiveCommissions { get; init; } = 5;
+    public bool AllowSoloOnlineBoss { get; init; } = true;
+    public bool EnableOfficialExams { get; init; } = false;
+    public int DailyResetHourJst { get; init; } = 0;
+}
+
+public sealed record DegreeMissionRuleRow(
+    int DegreeDf,
+    int Step,
+    AoDegreeMissionType MissionType,
+    int Rarity,
+    AoDegreeMetricKind MetricKind,
+    int TargetParam,
+    int Border,
+    string NameOverride,
+    string DescOverride,
+    (int Df, int Cnt, int Qty, int Trt)[] RewardItems,
+    (int Df, int Amt)[] RewardWealth);
+
+public sealed record CommissionPoolRow(
+    int QuestDf,
+    AoQuestGroup Group,
+    AoCommissionCycle Cycle,
+    int UnlockMainChapter,
+    int UnlockQuestDf,
+    bool Repeatable,
+    int SortOrder,
+    bool Enabled);
+
+public sealed record QuestEnemySpawnRow(
+    int QuestDf,
+    int EnemyDf,
+    int AreaId,
+    int SpotPosId,
+    double X,
+    double Y,
+    double Z,
+    double RotY,
+    int GuaranteedDropItemDf,
+    int GuaranteedDropQty,
+    int GuaranteedDropCount,
+    bool OnlyOnlineInOg);
+
+public sealed record SideQuestPrerequisiteRow(
+    int QuestDf,
+    int[] RequiredQuestDfs);
 
 public sealed record ItemMasterOverrideRow(
     int ItemDf,
@@ -323,6 +377,12 @@ public sealed class GameConfigSnapshot
     public required IReadOnlyList<GachaBannerRow> GachaBanners { get; init; }
     public required IReadOnlyList<GachaPoolRow> GachaPools { get; init; }
     public required IReadOnlyDictionary<int, DungeonConfigRow> Dungeons { get; init; }
+
+    public QuestChapterPolicyValues QuestChapterPolicy { get; init; } = new();
+    public IReadOnlyList<DegreeMissionRuleRow> DegreeMissionRules { get; init; } = [];
+    public IReadOnlyList<CommissionPoolRow> CommissionPool { get; init; } = [];
+    public IReadOnlyList<QuestEnemySpawnRow> QuestEnemySpawns { get; init; } = [];
+    public IReadOnlyDictionary<int, int[]> SideQuestPrerequisites { get; init; } = new Dictionary<int, int[]>();
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }

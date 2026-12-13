@@ -352,12 +352,12 @@ def wait_for_log_pattern(
     offset = 0 if from_start else (start_offset if start_offset is not None else max(0, log_path.stat().st_size - 4096))
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        text = log_path.read_text(encoding="utf-8", errors="replace")
-        chunk = text[offset:] if offset < len(text) else ""
+        raw = log_path.read_bytes()
+        chunk = raw[offset:].decode("utf-8", errors="replace") if offset < len(raw) else ""
         for line in chunk.splitlines():
             if regex.search(line):
                 return line
-        offset = len(text)
+        offset = len(raw)
         time.sleep(0.25)
     return None
 
@@ -485,6 +485,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "smoke_login": "02_post_ch1_albus",
         "equipment_check": "02_post_ch1_albus",
         "albus_battle": "02_post_ch1_albus",
+        "side_quest_verify": "02_post_ch1_albus",
         "newgame_splash": "00_fresh_newgame",
     }
     if scenario not in checkpoint_map:
@@ -514,11 +515,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                 tap_screen(cfg, 480, 270, wait_s=2.0)  # Tap Title screen to enter opening
                 cap_screen(cfg, proof_dir / f"{scenario}_01.png")
         else:
-            line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=75.0, from_start=True)
-            if not line:
-                print("[RUN WARN] HomeEnter not reached automatically (title tap needed); tapping center...", file=sys.stderr)
-                tap_screen(cfg, 480, 270, wait_s=3.0)
-                line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=60.0, from_start=True)
+            line = wait_for_log_pattern(server_log, r"\[RESP\] (?:UserOauth|HomeEnter)", timeout_s=60.0, from_start=True)
+            if line and "HomeEnter" not in line:
+                time.sleep(3.5)
+                tap_screen(cfg, 480, 270, wait_s=2.0)
+                line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=15.0, from_start=True)
+                if not line:
+                    print("[RUN WARN] HomeEnter still pending after first title tap; retrying tap center...", file=sys.stderr)
+                    tap_screen(cfg, 480, 270, wait_s=2.0)
+                    line = wait_for_log_pattern(server_log, r"\[RESP\] HomeEnter", timeout_s=45.0, from_start=True)
             if not line:
                 print("[RUN FAIL] Did not reach HomeEnter", file=sys.stderr)
                 overall_rc = 1
@@ -532,6 +537,166 @@ def cmd_run(args: argparse.Namespace) -> int:
                 elif scenario == "albus_battle":
                     tap_screen(cfg, 480, 270, wait_s=1.0)
                     cap_screen(cfg, proof_dir / f"{scenario}_ready.png")
+                elif scenario == "side_quest_verify":
+                    wait_for_log_pattern(server_log, r"Quest2Summary|/api/home/quest2/Summary", timeout_s=15.0, from_start=True)
+                    time.sleep(1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_01_academy.png")
+
+                    # Complete OG First_UnlockChapter (eTutorial=46, UnlockChapter.asset)
+                    tap_screen(cfg, 480, 270, wait_s=1.5)  # Advance UnlockChapterADV_010
+                    tap_screen(cfg, 910, 355, wait_s=2.0)  # Tap Quest_Btn
+                    tap_screen(cfg, 175, 35, wait_s=1.8)   # Tap QuestType_Tab_1_Btn_01
+                    for _ in range(4):
+                        tap_screen(cfg, 820, 480, wait_s=0.9)  # Advance UnlockChapterADV_020
+                    tap_screen(cfg, 50, 32, wait_s=1.8)    # Tap Back_Btn -> opens 2-page Help popup
+                    for help_iter in range(6):
+                        if wait_for_log_pattern(server_log, r"TutorialFinish.*finishedDF=(?:45|46)", timeout_s=0.3, from_start=True):
+                            break
+                        if help_iter == 1:
+                            cap_screen(cfg, proof_dir / f"{scenario}_01b_help_popup.png")
+                        tap_screen(cfg, 745, 324, wait_s=0.9)  # 次へ> button on LESSON 1/2
+                        tap_screen(cfg, 905, 508, wait_s=1.5)  # 閉じる button on LESSON 2/2
+                        if wait_for_log_pattern(server_log, r"TutorialFinish.*finishedDF=(?:45|46)", timeout_s=0.3, from_start=True):
+                            break
+                        tap_screen(cfg, 820, 480, wait_s=0.5)  # Dismiss follow-up text if any
+                    time.sleep(2.0)
+
+                    # Open Quest Board -> capture Main tab (verify Ch.2 locked + 3 Degrees, no Ch.3) & Side tab (verify OG padlocks)
+                    tap_screen(cfg, 910, 355, wait_s=2.0)
+                    tap_screen(cfg, 175, 35, wait_s=1.2)
+                    cap_screen(cfg, proof_dir / f"{scenario}_02_main_tab.png")
+
+                    # Switch to Side Quest tab -> capture Side tab (verify OG padlocks)
+                    tap_screen(cfg, 330, 32, wait_s=1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_03_side_tab.png")
+
+                    # Select first Side Quest (200001001) & tap Accept (受注)
+                    tap_screen(cfg, 240, 165, wait_s=0.8)
+                    tap_screen(cfg, 650, 502, wait_s=1.2)
+                    start_line = wait_for_log_pattern(server_log, r"QuestStart|/api/home/quest2/Start", timeout_s=10.0, from_start=True)
+                    if not start_line:
+                        cap_screen(cfg, proof_dir / f"{scenario}_03b_accept_retry.png")
+                        tap_screen(cfg, 585, 502, wait_s=1.2)
+                        start_line = wait_for_log_pattern(server_log, r"QuestStart|/api/home/quest2/Start", timeout_s=10.0, from_start=True)
+                    if not start_line:
+                        print("[RUN FAIL] Did not receive QuestStart for 200001001", file=sys.stderr)
+                        overall_rc = 1
+                    time.sleep(1.8)
+                    cap_screen(cfg, proof_dir / f"{scenario}_04a_accepted.png")
+
+                    # Close Quest Board -> talk to Sorel in Academy (no Skip!)
+                    tap_screen(cfg, 50, 32, wait_s=2.0)
+                    cap_screen(cfg, proof_dir / f"{scenario}_04b_academy_sorel.png")
+                    tap_screen(cfg, 575, 360, wait_s=2.0)
+
+                    talk_line = wait_for_log_pattern(
+                        server_log,
+                        r"NpcQuestTalk|/api/home/npc/quest/Talk|/api/explore/field/npc/quest/Talk",
+                        timeout_s=15.0,
+                        from_start=True,
+                    )
+                    if not talk_line:
+                        cap_screen(cfg, proof_dir / f"{scenario}_04d_dialog_timeout.png")
+                        print("[RUN FAIL] Did not receive NpcQuestTalk for 200001001", file=sys.stderr)
+                        overall_rc = 1
+
+                    # Let SQ_03_010 voice bundles finish downloading, advance up to [015] eSELECTION
+                    time.sleep(2.5)
+                    for _ in range(22):
+                        tap_screen(cfg, 820, 480, wait_s=1.1)
+                    cap_screen(cfg, proof_dir / f"{scenario}_04c_selection.png")
+
+                    # Pick option #1 「いや、錬金術の方がすごいよ」 (480, 173), then complete remaining lines (no Skip!)
+                    tap_screen(cfg, 480, 173, wait_s=2.0)
+                    cap_screen(cfg, proof_dir / f"{scenario}_04d_after_choice.png")
+                    for _ in range(24):
+                        tap_screen(cfg, 820, 480, wait_s=1.2)
+
+                    time.sleep(2.5)
+                    tap_screen(cfg, 480, 480, wait_s=1.5)  # Tap OK on Quest CLEAR modal
+                    tap_screen(cfg, 480, 480, wait_s=1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_05_post_talk.png")
+
+                    # Re-open Quest Board -> verify Academy UI is responsive and check unlocked Side Quests
+                    tap_screen(cfg, 910, 355, wait_s=2.0)
+                    tap_screen(cfg, 330, 32, wait_s=1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_06_side_after_clear.png")
+
+                    # Accept 200001002 (魔法・錬金術論争2 - already selected in Side tab), leave Academy -> World Map -> Albus
+                    off_start = server_log.stat().st_size if server_log.exists() else 0
+                    tap_screen(cfg, 650, 502, wait_s=1.2)
+                    if not wait_for_log_pattern(server_log, r"QuestStart.*DF=200001002", timeout_s=10.0, start_offset=off_start):
+                        print("[RUN FAIL] Did not receive QuestStart for 200001002", file=sys.stderr)
+                        overall_rc = 1
+
+                    tap_screen(cfg, 50, 32, wait_s=1.8)  # Close Quest Board back to Academy
+                    off_gate = server_log.stat().st_size if server_log.exists() else 0
+                    tap_screen(cfg, 905, 485, wait_s=1.5)  # Tap でかける
+                    wait_for_log_pattern(server_log, r"/api/home/gate/Info|FieldEnter", timeout_s=15.0, start_offset=off_gate)
+                    time.sleep(2.5)
+
+                    # Dismiss First_MultiPlay LESSON popup (マルチプレイ① -> ②) if shown on first World Map visit
+                    for _ in range(5):
+                        if wait_for_log_pattern(server_log, r"TutorialFinish", timeout_s=0.3, start_offset=off_gate):
+                            break
+                        tap_screen(cfg, 745, 324, wait_s=0.9)  # 次へ> (1/2)
+                        tap_screen(cfg, 905, 508, wait_s=1.2)  # 閉じる (2/2)
+                    time.sleep(1.5)
+                    cap_screen(cfg, proof_dir / f"{scenario}_06b_worldmap.png")
+
+                    # Tap アカデミー正門前 inside エリアリスト (576, 175) or on map (298, 345), then confirm はい (585, 420)
+                    off_enter = server_log.stat().st_size if server_log.exists() else 0
+                    tap_screen(cfg, 576, 175, wait_s=1.2)
+                    tap_screen(cfg, 585, 420, wait_s=1.5)
+                    enter_line = wait_for_log_pattern(server_log, r"FieldEnter2|FieldEnter", timeout_s=8.0, start_offset=off_enter)
+                    if not enter_line:
+                        cap_screen(cfg, proof_dir / f"{scenario}_06c_arealist.png")
+                        tap_screen(cfg, 298, 345, wait_s=1.2)
+                        cap_screen(cfg, proof_dir / f"{scenario}_06d_after_pin.png")
+                        tap_screen(cfg, 585, 420, wait_s=1.5)
+                        enter_line = wait_for_log_pattern(server_log, r"FieldEnter2|FieldEnter", timeout_s=20.0, start_offset=off_enter)
+                    if not enter_line:
+                        print("[RUN WARN] FieldEnter not seen after AreaList / Map pin tap", file=sys.stderr)
+                    else:
+                        time.sleep(3.5)
+                        cap_screen(cfg, proof_dir / f"{scenario}_07a_albus_spawn.png")
+                        # Dismiss Albus first-visit LESSON popup (マルチプレイ①/②) before swiping
+                        time.sleep(1.5)
+                        for _ in range(2):
+                            tap_screen(cfg, 745, 324, wait_s=0.9)  # 次へ> (1/2)
+                            tap_screen(cfg, 905, 508, wait_s=1.0)  # 閉じる (2/2)
+                        time.sleep(1.5)
+
+                        # Leg 1: Walk south down courtyard past sign 10001 (-51, 0, -74) to z ~= -95
+                        swipe_screen(cfg, 480, 250, 505, 470, dur_ms=2100, wait_s=0.6)
+                        # Leg 2: Walk east along road toward apple tree / QuestArea 15001 (-17, 0, -98)
+                        swipe_screen(cfg, 380, 320, 680, 345, dur_ms=1700, wait_s=0.6)
+                        cap_screen(cfg, proof_dir / f"{scenario}_07_field_quest_area.png")
+
+                        # Step South-West into center-south of QuestArea 15001 ring (closer than 11005 north / 10001 west), then tap Action Button (890, 445)
+                        swipe_screen(cfg, 500, 290, 405, 415, dur_ms=260, wait_s=0.8)
+                        cap_screen(cfg, proof_dir / f"{scenario}_07b_after_walk.png")
+                        tap_screen(cfg, 890, 445, wait_s=2.0)
+                        ach_line = wait_for_log_pattern(server_log, r"QuestAchieve.*DF=200001002", timeout_s=3.5, start_offset=off_enter)
+                        if not ach_line:
+                            # If still slightly near 11005 north of center, step slightly South and tap Action Button once more
+                            swipe_screen(cfg, 480, 280, 480, 410, dur_ms=220, wait_s=0.7)
+                            tap_screen(cfg, 890, 445, wait_s=2.0)
+                        for _ in range(18):
+                            ach_line = wait_for_log_pattern(server_log, r"QuestAchieve.*DF=200001002", timeout_s=0.3, start_offset=off_enter)
+                            if ach_line:
+                                break
+                            tap_screen(cfg, 820, 480, wait_s=0.9)
+                        if not ach_line:
+                            ach_line = wait_for_log_pattern(server_log, r"QuestAchieve.*DF=200001002", timeout_s=8.0, start_offset=off_enter)
+                        if not ach_line:
+                            print("[RUN FAIL] Did not receive QuestAchieve for 200001002 on Albus field", file=sys.stderr)
+                            overall_rc = 1
+                        else:
+                            time.sleep(1.5)
+                            tap_screen(cfg, 480, 480, wait_s=1.2)
+                            tap_screen(cfg, 820, 480, wait_s=1.0)
+                        cap_screen(cfg, proof_dir / f"{scenario}_08_quest_area_clear.png")
 
         audit_rc = run_audit(log_dir)
         if audit_rc != 0:
@@ -590,7 +755,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_au.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
 
     p_run = sub.add_parser("run", help="Run built-in end-to-end scenario")
-    p_run.add_argument("scenario", choices=["smoke_login", "equipment_check", "newgame_splash", "albus_battle"])
+    p_run.add_argument("scenario", choices=["smoke_login", "equipment_check", "newgame_splash", "albus_battle", "side_quest_verify"])
     p_run.add_argument("--out-dir", default=str(DEFAULT_LOG_DIR / "proofs"))
     p_run.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
     p_run.add_argument("--build", action="store_true")

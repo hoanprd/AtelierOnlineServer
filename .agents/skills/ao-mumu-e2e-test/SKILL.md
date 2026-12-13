@@ -23,7 +23,7 @@ description: >-
 ```powershell
 python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py run smoke_login
 ```
-Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`.
+Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`, `side_quest_verify`.
 
 ### B. Custom Targeted Feature Verification
 1. **(If checkpoints missing or outdated)** Generate clean DB checkpoints:
@@ -59,3 +59,9 @@ Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_b
    ```powershell
    python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py stop --restore-db
    ```
+
+## 3. Scripted Execution & Windows Process Pitfalls
+
+- **Single-process `run` for automated flows:** Always put multi-step live verification inside `ao_e2e.py run <scenario>` (`NotificationTimeoutSeconds=180`) rather than calling `start` in one shell command and tapping in later commands — Windows `run_command` terminates non-daemon child processes spawned by finished commands.
+- **Post-Ch.1 Guide (`First_UnlockChapter`):** The `02_post_ch1_albus` checkpoint triggers Peppermint's unlock-condition tutorial, which closes its 2-page LESSON popup (`次へ>` `(745, 324)` -> `閉じる` `(905, 508)`) by sending `com/tuto/Finish` with `finishedDF=45` (not `46`).
+- **Always inspect proof PNGs visually** via `read_file` alongside `audit` — `EXIT=0` alone does not verify UI state if an ADB tap landed slightly off-timing.

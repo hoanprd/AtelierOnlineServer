@@ -1,0 +1,19 @@
+﻿//,QuestDF,EnemyDF,AreaID,SpotPosID,X,Y,Z,RotY,GuaranteedDropItemDF,GuaranteedDropQty,GuaranteedDropCount,OnlyOnlineInOG,Note
+Gõ // hoặc # để ẩn dòng,Mã Quest có điều kiện ENM,Mã EnemyDF trong enemy.json,ID khu vực (AreaID),PosID điểm spawn (0=dùng QuestDF/EnemyDF),Tọa độ X (SpawnList),Tọa độ Y (SpawnList),Tọa độ Z (SpawnList),Góc xoay Y,ItemDF chắc chắn rơi khi làm quest này (0=theo pool),Phẩm chất vật phẩm bảo đảm (QTY),Số lượng bảo đảm rơi,true=Boss bOnlyOnline=1 trong bản gốc OG,Ghi chú tham khảo
+,100002003,100002003,1,100002003,147,0,-90,200,0,0,0,false,Ch.2 Main 3 - 小屋の前をうろつくウォルフ
+,100002006,100002006,1,100002006,703,0,1183,180,0,0,0,false,Ch.2 Main 6 - ウォルフ
+,200001003,200001003,1,200001003,-5,0,-98,271,0,0,0,false,Ch.1 Side - 魔法・錬金術論争3 ウォルフ
+,200001008,200001008,1,200001008,-37,0,-89,200,10330002,50,1,false,Ch.1 Side - ソレルのお願い4 ぷにぷに？ (Bắt buộc rơi 10330002 cho 200001009)
+,200001013,200001013,1,200001013,9,0,-88,221,0,0,0,false,Ch.1 Side - 賢者アニス4 ウォルフ
+,200001016,200001016,1,200001016,-58,0,-79,139,0,0,0,false,Ch.1 Side - 度胸試し3 紫ぷに (Tuyển Anise)
+,200002003,200002003,1,200002003,1,0,-112,322,0,0,0,false,Ch.2 Side - クレソン、燃える3 グレイウーズ (Tuyển Cresson)
+,200002011,200002011,1,200002011,408,0,110,44,0,0,0,false,Ch.2 Side - 歴戦のタンドリオン？3 ウォルフ
+,200002012,200002012,1,200002012,-46,0,-39,180,0,0,0,true,Ch.2 Side - 災厄の魔物Lv5 (bOnlyOnline=1 OG -> Solo khi AllowSoloOnlineBoss=true)
+,500003009,500003009,10,500003009,40,2,-240,0,0,0,0,false,Chara Sorel 5.2 - インプ (SpawnList_10_001)
+,500003011,500003011,1,500003011,476,0,132,139,0,0,0,false,Chara Sorel 6.2 - ジャック・オー・ランタン
+,500004005,500004005,1,500004005,476,0,132,139,0,0,0,false,Chara Anise 2.3 - ゴブリン
+,500005003,500005003,1,500005003,45,0,-95,180,0,0,0,false,Chara Cresson 2.2 - ぷにぷに (Fallback: thiếu dòng trong SpawnList gốc)
+,500005007,500005007,1,500005007,476,0,132,139,0,0,0,false,Chara Cresson 4.2 - グレイウーズ
+,500005014,500005014,1,500005014,476,0,132,139,0,0,0,false,Chara Cresson 7.3 - ゴブリン
+,900000001,900000001,1,900000001,107,0,-131,180,0,0,0,true,Special - みんなで討伐 Lv5 (bOnlyOnline=1 OG)
+,900000002,900000002,1,900000002,390,0,140,180,0,0,0,true,Special - みんなで討伐 Lv10 (bOnlyOnline=1 OG)

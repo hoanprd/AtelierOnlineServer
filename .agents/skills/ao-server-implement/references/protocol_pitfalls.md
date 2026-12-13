@@ -28,3 +28,15 @@ Read before editing any DTO, Endpoint, or Starter/Progression state:
    - `PickSpot` Area 1: unbuffed low quality `10..34` (`85%` `1★`, `15%` low `2★`), Fairy Powder buffed `40..72`, tool durability decrements `QUA -= 1`.
 10. **`ReceivePresents` `PRD` semantics:**
     `PresentManager.CreateReceivedMessage` treats `PRD` entries as *failed* items (reason codes `97`, `113`, `99999`). Return empty `PRD = []` on success.
+11. **Main Chapter Leakage via `QuestMainListView` (`quest2/Summary`):**
+    `QuestMainListView__Init` sets `activeChapter = Clamp(Max(reachedChapters) + 1, 1, max)` from server `quest2/Summary`. Returning a locked Chapter `N` quest (`STT=1`, e.g. `100002001` before unlocking Ch.2) advances `Max + 1` and exposes Chapter `N+1` (e.g. Ch.3 `目覚めぬ少女`). Omit locked Main quests via `PruneIfLockedMain`.
+12. **Side Quest Padlocks (`QuestListView` + `SideQuestPrerequisite.csv`):**
+    `QuestListView` draws OG padlocks on locked Side Quest chains by checking which root/prerequisite quests are **omitted** from `quest2/Summary`. Define prerequisites data-driven in `config/table/SideQuestPrerequisite.csv`.
+13. **ADV Voice Bundle Omission Hang (`Sound_Manager.DownloadVoice`):**
+    If any `Sound/Vo/ADV/<folder>/*` bundle referenced by an active ADV (like `SQ_03_010` `[018] eVOICE_ADV_PLAYER`) is omitted from `version.dat`, `AssetBundleManager.Get == null` throws NRE before clearing `m_sLoadADVVoice`, leaving `IsPlayADVVoice() == true` and hanging the dialogue until Skip. Keep Ch.1–2 Main, `SQ_*`, and starter `CQ_*` ADV voices built in `scripts/build_tutorial_bundles.py`.
+14. **Quest `RNK_PT` Reward, Inventory Sync & `StartQuest` `INV_ADD`:**
+    Grant `MasterQuestEntry.RnkPt` (`RNK_PT`) to Wealth `DF=9999` (`アカデミーポイント`), call `SyncInventoryCounts(s.Inventory)` after item rewards, and return non-null `INV_ADD` from `home/quest2/Start` if a `GET` quest auto-completes on accept.
+15. **`DegreeMissionInfo` Field Semantics (`com/mission/Title` & `QuestUnlockCondition`):**
+    In `exportAOJP.c` (`QuestUnlockCondition__Init`, `DegreeMissionInfo__IsAchieve`, `MissionBar__Init`): `NOW` (`+0x0C`) is the **achieved step index** (`0, 1, 2, ...` compared against `UNLOCK[].STP` — e.g. `1` triggers red `✓ CLEAR`), `NXT` (`+0x10`) is the **active/next step index** passed to `MasterDegree.Find(DF, NXT)` (`IsAchieve` checks `NOW == NXT`), and `CNT` (`+0x20`) is the raw progress count (`"{CNT}/{BDR}"`, with `CMP` as `%` fallback). Never put raw counts into `NOW`.
+16. **Field `TYPE=5012` (`Place`) `QuestArea` Requires `FieldData.GIM` Type 12 Entries:**
+    `Game_Spawner_Manager__UpdateLatestQuest` looks up `MasterQuest.ARA[0].DF` (`15001`, etc., `SpawnList` Type 12 `eSpawnerKind.QuestArea`) inside `FieldData.GIM` via `GetGimmickSpot_Pos` / `GetGimmickSpot_No`. `ParseSpawnListForArea` must emit Type 12 spots as `GimmickSpotData { NO = pos, POS = pos, DF = 0, STA = 0 }` with `OC_*=1, WEA_*=1, KILL=0` so the glowing blue ring, `!` badge, and Action Button interaction appear on the field.

@@ -8,66 +8,554 @@ public sealed partial class PlayerStateService
 {
     #region Quests, Party, Presents
 
-    public (QuestStartData Data, QuestSummaryData? QuestDelta) StartQuest(PlayerAccount acc, int questDf, int tutoDf)
+    private bool BackfillQuestProgressLocked(PlayerGameState s, GameConfigSnapshot snap)
+    {
+        var changed = false;
+        var catalog = GetMasterQuestCatalog();
+
+        if (ReconcileRecipesLocked(s)) changed = true;
+
+        foreach (var q in s.Quests)
+        {
+            if (q.STT == (int)AoQuestState.Achieve || q.CLR == 1)
+            {
+                if (s.ClearedQuestDfs.Add(q.DF)) changed = true;
+                if (!s.QuestClearCounts.ContainsKey(q.DF))
+                {
+                    s.QuestClearCounts[q.DF] = Math.Max(1, q.CC);
+                    changed = true;
+                }
+            }
+            if (catalog.QuestsByDf.TryGetValue(q.DF, out var m))
+            {
+                var beforeDesc = q.DESC;
+                var beforeTl = q.TL;
+                var cc = Math.Max(q.CC, s.QuestClearCounts.GetValueOrDefault(q.DF, 0));
+                var lc = string.IsNullOrEmpty(q.LC) ? s.QuestLastClearedJst.GetValueOrDefault(q.DF, string.Empty) : q.LC;
+                MasterQuestCatalog.BuildQuestDetail(m, q.STT, q.STP, cc, lc, q);
+                if (!string.Equals(beforeDesc, q.DESC, StringComparison.Ordinal)
+                    || !string.Equals(beforeTl, q.TL, StringComparison.Ordinal))
+                {
+                    changed = true;
+                }
+            }
+            else if (!string.IsNullOrEmpty(q.TL) && !DateTime.TryParse(q.TL, out _))
+            {
+                q.TL = string.Empty;
+                changed = true;
+            }
+        }
+
+        foreach (var clearedDf in s.ClearedQuestDfs)
+        {
+            if (catalog.QuestsByDf.TryGetValue(clearedDf, out var m))
+            {
+                foreach (var flg in m.FlagsOn)
+                {
+                    if (s.UnlockedFlags.GetValueOrDefault(flg, 0) <= 0)
+                    {
+                        s.UnlockedFlags[flg] = 1;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    private List<QuestDetailData> ReconcileQuestsAndDegreesLocked(PlayerGameState s)
+    {
+        var delta = new List<QuestDetailData>();
+        var catalog = GetMasterQuestCatalog();
+        var policy = Config.QuestChapterPolicy;
+        var byDf = s.Quests.ToDictionary(q => q.DF);
+
+        QuestDetailData? UpsertQuest(MasterQuestEntry m, int targetStt, int targetStp)
+        {
+            if (byDf.TryGetValue(m.Df, out var existing))
+            {
+                var sttBefore = existing.STT;
+                var cc = Math.Max(existing.CC, s.QuestClearCounts.GetValueOrDefault(m.Df, 0));
+                var lc = string.IsNullOrEmpty(existing.LC)
+                    ? s.QuestLastClearedJst.GetValueOrDefault(m.Df, string.Empty)
+                    : existing.LC;
+
+                MasterQuestCatalog.BuildQuestDetail(m, existing.STT, existing.STP, cc, lc, existing);
+
+                if (existing.STT == (int)AoQuestState.Impossible && targetStt == (int)AoQuestState.Orderable)
+                {
+                    existing.STT = (int)AoQuestState.Orderable;
+                    existing.STP = (int)AoQuestStep.BeforeOrder;
+                    existing.CLR = 0;
+                    delta.Add(existing);
+                }
+                else if (existing.STT == (int)AoQuestState.Orderable && targetStt == (int)AoQuestState.Impossible)
+                {
+                    existing.STT = (int)AoQuestState.Impossible;
+                    existing.STP = (int)AoQuestStep.BeforeOrder;
+                    delta.Add(existing);
+                }
+                else if (existing.STT != sttBefore)
+                {
+                    delta.Add(existing);
+                }
+                return existing;
+            }
+
+            var isCleared = s.ClearedQuestDfs.Contains(m.Df) && !IsRepeatableQuestLocked(m.Df);
+            var stt = isCleared ? (int)AoQuestState.Achieve : targetStt;
+            var stp = isCleared ? (int)AoQuestStep.OnAchieve : targetStp;
+            var detail = MasterQuestCatalog.BuildQuestDetail(
+                m,
+                stt,
+                stp,
+                s.QuestClearCounts.GetValueOrDefault(m.Df, 0),
+                s.QuestLastClearedJst.GetValueOrDefault(m.Df, string.Empty));
+            s.Quests.Add(detail);
+            byDf[detail.DF] = detail;
+            delta.Add(detail);
+            return detail;
+        }
+
+        void PruneIfLockedOrderable(int df)
+        {
+            if (byDf.TryGetValue(df, out var oldQ) && oldQ.STT == (int)AoQuestState.Orderable && oldQ.CC == 0)
+            {
+                s.Quests.Remove(oldQ);
+                byDf.Remove(oldQ.DF);
+            }
+        }
+
+        void PruneIfLockedMain(int df)
+        {
+            if (byDf.TryGetValue(df, out var oldQ)
+                && (oldQ.STT == (int)AoQuestState.Impossible
+                    || (oldQ.STT == (int)AoQuestState.Orderable && oldQ.CC == 0)))
+            {
+                s.Quests.Remove(oldQ);
+                byDf.Remove(oldQ.DF);
+            }
+        }
+
+        // 1. Main quests (CATEG = 1): omit locked Main quests until prev + unlock Degrees are satisfied,
+        // so QuestMainListView computes Clamp(Max(reachedChapters) + 1) cleanly without exposing Ch.(N+1).
+        foreach (var m in catalog.AllQuests
+            .Where(q => q.Categ == (int)AoQuestCategory.Main && !q.Invisible && q.Chapter >= 1 && q.Chapter <= policy.MaxImplementedMainChapter)
+            .OrderBy(q => q.Chapter).ThenBy(q => q.QuestNo).ThenBy(q => q.QuestSubNo).ThenBy(q => q.Df))
+        {
+            if (m.PrevQuestDf > 0 && !s.ClearedQuestDfs.Contains(m.PrevQuestDf))
+            {
+                PruneIfLockedMain(m.Df);
+                continue;
+            }
+
+            var degreesOk = m.Unlocks.All(u => IsDegreeSatisfiedLocked(s, u.DegreeDf, u.Step));
+            var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
+            if (!degreesOk || !onlineOk)
+            {
+                PruneIfLockedMain(m.Df);
+                continue;
+            }
+            UpsertQuest(m, (int)AoQuestState.Orderable, (int)AoQuestStep.BeforeOrder);
+        }
+
+        // 2. Side quests (CATEG = 2): enforce both intra-chain PrevQuestDf and SideQuestPrerequisite.csv
+        // so locked chains remain omitted until unlocked (showing OG padlocks in QuestListView).
+        foreach (var m in catalog.AllQuests
+            .Where(q => q.Categ == (int)AoQuestCategory.Side && !q.Invisible && q.Chapter >= 1 && q.Chapter <= policy.MaxImplementedSideChapter)
+            .OrderBy(q => q.Chapter).ThenBy(q => q.QuestNo).ThenBy(q => q.QuestSubNo).ThenBy(q => q.Df))
+        {
+            var prevOk = m.PrevQuestDf <= 0 || s.ClearedQuestDfs.Contains(m.PrevQuestDf);
+            var sideReqsOk = !Config.SideQuestPrerequisites.TryGetValue(m.Df, out var extraReqs)
+                || extraReqs.All(reqDf => reqDf <= 0 || s.ClearedQuestDfs.Contains(reqDf));
+            var degreesOk = m.Unlocks.All(u => IsDegreeSatisfiedLocked(s, u.DegreeDf, u.Step));
+            var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
+            if (!prevOk || !sideReqsOk || !degreesOk || !onlineOk)
+            {
+                PruneIfLockedOrderable(m.Df);
+                continue;
+            }
+            UpsertQuest(m, (int)AoQuestState.Orderable, (int)AoQuestStep.BeforeOrder);
+        }
+
+        // 3. Character quests (CATEG = 5; unlocked after tutorial clear 100001001)
+        if (policy.EnableCharaQuests && s.ClearedQuestDfs.Contains(100001001))
+        {
+            var ownedCharas = (s.Party.MMB ?? []).Select(p => p.DF).ToHashSet();
+            foreach (var m in catalog.AllQuests
+                .Where(q => q.Categ == (int)AoQuestCategory.Chara && !q.Invisible && ownedCharas.Contains(q.Chara))
+                .OrderBy(q => q.Chara).ThenBy(q => q.QuestNo).ThenBy(q => q.QuestSubNo).ThenBy(q => q.Df))
+            {
+                if (m.PrevQuestDf > 0 && !s.ClearedQuestDfs.Contains(m.PrevQuestDf)) continue;
+
+                var degreesOk = m.Unlocks.All(u => IsDegreeSatisfiedLocked(s, u.DegreeDf, u.Step));
+                var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
+                var targetStt = (degreesOk && onlineOk) ? (int)AoQuestState.Orderable : (int)AoQuestState.Impossible;
+                if (targetStt == (int)AoQuestState.Orderable || byDf.ContainsKey(m.Df))
+                {
+                    UpsertQuest(m, targetStt, (int)AoQuestStep.BeforeOrder);
+                }
+            }
+        }
+        else
+        {
+            foreach (var charaDf in s.Quests
+                .Where(q => q.CATEG == (int)AoQuestCategory.Chara && q.STT == (int)AoQuestState.Orderable && q.CC == 0)
+                .Select(q => q.DF)
+                .ToList())
+            {
+                PruneIfLockedOrderable(charaDf);
+            }
+        }
+
+        // 4. Commission / Special / Official Exam pool (CommissionPool.csv)
+        var highestUnlockedMainCh = Math.Max(1, s.Quests
+            .Where(q => q.CATEG == (int)AoQuestCategory.Main && q.STT >= (int)AoQuestState.Orderable)
+            .Select(q => catalog.QuestsByDf.TryGetValue(q.DF, out var mm) ? mm.Chapter : 1)
+            .DefaultIfEmpty(1)
+            .Max());
+
+        foreach (var poolRow in Config.CommissionPool.OrderBy(r => r.SortOrder))
+        {
+            if (!poolRow.Enabled
+                || !catalog.QuestsByDf.TryGetValue(poolRow.QuestDf, out var m)
+                || m.Invisible
+                || (m.Categ == (int)AoQuestCategory.SubExtra && !policy.EnableOfficialExams)
+                || poolRow.UnlockMainChapter > highestUnlockedMainCh
+                || (poolRow.UnlockQuestDf > 0 && !s.ClearedQuestDfs.Contains(poolRow.UnlockQuestDf)))
+            {
+                PruneIfLockedOrderable(poolRow.QuestDf);
+                continue;
+            }
+
+            var targetStt = IsOnlineOnlyBlockedLocked(m, policy)
+                ? (int)AoQuestState.Impossible
+                : (int)AoQuestState.Orderable;
+            if (targetStt == (int)AoQuestState.Orderable || byDf.ContainsKey(m.Df))
+            {
+                UpsertQuest(m, targetStt, (int)AoQuestStep.BeforeOrder);
+            }
+        }
+
+        return delta;
+    }
+
+    private bool IsOnlineOnlyBlockedLocked(MasterQuestEntry m, QuestChapterPolicyValues policy)
+    {
+        if (policy.AllowSoloOnlineBoss) return false;
+        if (m.Challenge) return true;
+        return Config.QuestEnemySpawns.Any(sp => sp.QuestDf == m.Df && sp.OnlyOnlineInOg);
+    }
+
+    private bool IsRepeatableQuestLocked(int questDf) =>
+        Config.CommissionPool.Any(c => c.QuestDf == questDf && c.Repeatable && c.Enabled);
+
+    private int GetQuestGroupLocked(int questDf)
+    {
+        if (GetMasterQuestCatalog().QuestsByDf.TryGetValue(questDf, out var m) && m.Group > 0) return m.Group;
+        var row = Config.CommissionPool.FirstOrDefault(c => c.QuestDf == questDf);
+        return row is not null ? (int)row.Group : 0;
+    }
+
+    private static int GetWealthAmountLocked(PlayerGameState s, int df)
+    {
+        var entry = s.Wealth.LIST?.FirstOrDefault(w => w.DF == df);
+        if (entry?.CHG is null) return 0;
+        return entry.CHG.PRC + entry.CHG.GVN;
+    }
+
+    private static bool TrySpendWealthLocked(PlayerGameState s, int df, int amount)
+    {
+        if (amount <= 0) return true;
+        var entry = s.Wealth.LIST?.FirstOrDefault(w => w.DF == df);
+        if (entry?.CHG is null) return false;
+        var total = entry.CHG.PRC + entry.CHG.GVN;
+        if (total < amount) return false;
+
+        var rem = amount;
+        var fromGvn = Math.Min(entry.CHG.GVN, rem);
+        entry.CHG.GVN -= fromGvn;
+        rem -= fromGvn;
+        if (rem > 0)
+        {
+            entry.CHG.PRC = Math.Max(0, entry.CHG.PRC - rem);
+        }
+        return true;
+    }
+
+    private List<QuestDetailData> CompleteQuestLocked(
+        PlayerAccount? acc,
+        PlayerGameState s,
+        QuestDetailData q,
+        List<InventoryInfoData>? invAddItems,
+        out bool partyChanged)
+    {
+        partyChanged = false;
+        var changed = new List<QuestDetailData>();
+        var catalog = GetMasterQuestCatalog();
+        catalog.QuestsByDf.TryGetValue(q.DF, out var master);
+        var isRepeatable = IsRepeatableQuestLocked(q.DF);
+        var alreadyDoneOnce = (q.STT == (int)AoQuestState.Achieve || q.CLR == 1) && !isRepeatable;
+
+        if (!alreadyDoneOnce)
+        {
+            s.ClearedQuestDfs.Add(q.DF);
+            var cc = s.QuestClearCounts.GetValueOrDefault(q.DF, 0) + 1;
+            s.QuestClearCounts[q.DF] = cc;
+            var lc = NowJstString();
+            s.QuestLastClearedJst[q.DF] = lc;
+            MasterQuestCatalog.FillAllConditionsNow(q);
+
+            s.Inventory.RCK ??= [];
+            if (master is not null)
+            {
+                foreach (var r in master.RewardItems)
+                {
+                    var n = Math.Max(1, r.Cnt);
+                    for (var i = 0; i < n; i++)
+                    {
+                        var item = CreateInventoryItem(++s.NextItemId, r.Df, GetItemCategory(r.Df), qty: Math.Max(1, r.Qty), plc: 2, trt: r.Trt);
+                        s.Inventory.RCK.Add(item);
+                        invAddItems?.Add(item);
+                    }
+                }
+                foreach (var w in master.RewardWealth)
+                {
+                    AddWealthLocked(s, w.Df, w.Cnt);
+                }
+                if (master.RnkPt > 0)
+                {
+                    // RNK_PT in master quest.json is Academy Points (Wealth DF = 9999)
+                    AddWealthLocked(s, 9999, master.RnkPt);
+                }
+                foreach (var flg in master.FlagsOn)
+                {
+                    s.UnlockedFlags[flg] = 1;
+                }
+                SyncInventoryCounts(s.Inventory);
+            }
+            else
+            {
+                var qCfg = Config.Quests.FirstOrDefault(x => x.QuestDf == q.DF);
+                if (qCfg is not null)
+                {
+                    foreach (var (df, cnt, qty, trt) in qCfg.RewardItems)
+                    {
+                        var n = Math.Max(1, cnt);
+                        for (var i = 0; i < n; i++)
+                        {
+                            var item = CreateInventoryItem(++s.NextItemId, df, GetItemCategory(df), qty: Math.Max(1, qty), plc: 2, trt: trt);
+                            s.Inventory.RCK.Add(item);
+                            invAddItems?.Add(item);
+                        }
+                    }
+                    foreach (var (wDf, amt) in qCfg.RewardWealth)
+                    {
+                        AddWealthLocked(s, wDf, amt);
+                    }
+                    SyncInventoryCounts(s.Inventory);
+                }
+            }
+
+            if (RecruitCompanionForQuestLocked(s, q.DF, master?.PartyIn ?? 0))
+            {
+                partyChanged = true;
+            }
+
+            if (acc is not null)
+            {
+                var qCfg = Config.Quests.FirstOrDefault(x => x.QuestDf == q.DF);
+                if (qCfg is { GrantPresentId: > 0 } && s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
+                {
+                    var pTpl = Config.Presents.FirstOrDefault(p => p.PresentId == qCfg.GrantPresentId);
+                    if (pTpl is not null)
+                    {
+                        s.Presents.Add(ToPresentInfoData(pTpl));
+                    }
+                }
+            }
+
+            if (isRepeatable)
+            {
+                q.STT = (int)AoQuestState.Orderable;
+                q.STP = (int)AoQuestStep.BeforeOrder;
+                q.CLR = 0;
+                q.CC = cc;
+                q.LC = lc;
+                MasterQuestCatalog.ResetQuestConditionsNow(q);
+            }
+            else
+            {
+                q.STT = (int)AoQuestState.Achieve;
+                q.STP = (int)AoQuestStep.OnAchieve;
+                q.CLR = 1;
+                q.CC = cc;
+                q.LC = lc;
+            }
+            changed.Add(q);
+        }
+
+        foreach (var unlocked in ReconcileQuestsAndDegreesLocked(s))
+        {
+            if (changed.All(x => x.DF != unlocked.DF))
+            {
+                changed.Add(unlocked);
+            }
+        }
+        if (invAddItems is { Count: > 0 })
+        {
+            UnlockRecipesForObtainedItemsLocked(s, invAddItems.Select(i => i.DF));
+        }
+        if (partyChanged || q.DF == 100001001)
+        {
+            ReconcileRecipesLocked(s);
+        }
+        return changed;
+    }
+
+    public (QuestStartData? Data, QuestSummaryData? QuestDelta, WealthListData Wealth, InventoryListData? InvAdd, int Err) StartQuest(
+        PlayerAccount acc,
+        int questDf,
+        int tutoDf)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            ReconcileQuestsAndDegreesLocked(s);
             var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
-            if (q is not null && q.STT < 3)
+            if (q is null || q.STT == (int)AoQuestState.Impossible || q.STT == (int)AoQuestState.Achieve)
             {
-                q.STT = 3;
-                q.STP = 2;
+                if (tutoDf > 0) _db.MarkTutorialFinished(acc.Id, tutoDf);
+                return (null, null, s.Wealth, null, 1);
             }
+
+            var invAdded = new List<InventoryInfoData>();
+            var changed = new List<QuestDetailData>();
+            if (q.STT != (int)AoQuestState.Ordering)
+            {
+                var grp = GetQuestGroupLocked(q.DF);
+                if (q.CATEG == (int)AoQuestCategory.SubNormal && grp == (int)AoQuestGroup.Normal)
+                {
+                    var activeCommCount = s.Quests.Count(x =>
+                        x.DF != q.DF
+                        && x.CATEG == (int)AoQuestCategory.SubNormal
+                        && GetQuestGroupLocked(x.DF) == (int)AoQuestGroup.Normal
+                        && x.STT == (int)AoQuestState.Ordering);
+                    if (activeCommCount >= Config.QuestChapterPolicy.MaxActiveCommissions)
+                    {
+                        return (null, null, s.Wealth, null, 1);
+                    }
+                }
+
+                if (q.CST?.WTH is { DF: > 0, CNT: > 0 } costWth)
+                {
+                    if (!TrySpendWealthLocked(s, costWth.DF, costWth.CNT))
+                    {
+                        return (null, null, s.Wealth, null, 1);
+                    }
+                }
+
+                q.STT = (int)AoQuestState.Ordering;
+                q.STP = (int)AoQuestStep.TryTarget;
+                MasterQuestCatalog.ResetQuestConditionsNow(q);
+                UpdateGetConditionsFromInventoryLocked(s, q);
+                changed.Add(q);
+
+                if (q.GET is { Length: > 0 } && MasterQuestCatalog.AreAllConditionsSatisfied(q))
+                {
+                    foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                    {
+                        if (changed.All(x => x.DF != d.DF)) changed.Add(d);
+                    }
+                }
+            }
+
             if (tutoDf > 0)
             {
                 _db.MarkTutorialFinished(acc.Id, tutoDf);
             }
             SaveLocked(acc.Id, s);
 
-            var chosen = q ?? s.Quests[0];
             var startData = new QuestStartData
             {
                 QST = new QuestInfoData
                 {
-                    DF = chosen.DF,
-                    NAME = chosen.NAME,
-                    DESC = chosen.DESC,
+                    DF = q.DF,
+                    NAME = q.NAME,
+                    DESC = q.DESC,
                     ST = NowJstString(),
                     LT = string.Empty
                 }
             };
-            QuestSummaryData? questDelta = q is not null ? new QuestSummaryData { LIST = [q] } : null;
-            return (startData, questDelta);
+            QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
+            var invAddPayload = invAdded.Count > 0 ? MakeInvAdd([.. invAdded]) : null;
+            return (startData, questDelta, s.Wealth, invAddPayload, 0);
         }
     }
 
-    public (QuestDeliverData Data, QuestSummaryData QuestDelta, WealthListData Wealth, InventoryListData Inventory)
+    public (QuestDeliverData? Data, QuestSummaryData? QuestDelta, WealthListData Wealth, InventoryListData Inventory, InventoryListData InvAdd, PartyInfoData? Party, PresentListData Presents, AlchemyUserInfoData? Alc, int Err)
         DeliverQuest(PlayerAccount acc, int questDf, long[] itemIds)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            if (itemIds.Length > 0)
+            var recipesBefore = s.Recipes.Count;
+            var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
+            if (q is null || q.STT != (int)AoQuestState.Ordering)
             {
-                var set = itemIds.ToHashSet();
-                s.Inventory.RCK?.RemoveAll(i => set.Contains(i.ID));
-                s.Inventory.CON?.RemoveAll(i => set.Contains(i.ID));
+                return (null, null, s.Wealth, s.Inventory, MakeInvAdd([]), null, new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }, null, 1);
             }
-            var q = s.Quests.FirstOrDefault(x => x.DF == questDf) ?? s.Quests[0];
-            if (q.DLV is { Length: > 0 })
+
+            var requestedSet = itemIds.Where(id => id > 0).ToHashSet();
+            var toRemoveIds = new HashSet<long>();
+            var equippedIds = (s.Inventory.EQU ?? [])
+                .Select(i => i.ID)
+                .ToHashSet();
+
+            var pool = (s.Inventory.RCK ?? [])
+                .Concat(s.Inventory.CON ?? [])
+                .Where(i => !equippedIds.Contains(i.ID))
+                .ToList();
+
+            foreach (var cond in q.DLV ?? [])
             {
-                q.DLV[0].NOW = q.DLV[0].BDR;
+                if (cond.BDR <= 0) continue;
+                var candidates = pool
+                    .Where(i => !toRemoveIds.Contains(i.ID) && i.DF == cond.DF && (cond.QTY <= 0 || i.QTY >= cond.QTY))
+                    .ToList();
+
+                List<InventoryInfoData> picked;
+                if (requestedSet.Count > 0)
+                {
+                    picked = candidates.Where(i => requestedSet.Contains(i.ID)).Take(cond.BDR).ToList();
+                    if (picked.Count < cond.BDR)
+                    {
+                        return (null, null, s.Wealth, s.Inventory, MakeInvAdd([]), null, new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }, null, 1);
+                    }
+                }
+                else
+                {
+                    picked = candidates.OrderBy(i => i.QTY).Take(cond.BDR).ToList();
+                    if (picked.Count < cond.BDR)
+                    {
+                        return (null, null, s.Wealth, s.Inventory, MakeInvAdd([]), null, new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }, null, 1);
+                    }
+                }
+
+                foreach (var it in picked) toRemoveIds.Add(it.ID);
+                cond.NOW = cond.BDR;
             }
-            var alreadyCleared = q.CLR == 1;
-            q.STT = 4;
-            q.STP = 3;
-            q.CLR = 1;
-            if (!alreadyCleared)
+
+            if (toRemoveIds.Count > 0)
             {
-                GrantQuestClearRewardsLocked(acc, s, q.DF, invAddItems: null, changedQuests: null);
+                s.Inventory.RCK?.RemoveAll(i => toRemoveIds.Contains(i.ID));
+                s.Inventory.CON?.RemoveAll(i => toRemoveIds.Contains(i.ID));
             }
-            RecruitCompanionForQuestLocked(s, q.DF);
+            SyncInventoryCounts(s.Inventory);
+
+            var invAddItems = new List<InventoryInfoData>();
+            var changed = CompleteQuestLocked(acc, s, q, invAddItems, out var partyChanged);
             SaveLocked(acc.Id, s);
 
             var data = new QuestDeliverData
@@ -75,37 +563,36 @@ public sealed partial class PlayerStateService
                 QST = new QuestInfoData { DF = q.DF, NAME = q.NAME, DESC = q.DESC, ST = NowJstString(), LT = string.Empty },
                 PNT = new QuestDeliverPresentData { CNT = s.Presents.Count }
             };
-            return (data, new QuestSummaryData { LIST = [q] }, s.Wealth, s.Inventory);
+            return (
+                data,
+                new QuestSummaryData { LIST = [.. changed] },
+                s.Wealth,
+                s.Inventory,
+                MakeInvAdd([.. invAddItems]),
+                partyChanged ? s.Party : null,
+                new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
+                s.Recipes.Count != recipesBefore ? s.Alchemy : null,
+                0
+            );
         }
     }
 
-    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents)
+    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents, PartyInfoData? Party, AlchemyUserInfoData? Alc)
         AchieveQuest(PlayerAccount acc, int questDf)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            var recipesBefore = s.Recipes.Count;
             var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
             var invAddItems = new List<InventoryInfoData>();
             var changed = new List<QuestDetailData>();
-            var alreadyCleared = q?.CLR == 1;
+            var partyChanged = false;
 
             if (q is not null)
             {
-                q.STT = 4;
-                q.STP = 3;
-                q.CLR = 1;
-                if (!alreadyCleared)
-                {
-                    changed.Add(q);
-                }
+                changed = CompleteQuestLocked(acc, s, q, invAddItems, out partyChanged);
             }
-
-            if (!alreadyCleared)
-            {
-                GrantQuestClearRewardsLocked(acc, s, questDf, invAddItems, changed);
-            }
-            RecruitCompanionForQuestLocked(s, questDf);
 
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
@@ -113,30 +600,77 @@ public sealed partial class PlayerStateService
                 questDelta,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
-                new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
+                new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
+                partyChanged ? s.Party : null,
+                s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }
     }
 
-    private void RecruitCompanionForQuestLocked(PlayerGameState s, int questDf)
+    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
+        CompleteExtraQuest(PlayerAccount acc, int questDf, int keyCharaNum)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var recipesBefore = s.Recipes.Count;
+            var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
+            var invAddItems = new List<InventoryInfoData>();
+            var changed = new List<QuestDetailData>();
+            var partyChanged = false;
+
+            if (q is not null)
+            {
+                changed = CompleteQuestLocked(acc, s, q, invAddItems, out partyChanged);
+            }
+            else if (GetMasterQuestCatalog().QuestsByDf.TryGetValue(questDf, out var m))
+            {
+                var detail = MasterQuestCatalog.BuildQuestDetail(m, (int)AoQuestState.Ordering, (int)AoQuestStep.TryTarget);
+                s.Quests.Add(detail);
+                changed = CompleteQuestLocked(acc, s, detail, invAddItems, out partyChanged);
+            }
+
+            SaveLocked(acc.Id, s);
+            return (
+                changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                MakeInvAdd([.. invAddItems]),
+                s.Wealth,
+                partyChanged ? s.Party : null,
+                s.Recipes.Count != recipesBefore ? s.Alchemy : null
+            );
+        }
+    }
+
+    private static void UpdateGetConditionsFromInventoryLocked(PlayerGameState s, QuestDetailData q)
+    {
+        if (q.GET is null || q.GET.Length == 0) return;
+        foreach (var cond in q.GET)
+        {
+            if (cond.BDR <= 0) continue;
+            var owned = (s.Inventory.RCK ?? []).Count(i => i.DF == cond.DF)
+                      + (s.Inventory.CON ?? []).Count(i => i.DF == cond.DF)
+                      + (s.Inventory.EQU ?? []).Count(i => i.DF == cond.DF);
+            cond.NOW = Math.Min(cond.BDR, Math.Max(cond.NOW, owned));
+        }
+    }
+
+    private bool RecruitCompanionForQuestLocked(PlayerGameState s, int questDf, int masterPartyIn = 0)
     {
         var snap = Config;
         var joinCfg = snap.CompanionJoins.Values.FirstOrDefault(c => c.JoinQuestDf == questDf);
-        if (joinCfg is null)
+        if (joinCfg is null && masterPartyIn > 0)
         {
-            return;
+            snap.CompanionJoins.TryGetValue(masterPartyIn, out joinCfg);
         }
+        if (joinCfg is null) return false;
+
         var charaDf = joinCfg.CharaDf;
         s.Party.MMB ??= [];
-        if (s.Party.MMB.Any(m => m.DF == charaDf))
-        {
-            return;
-        }
+        if (s.Party.MMB.Any(m => m.DF == charaDf)) return false;
+
         var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId, snap);
-        if (joined is null)
-        {
-            return;
-        }
+        if (joined is null) return false;
+
         s.Party.MMB.Add(joined.Value.Member);
         s.Inventory.EQU ??= [];
         s.Inventory.EQU.AddRange(joined.Value.Equips);
@@ -145,60 +679,9 @@ public sealed partial class PlayerStateService
         {
             s.Party.FRM.Add(new FormationInfoData { NO = s.Party.FRM.Count + 1, DF = charaDf, IA = 1 });
         }
-    }
-
-    private void GrantQuestClearRewardsLocked(
-        PlayerAccount acc,
-        PlayerGameState s,
-        int questDf,
-        List<InventoryInfoData>? invAddItems,
-        List<QuestDetailData>? changedQuests)
-    {
-        var snap = Config;
-        var qCfg = snap.Quests.FirstOrDefault(q => q.QuestDf == questDf);
-        if (qCfg is null) return;
-
-        // Idempotency guard for Ch1 quest unlock/rewards
-        if (qCfg.UnlockQuestDf > 0 && s.Quests.Any(x => x.DF == qCfg.UnlockQuestDf))
-        {
-            return;
-        }
-
-        s.Inventory.RCK ??= [];
-        foreach (var (df, cnt, qty, trt) in qCfg.RewardItems)
-        {
-            var n = Math.Max(1, cnt);
-            for (var i = 0; i < n; i++)
-            {
-                var item = CreateInventoryItem(++s.NextItemId, df, GetItemCategory(df), qty: Math.Max(1, qty), plc: 2, trt: trt);
-                s.Inventory.RCK.Add(item);
-                invAddItems?.Add(item);
-            }
-        }
-        foreach (var (wDf, amt) in qCfg.RewardWealth)
-        {
-            AddWealthLocked(s, wDf, amt);
-        }
-
-        if (qCfg.UnlockQuestDf > 0 && !s.Quests.Any(x => x.DF == qCfg.UnlockQuestDf))
-        {
-            var nextCfg = snap.Quests.FirstOrDefault(q => q.QuestDf == qCfg.UnlockQuestDf);
-            if (nextCfg is not null)
-            {
-                var unlocked = StarterStateBuilder.MakeQuestFromConfig(nextCfg);
-                s.Quests.Insert(0, unlocked);
-                changedQuests?.Add(unlocked);
-            }
-        }
-
-        if (qCfg.GrantPresentId > 0 && s.Presents.Count == 0 && !_db.GetCompletedTutorialDfs(acc.Id).Contains(44))
-        {
-            var pTpl = snap.Presents.FirstOrDefault(p => p.PresentId == qCfg.GrantPresentId);
-            if (pTpl is not null)
-            {
-                s.Presents.Add(ToPresentInfoData(pTpl));
-            }
-        }
+        SyncEquipOwnershipLocked(s);
+        SyncInventoryCounts(s.Inventory);
+        return true;
     }
 
     public (QuestGiveupData Data, QuestSummaryData? QuestDelta) GiveupQuest(PlayerAccount acc, int questDf)
@@ -207,10 +690,11 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
-            if (q is not null && q.CATEG != 1)
+            if (q is not null && q.CATEG != (int)AoQuestCategory.Main && q.STT == (int)AoQuestState.Ordering)
             {
-                q.STT = 2;
-                q.STP = 1;
+                q.STT = (int)AoQuestState.Orderable;
+                q.STP = (int)AoQuestStep.BeforeOrder;
+                MasterQuestCatalog.ResetQuestConditionsNow(q);
             }
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = q is not null ? new QuestSummaryData { LIST = [q] } : null;
@@ -218,12 +702,13 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (PresentReceiveData Data, PresentListData Presents, InventoryListData InvAdd, WealthListData Wealth, InventoryListData FullInv)
+    public (PresentReceiveData Data, PresentListData Presents, InventoryListData InvAdd, WealthListData Wealth, InventoryListData FullInv, AlchemyUserInfoData? Alc)
         ReceivePresents(PlayerAccount acc, long[] ids)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            var recipesBefore = s.Recipes.Count;
             var targetSet = ids.Length > 0 ? ids.ToHashSet() : s.Presents.Select(p => p.ID).ToHashSet();
             var prd = new List<PresentReceiveItemResultData>();
             var added = new List<InventoryInfoData>();
@@ -249,13 +734,15 @@ public sealed partial class PlayerStateService
                 s.Presents.Remove(p);
             }
 
+            UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
             SaveLocked(acc.Id, s);
             return (
                 new PresentReceiveData { PRD = prd, SORECE = 0 },
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
                 MakeInvAdd([.. added]),
                 s.Wealth,
-                s.Inventory
+                s.Inventory,
+                s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }
     }

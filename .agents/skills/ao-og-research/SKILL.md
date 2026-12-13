@@ -42,3 +42,7 @@ Before writing server or bundle code, produce this concrete contract from verifi
    - Exact IDs from `master/*.json` (items, enemies, skills, charas, quests, gates, areas) — NEVER placeholder IDs.
    - Exact unlock triggers & tutorial flags (`eTutorial` in `dump.cs`), ensuring content beyond the active story chapter stays properly gated until earned.
 5. **Client Deltas Expected:** Specify which common response blocks (`PTY`, `INV`, `INV_ADD`, `QST`, `WTH`, `GT`, `REG`, `ALC`, `PNT`, `TUTO`) the client `PostProcess` consumes.
+
+
+## Cross-System Regression Impact Audit (Mandatory)
+- Before proposing fixes across shared systems (`Quest`, `Recipe`, `Inventory`, `Tutorial`, `version.dat`), cross-check how existing Starter/Tutorial state (`10350001`/`10490001`/`20090001`, 3 tutorial commissions, rookie outfit `30029999`), active save migration, and client UI gating (`QuestMainListView` chapter max calculation, `QuestListView` omission padlocks, `DownloadVoice` bundle completeness) behave across transitions.

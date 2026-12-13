@@ -38,7 +38,7 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
 | Ngữ cảnh công việc | Skill bắt buộc đọc & áp dụng |
 |---|---|
 | Nghiên cứu cốt truyện (Ch.2+), quest, drop pool, nhân vật, công thức, cấu trúc MessagePack, hoặc điều tra lỗi khác OG trên client | **[ao-og-research](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-og-research/SKILL.md)** |
-| Sửa/thêm code server `.NET 9` (`Endpoints/`, `Game/`, `Protocol/`, `Storage/`) | **[ao-server-implement](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/SKILL.md)** |
+| Sửa/thêm code server `.NET 9` hoặc bảng config (`Config/`, `Endpoints/`, `Game/`, `Protocol/`, `Storage/`, `config/`) | **[ao-server-implement](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/SKILL.md)** |
 | Chỉnh sửa/build `CustomBundles` (`scripts/build_tutorial_bundles.py`, `00_Field_Title`, `fx_aura_*`, ADV, SpawnList, MapArea, Voice, BGM, Icon) | **[ao-bundle-builder](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-bundle-builder/SKILL.md)** |
 | Chạy/kiểm thử thực tế trên giả lập MuMu Player 12, ADB, Frida hook hoặc nghiệm thu UI/hiệu ứng | **[ao-mumu-e2e-test](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-mumu-e2e-test/SKILL.md)** |
 
@@ -52,11 +52,24 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
 3. **Kiến trúc Modular (Cấm phình to file trung tâm):**
    - Route đặt theo từng mảng trong `src\AOPrivateServer\Endpoints\*Endpoints.cs` (`Program.cs` chỉ gọi `AoServerApp.Build(args)`).
    - Business logic đặt đúng `partial class` trong `src\AOPrivateServer\Game\PlayerStateService.<Domain>.cs`.
-4. **Kim tự tháp Kiểm chứng 2 Tầng:**
+4. **Kiến trúc Data-Driven CSV Config & Enum C# (Cấm hardcode data mới vào C#):**
+   - Mọi mở rộng nội dung trên hệ thống sẵn có (map/Area 2+, pool nhặt/quái, quest, companion, shop, gacha...) **bắt buộc** thêm/sửa trực tiếp trong `config/table/*.csv` (`UTF-8 with BOM`, dấu `,`, `2` dòng header gồm key máy + giải thích tiếng Việt, cột đầu `//` để ẩn dòng).
+   - Mọi tính năng mới có dữ liệu cấu hình phải cập nhật **đồng bộ cả Source và Config**: định nghĩa enum C# trong `src\AOPrivateServer\Config\GameConfigEnums.cs`, thêm model/loader vào `GameConfigModels.cs` & `GameConfigStore.cs` (tự động compile `config/compiled/game_config.json` & hỗ trợ hot-reload), tạo/cập nhật `.csv` tương ứng trong `config/table/` + `EnumReference.csv` + `config/README.md`.
+   - Override MasterData đồng bộ xuống Client APK đi qua `config/master_override/*.csv` + `scripts\sync_master_csv.py`.
+5. **Đường dẫn Portable (Cấm hardcode ổ đĩa trong file track Git):**
+   - Tuyệt đối không hardcode đường dẫn ổ đĩa máy cục bộ (`C:\...`, `D:\...`, `E:\...`) trong mã nguồn `src\`, `tests\`, `appsettings.json`, hoặc các script runtime/launcher/hook đưa lên Git.
+   - Luôn dùng đường dẫn tương đối kết hợp `AoPathResolver.cs`, `appsettings.json` (portable) + `appsettings.Local.json` (gitignored, tham khảo `appsettings.Local.example.json`) hoặc biến môi trường.
+6. **Kim tự tháp Kiểm chứng 2 Tầng:**
    - **Tầng 1 (Bắt buộc sau mọi sửa code/bundle, <5 giây):**
      - Code C#: `dotnet build AOPrivateServer.sln --no-restore` (`0` Warning/Error) và `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build` (PASS 100%, `CatchAllCount == 0`).
      - AssetBundles: `python scripts\build_tutorial_bundles.py --only <group>` và `python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known`.
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
      - Nếu ủy quyền kiểm thử cho subagent/worker, dùng `Gemini 4 Hydrogen (Low)` theo Global Rule §3.
-5. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) hay làm mất save active của user mà chưa backup; không `git commit` / `git push` trừ khi user yêu cầu.
+7. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) hay làm mất save active của user mà chưa backup; không `git add` file cục bộ/tự sinh (`appsettings.Local.json`, `config/compiled/`, `launcher_settings.json`, `*.db`); không `git commit` / `git push` trừ khi user yêu cầu.
+8. **Kiểm toán Tác động Chéo & Chống Thoái lui Hệ thống (Mandatory Cross-System Regression Audit):**
+   - Trước và sau khi sửa bất kỳ luồng dùng chung nào (Quest, Recipe, Inventory, Tutorial, AssetBundles/`version.dat`), **bắt buộc** đối chiếu xem thay đổi có làm hỏng:
+     (a) **New Game & Tutorial:** Giữ nguyên `3` công thức tân thủ (`10350001`, `10490001`, `20090001`), `3` ủy thác đầu (`300001001..003`), trang phục tân thủ `30029999`, party `1` người chơi, khay vật phẩm trận `LIM=2` rỗng;
+     (b) **Auto-Migrate Save Cũ:** `GetOrLoadLocked` / `Reconcile*` dọn hoặc mở khóa save cũ an toàn mà không làm mất tiến độ hiện có;
+     (c) **Ràng buộc UI Client & Bundle:** Không bỏ sót voice ADV (`SQ_*`/`CQ_*`) của các quest đang/sắp chạy khỏi `version.dat`, và ẩn/mở đúng quy tắc hiển thị chương/ổ khóa của `QuestMainListView`/`QuestListView`.
+   - Mọi sửa đổi hệ thống dùng chung **bắt buộc** giữ/bổ sung assertion hồi quy trong `AOPrivateServer.SmokeTest`.

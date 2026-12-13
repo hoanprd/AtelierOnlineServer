@@ -1,7 +1,3 @@
 ﻿//,QuestDF,Name,Desc,Categ,Type,QuestNo,IsStarter,InitSTT,InitSTP,CondKind,CondTargetDF,CondBdr,RewardItems,RewardWealth,UnlockQuestDF,GrantPresentID,TriggerEvent
 Gõ // hoặc # để ẩn dòng,Mã nhiệm vụ QuestDF,Tên nhiệm vụ,Nội dung mô tả nhiệm vụ,"Phân loại QuestCategory (1=Chính tuyến, 2=Phụ, 3=Bảng ủy thác)","QuestType OG (5001=Diệt quái, 5007=Nộp đồ, 5011=Thám hiểm map, 5017=Thoại)",Số thứ tự quest ('1' cho quest chính),"1=Cấp sẵn khi tạo acc mới, 0=chỉ mở khi quest trước mở khóa","Trạng thái khởi đầu QuestSTT (2=Nhận được, 3=Đang làm, 4=Xong)","Bước khởi đầu QuestSTP (1=Trước nhận, 2=Đang làm, 3=Xong)",Loại điều kiện CondKind (REG|ENM|DLV|TALK),"ID mục tiêu điều kiện (AreaID, EnemyDF, ItemDF, NpcDF)",Số lượng yêu cầu để đạt (BDR),Vật phẩm thưởng khi xong (ItemDF=Cnt=Qty=Trt|...),Tiền tệ thưởng khi xong (WealthDF=Amount|...),QuestDF tự động thêm vào danh sách khi hoàn thành quest này (0=không),PresentID tự động gửi vào Hộp thư nếu hộp thư trống & chưa nhận TUTO 44 (0=không),Sự kiện trigger đặc biệt trên server (EnterArea1_Ch1Clear hoặc trống)
-,100001001,オルビュースの探索,オルビュースの探索をしに行こう,1,5011,1,1,3,2,REG,1,1,50010001=1=50=0,2=100,100002001,1002,EnterArea1_Ch1Clear
-,300001003,ぷにぷにの討伐,「ぷにぷに」の生態調査です。数体の討伐をお願いします。【報告】は不要です,3,5001,0,1,2,1,ENM,3101,1,,2=200,0,0,
-,300001001,備蓄薬の納品,「ヒーリングサルブ」を納品してください。お礼は品質40の「青リンゴ」です。【納品】はクエストの依頼にて,3,5007,0,1,2,1,DLV,10490001,1,,2=200,0,0,
-,300001002,ヒース草の納品,「ヒース草」を納品してください。【納品】はクエストの依頼にて,3,5007,0,1,2,1,DLV,10710001,3,,2=200,0,0,
-,100002001,出会い,「ソレル」を誘って出かけよう,1,5017,1,0,2,1,TALK,0,1,,,0,0,
+,100001001,オルビュースの探索,オルビュースの探索をしに行こう,1,5011,1,1,3,2,REG,1,1,50010001=1=50=0,2=100,0,1002,EnterArea1_Ch1Clear

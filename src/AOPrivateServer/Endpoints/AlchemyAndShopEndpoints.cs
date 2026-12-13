@@ -77,7 +77,7 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ShopComBuyRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (buyData, invAdd, fullInv, wealth) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
+            var (buyData, invAdd, fullInv, wealth, alc) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
             ctx.Log($"    [RESP] ShopComBuy -> ID={account.Id}, DF={parsed?.DF ?? 0}, GET={buyData.GET.Length}");
             return AoEndpointContext.MsgPackResult(new ShopBuyResponse
             {
@@ -86,6 +86,7 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wealth,
+                ALC = alc,
                 INV = fullInv,
                 INV_ADD = invAdd,
                 API = buyData
@@ -127,10 +128,12 @@ public static class AlchemyAndShopEndpoints
         async Task<IResult> HandleAlchemyRecipe(HttpRequest req)
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<AlchemyRecipeRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (_, inv, _, _, _, alc, _, _) = stateSvc.GetHomeSnapshot(account);
+            var alc = stateSvc.MarkRecipeViewed(account, parsed?.DF ?? 0);
+            var inv = stateSvc.GetInventory(account);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
                 ERR = 0,
@@ -171,7 +174,7 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, alc, invAdd, _) = stateSvc.ExecuteAlchemy(account, parsed);
+            var (data, alc, invAdd, _, qst, wth) = stateSvc.ExecuteAlchemy(account, parsed);
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] AlchemyAlter (DF={parsed?.DF}, TUTO={parsed?.TUTO?.DF}) -> ALC=Lv{alc.LV}({alc.EXP}/{alc.EXN}), crafted={invAdd.RCK?.FirstOrDefault()?.DF}");
             return AoEndpointContext.MsgPackResult(new AlchemyAlterResponse
@@ -182,6 +185,8 @@ public static class AlchemyAndShopEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 ALC = alc,
                 TUTO = tuto,
+                QST = qst,
+                WTH = wth,
                 INV_ADD = invAdd,
                 API = data
             });

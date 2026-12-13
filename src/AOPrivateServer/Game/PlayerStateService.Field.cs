@@ -10,6 +10,8 @@ public sealed partial class PlayerStateService
 {
     #region Room & Field & Gate
 
+    private readonly ConcurrentDictionary<int, List<EnemySpotData>> _questEnemyTemplateCache = new();
+
     public ExploreRoomCreateData CreateRoom(PlayerAccount acc, string? pho, int areaId)
     {
         lock (_lock)
@@ -74,7 +76,28 @@ public sealed partial class PlayerStateService
             };
         }).ToArray();
 
-        var ens = cached.ENS.Select(e => new EnemySpotData
+        var activeEnemyDfs = new HashSet<int>();
+        var activeQuestDfs = new HashSet<int>();
+        if (playerId > 0)
+        {
+            lock (_lock)
+            {
+                if (_states.TryGetValue(playerId, out var st))
+                {
+                    foreach (var q in st.Quests)
+                    {
+                        if (q.STT != (int)AoQuestState.Ordering) continue;
+                        activeQuestDfs.Add(q.DF);
+                        foreach (var c in q.ENM ?? [])
+                        {
+                            if (c.DF > 0 && c.NOW < c.BDR) activeEnemyDfs.Add(c.DF);
+                        }
+                    }
+                }
+            }
+        }
+
+        var ensList = cached.ENS.Select(e => new EnemySpotData
         {
             NO = e.NO,
             POS = e.POS,
@@ -85,13 +108,58 @@ public sealed partial class PlayerStateService
             LV = e.LV,
             RP = e.RP,
             KILL = fs is not null && fs.KilledEnemies.Contains(e.NO) ? 1 : 0
-        }).ToArray();
+        }).ToList();
+
+        if (activeEnemyDfs.Count > 0 || activeQuestDfs.Count > 0)
+        {
+            if (_questEnemyTemplateCache.TryGetValue(key, out var qTemplates))
+            {
+                foreach (var t in qTemplates)
+                {
+                    if (!activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
+                    if (ensList.Any(x => x.NO == t.NO)) continue;
+                    ensList.Add(new EnemySpotData
+                    {
+                        NO = t.NO,
+                        POS = t.POS,
+                        OC_00 = t.OC_00, OC_02 = t.OC_02, OC_04 = t.OC_04, OC_06 = t.OC_06, OC_08 = t.OC_08, OC_10 = t.OC_10,
+                        OC_12 = t.OC_12, OC_14 = t.OC_14, OC_16 = t.OC_16, OC_18 = t.OC_18, OC_20 = t.OC_20, OC_22 = t.OC_22,
+                        WEA_FIN = t.WEA_FIN, WEA_CLO = t.WEA_CLO, WEA_RAI = t.WEA_RAI, WEA_SNO = t.WEA_SNO, WEA_AFR = t.WEA_AFR,
+                        DF = t.DF,
+                        LV = t.LV,
+                        RP = t.RP,
+                        KILL = fs is not null && fs.KilledEnemies.Contains(t.NO) ? 1 : 0
+                    });
+                }
+            }
+
+            foreach (var sp in Config.QuestEnemySpawns)
+            {
+                if (sp.AreaId != key) continue;
+                if (!activeQuestDfs.Contains(sp.QuestDf) && !activeEnemyDfs.Contains(sp.EnemyDf)) continue;
+                var spotPos = sp.SpotPosId > 0 ? sp.SpotPosId : (sp.QuestDf > 0 ? sp.QuestDf : sp.EnemyDf);
+                if (spotPos <= 0 || ensList.Any(x => x.NO == spotPos)) continue;
+                var lv = ResolveFieldEnemyLevel(key, spotPos, sp.EnemyDf, null);
+                ensList.Add(new EnemySpotData
+                {
+                    NO = spotPos,
+                    POS = spotPos,
+                    OC_00 = 1, OC_02 = 1, OC_04 = 1, OC_06 = 1, OC_08 = 1, OC_10 = 1,
+                    OC_12 = 1, OC_14 = 1, OC_16 = 1, OC_18 = 1, OC_20 = 1, OC_22 = 1,
+                    WEA_FIN = 1, WEA_CLO = 1, WEA_RAI = 1, WEA_SNO = 1, WEA_AFR = 1,
+                    DF = sp.EnemyDf,
+                    LV = lv,
+                    RP = string.Empty,
+                    KILL = fs is not null && fs.KilledEnemies.Contains(spotPos) ? 1 : 0
+                });
+            }
+        }
 
         return new FieldDataPayload
         {
             SPT = spt,
             GIM = gim,
-            ENS = ens,
+            ENS = [.. ensList],
             NPC = cached.NPC,
             EXPR = playerId > 0 ? ResolveFairyPowderExpr(playerId) : string.Empty
         };
@@ -255,6 +323,7 @@ public sealed partial class PlayerStateService
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
         var ens = new List<EnemySpotData>();
+        var questEns = new List<EnemySpotData>();
         var npc = new List<NpcSpotData>();
         var seenPos = new HashSet<int>();
         var disabledEnemies = Config.FieldEnemyZones
@@ -293,11 +362,8 @@ public sealed partial class PlayerStateService
 
                 case 3:
                 {
-                    if (pos >= 100_000) break;
                     var segs = meta.Split('/');
-                    var isQuestOnly = segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0;
-                    if (isQuestOnly) break;
-
+                    var isQuestOnly = pos >= 100_000 || (segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0);
                     var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
                     var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
                     var df = ResolveEnemyDf(pos, eKind, sub);
@@ -306,7 +372,7 @@ public sealed partial class PlayerStateService
                     var lv = ResolveFieldEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null);
                     var oc = ResolveTimeMaskArray(areaId, pos, df, segs.Length > 3 ? segs[3] : string.Empty);
                     var wea = ResolveWeatherMaskArray(segs.Length > 4 ? segs[4] : string.Empty);
-                    ens.Add(new EnemySpotData
+                    var spotObj = new EnemySpotData
                     {
                         NO = pos,
                         POS = pos,
@@ -316,7 +382,9 @@ public sealed partial class PlayerStateService
                         DF = df,
                         LV = lv,
                         RP = string.Empty
-                    });
+                    };
+                    if (isQuestOnly) questEns.Add(spotObj);
+                    else ens.Add(spotObj);
                     break;
                 }
 
@@ -331,6 +399,20 @@ public sealed partial class PlayerStateService
                         NO = pos,
                         POS = pos,
                         DF = dfVal,
+                        STA = 0
+                    });
+                    break;
+                }
+
+                case 12:
+                {
+                    // Type 12 = eSpawnerKind.QuestArea (blue event trigger circle on field).
+                    // Client's Game_Spawner_Manager.IsSpawnOK & UpdateLatestQuest look up QuestArea spots in FieldData.GIM.
+                    gim.Add(new GimmickSpotData
+                    {
+                        NO = pos,
+                        POS = pos,
+                        DF = 0,
                         STA = 0
                     });
                     break;
@@ -359,6 +441,7 @@ public sealed partial class PlayerStateService
             spt.Add(new PickupSpotData { NO = 4, POS = 4 });
         }
 
+        _questEnemyTemplateCache[areaId] = questEns;
         return new FieldDataPayload
         {
             SPT = [.. spt],
@@ -392,27 +475,35 @@ public sealed partial class PlayerStateService
             }
 
             var changedQuests = new List<QuestDetailData>();
-
-            if (targetArea == 1)
+            foreach (var q in s.Quests.ToList())
             {
-                var ch1 = s.Quests.FirstOrDefault(q => q.DF == 100001001);
-                if (ch1 is not null && ch1.STT == 3)
+                if (q.STT != (int)AoQuestState.Ordering || q.REG is not { Length: > 0 }) continue;
+                var hit = false;
+                foreach (var cond in q.REG)
                 {
-                    if (ch1.REG is null || ch1.REG.Length == 0)
-                    {
-                        ch1.REG = [new QuestConditionsData { DF = 1, BDR = 1, NOW = 1, QTY = 0, kind = 0 }];
-                    }
-                    else
-                    {
-                        ch1.REG[0].NOW = Math.Max(1, ch1.REG[0].BDR);
-                    }
-                    ch1.STT = 4;
-                    ch1.STP = 3;
-                    ch1.CLR = 1;
-                    changedQuests.Add(ch1);
-
-                    GrantQuestClearRewardsLocked(acc, s, 100001001, invAddItems: null, changedQuests: null);
+                    if (cond.NOW >= cond.BDR) continue;
+                    if (cond.DF != targetArea && cond.DF != 0) continue;
+                    cond.NOW = Math.Max(1, cond.BDR);
+                    hit = true;
                 }
+                if (!hit) continue;
+
+                if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
+                {
+                    foreach (var d in CompleteQuestLocked(acc, s, q, invAddItems: null, out _))
+                    {
+                        if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                    }
+                }
+                else if (changedQuests.All(x => x.DF != q.DF))
+                {
+                    changedQuests.Add(q);
+                }
+            }
+
+            foreach (var reconciled in ReconcileQuestsAndDegreesLocked(s))
+            {
+                if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
             }
 
             SaveLocked(acc.Id, s);
@@ -611,11 +702,16 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static void TryAdvanceGatherQuestLocked(PlayerGameState s, int itemDf, HashSet<int> changedQuestDfs)
+    private void TryAdvanceGatherQuestLocked(
+        PlayerAccount acc,
+        PlayerGameState s,
+        int itemDf,
+        List<QuestDetailData> changedQuests,
+        List<InventoryInfoData>? invAdded = null)
     {
-        foreach (var q in s.Quests)
+        foreach (var q in s.Quests.ToList())
         {
-            if (q.STT != 3) continue;
+            if (q.STT != (int)AoQuestState.Ordering) continue;
             var hit = false;
             foreach (var arr in new[] { q.GET, q.PIC })
             {
@@ -629,24 +725,28 @@ public sealed partial class PlayerStateService
                 }
             }
             if (!hit) continue;
-            var getDone = q.GET is null || q.GET.All(c => c.NOW >= c.BDR);
-            var picDone = q.PIC is null || q.PIC.All(c => c.NOW >= c.BDR);
-            if (getDone && picDone)
+            if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
             {
-                q.STT = 4;
-                q.STP = 3;
-                q.CLR = 1;
+                foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                {
+                    if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                }
             }
-            changedQuestDfs.Add(q.DF);
+            else if (changedQuests.All(x => x.DF != q.DF))
+            {
+                changedQuests.Add(q);
+            }
         }
     }
 
-    public (SpotPickData Data, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta) PickSpot(PlayerAccount acc, int spotNo, long useItemId)
+    public (SpotPickData Data, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta, AlchemyUserInfoData? Alc, WealthListData Wealth) PickSpot(PlayerAccount acc, int spotNo, long useItemId)
     {
         lock (_lock)
         {
             var g = Config.Global;
             var s = GetOrLoadLocked(acc);
+            var recipesBefore = s.Recipes.Count;
+            s.Stats.TotalGatherCount++;
             DecrementOrRemoveToolLocked(s, useItemId);
 
             var areaId = _playerCurrentArea.TryGetValue(acc.Id, out var a) ? a : 99;
@@ -654,7 +754,7 @@ public sealed partial class PlayerStateService
             fs.PickedSpots.Add(spotNo);
 
             var dropped = new List<InventoryInfoData>();
-            var changedQuestDfs = new HashSet<int>();
+            var changedQuests = new List<QuestDetailData>();
             var hasTool = useItemId > 0;
             var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
 
@@ -669,7 +769,7 @@ public sealed partial class PlayerStateService
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(picked);
                 dropped.Add(picked);
-                TryAdvanceGatherQuestLocked(s, itemDf, changedQuestDfs);
+                TryAdvanceGatherQuestLocked(acc, s, itemDf, changedQuests, dropped);
             }
             else
             {
@@ -699,14 +799,15 @@ public sealed partial class PlayerStateService
                     var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                     s.Inventory.RCK.Add(item);
                     dropped.Add(item);
-                    TryAdvanceGatherQuestLocked(s, itemDf, changedQuestDfs);
+                    TryAdvanceGatherQuestLocked(acc, s, itemDf, changedQuests, dropped);
                 }
             }
 
+            UnlockRecipesForObtainedItemsLocked(s, dropped.Select(i => i.DF));
             SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
-            var qstDelta = changedQuestDfs.Count > 0
-                ? new QuestSummaryData { LIST = [.. s.Quests.Where(q => changedQuestDfs.Contains(q.DF))] }
+            var qstDelta = changedQuests.Count > 0
+                ? new QuestSummaryData { LIST = [.. changedQuests] }
                 : null;
 
             var data = new SpotPickData
@@ -724,15 +825,16 @@ public sealed partial class PlayerStateService
                     }
                 ]
             };
-            return (data, MakeInvAdd([.. dropped]), s.Inventory, qstDelta);
+            return (data, MakeInvAdd([.. dropped]), s.Inventory, qstDelta, s.Recipes.Count != recipesBefore ? s.Alchemy : null, s.Wealth);
         }
     }
 
-    public (GimmickActivateData Data, InventoryListData InvAdd, QuestSummaryData? QuestDelta) ActivateGimmick(PlayerAccount acc, int gimmickNo, long useItemId)
+    public (GimmickActivateData Data, InventoryListData InvAdd, QuestSummaryData? QuestDelta, AlchemyUserInfoData? Alc, WealthListData Wealth) ActivateGimmick(PlayerAccount acc, int gimmickNo, long useItemId)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            var recipesBefore = s.Recipes.Count;
             DecrementOrRemoveToolLocked(s, useItemId);
 
             var areaId = _playerCurrentArea.TryGetValue(acc.Id, out var a) ? a : 1;
@@ -765,7 +867,7 @@ public sealed partial class PlayerStateService
             var dropCount = PickWeightedId(countWeights, fallback: 1);
 
             var dropped = new List<InventoryInfoData>();
-            var changedQuestDfs = new HashSet<int>();
+            var changedQuests = new List<QuestDetailData>();
             s.Inventory.RCK ??= [];
             for (var i = 0; i < dropCount; i++)
             {
@@ -775,15 +877,16 @@ public sealed partial class PlayerStateService
                 var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                 s.Inventory.RCK.Add(item);
                 dropped.Add(item);
-                TryAdvanceGatherQuestLocked(s, itemDf, changedQuestDfs);
+                TryAdvanceGatherQuestLocked(acc, s, itemDf, changedQuests, dropped);
             }
 
+            UnlockRecipesForObtainedItemsLocked(s, dropped.Select(i => i.DF));
             SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
-            var qstDelta = changedQuestDfs.Count > 0
-                ? new QuestSummaryData { LIST = [.. s.Quests.Where(q => changedQuestDfs.Contains(q.DF))] }
+            var qstDelta = changedQuests.Count > 0
+                ? new QuestSummaryData { LIST = [.. changedQuests] }
                 : null;
-            return (new GimmickActivateData { ACT = true }, MakeInvAdd([.. dropped]), qstDelta);
+            return (new GimmickActivateData { ACT = true }, MakeInvAdd([.. dropped]), qstDelta, s.Recipes.Count != recipesBefore ? s.Alchemy : null, s.Wealth);
         }
     }
 
@@ -858,13 +961,16 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (QuestTalkData Data, QuestSummaryData? QuestDelta) NpcQuestTalk(PlayerAccount acc, int npcDf)
+    public (QuestTalkData Data, QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
+        NpcQuestTalk(PlayerAccount acc, int questDf)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            var q = s.Quests.FirstOrDefault(x => x.STT == 3 && x.TALK is { Length: > 0 } && x.TALK.Any(t => t.DF == npcDf))
-                ?? s.Quests.FirstOrDefault(x => x.STT == 3 && x.TALK is { Length: > 0 } && x.TALK.Any(t => t.DF == 0));
+            var recipesBefore = s.Recipes.Count;
+            var q = questDf > 0
+                ? s.Quests.FirstOrDefault(x => x.STT == (int)AoQuestState.Ordering && x.DF == questDf)
+                : s.Quests.FirstOrDefault(x => x.STT == (int)AoQuestState.Ordering && x.TALK is { Length: > 0 });
             if (q is null)
             {
                 return (
@@ -873,17 +979,23 @@ public sealed partial class PlayerStateService
                         QST = null,
                         PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
                     },
+                    null,
+                    MakeInvAdd([]),
+                    s.Wealth,
+                    null,
                     null
                 );
             }
 
-            foreach (var cond in q.TALK!)
+            if (q.TALK is { Length: > 0 })
             {
-                cond.NOW = Math.Max(1, cond.BDR);
+                foreach (var cond in q.TALK)
+                {
+                    cond.NOW = Math.Max(1, cond.BDR);
+                }
             }
-            q.STT = 4;
-            q.STP = 3;
-            q.CLR = 1;
+            var invAdded = new List<InventoryInfoData>();
+            var changed = CompleteQuestLocked(acc, s, q, invAdded, out var partyChanged);
             SaveLocked(acc.Id, s);
 
             return (
@@ -892,7 +1004,11 @@ public sealed partial class PlayerStateService
                     QST = q,
                     PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
                 },
-                new QuestSummaryData { LIST = [q] }
+                changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                MakeInvAdd([.. invAdded]),
+                s.Wealth,
+                partyChanged ? s.Party : null,
+                s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }
     }

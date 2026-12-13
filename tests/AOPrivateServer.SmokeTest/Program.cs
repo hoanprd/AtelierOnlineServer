@@ -244,7 +244,14 @@ internal static class Program
             var qstSum = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses);
             await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/quest2/Fill", ses);
             var hunt = await PostAoAsync<HuntStatusResponse>(http, baseUrl, "/aoserver/nat/api/com/hunt/Status", ses);
-            Check("2B quest2/Summary & com/hunt/Status", qstSum.ERR == 0 && (qstSum.API?.LIST.Length ?? 0) >= 4 && hunt.API?.STS is not null);
+            var comm3003 = qstSum.API?.LIST.FirstOrDefault(q => q.DF == 300001003);
+            Check("2B quest2/Summary & com/hunt/Status (TL empty, 300001003 Puni present)",
+                qstSum.ERR == 0
+                && (qstSum.API?.LIST.Length ?? 0) >= 4
+                && qstSum.API!.LIST.All(q => string.IsNullOrEmpty(q.TL))
+                && comm3003 is { CATEG: 3, STT: 2 } && string.IsNullOrEmpty(comm3003.TL)
+                && hunt.API?.STS is not null,
+                $"cnt={qstSum.API?.LIST.Length}, c3003_STT={comm3003?.STT}, nonEmptyTL={qstSum.API?.LIST.Count(q => !string.IsNullOrEmpty(q.TL))}");
 
             // Female account parity check
             var femCreate = await PostAoAsync<TitleUserCreateResponse>(
@@ -295,7 +302,13 @@ internal static class Program
 
             // 2D. Alchemy, Shop, Gacha, Quests, Presents
             var alcInfo = await PostAoAsync<AlchemyInfoResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Info", ses);
-            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Recipe", ses, new AlchemyRecipeRequest { DF = 10490001 });
+            var expectedStarterRecipes = new HashSet<int> { 10350001, 10490001, 20090001 };
+            var alcStarterOk = alcInfo.ERR == 0
+                && alcInfo.API?.RCP.Count == 3
+                && alcInfo.API.RCP.All(r => r.VL == 1 && expectedStarterRecipes.Contains(r.DF))
+                && alcInfo.ALC?.ULRCP?.Count == 3
+                && alcInfo.ALC.NRC == 3;
+            var alcView = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Recipe", ses, new AlchemyRecipeRequest { DF = 10490001 });
             var alcConfirm = await PostAoAsync<AlchemyConfirmResponse>(
                 http, baseUrl, "/aoserver/nat/api/home/alchemy/Confirm", ses,
                 new AlchemyConfirmRequest { DF = 10490001 });
@@ -307,8 +320,13 @@ internal static class Program
                 http, baseUrl, "/aoserver/nat/api/home/alchemy/Alter", ses,
                 new AlchemyAlterRequest { DF = 10510001 });
             var powderItemId = alcPowder.INV_ADD?.RCK?.FirstOrDefault()?.ID ?? 0;
-            Check("2D Alchemy Info/Confirm/Alter (incl. 10510001 Fairy Powder)",
-                alcInfo.ERR == 0 && alcConfirm.ERR == 0 && alcAlter.INV_ADD?.RCK?.Count == 1 && powderItemId > 0);
+            Check("2D Alchemy Info (3 OG starters 10350001/10490001/20090001 VL=1, NRC=3->2) / Confirm / Alter",
+                alcStarterOk
+                && alcView.ERR == 0 && alcView.ALC?.NRC == 2
+                && alcConfirm.ERR == 0
+                && alcAlter.INV_ADD?.RCK?.Count == 1
+                && powderItemId > 0,
+                $"rcpCount={alcInfo.API?.RCP.Count}, ulrcp={alcInfo.ALC?.ULRCP?.Count}, nrcAfterView={alcView.ALC?.NRC}");
 
             var shopInfo = await PostAoAsync<ShopComInfoResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Info", ses);
             var shopBuy = await PostAoAsync<ShopBuyResponse>(
@@ -317,16 +335,41 @@ internal static class Program
             var pickaxeBuy = await PostAoAsync<ShopBuyResponse>(
                 http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
                 new ShopComBuyRequest { DF = 402, SELLID = 402 }); // Fairy Pickaxe 10440002 (QTY=50 => QUA=3 uses)
+            var buyUni = await PostAoAsync<ShopBuyResponse>(
+                http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
+                new ShopComBuyRequest { DF = 202, SELLID = 202 }); // うに 10200001
+            var buyObs = await PostAoAsync<ShopBuyResponse>(
+                http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
+                new ShopComBuyRequest { DF = 302, SELLID = 302 }); // 黒曜石 10010003 -> unlocks 10350010 クラフト
+            var alcAfterUnlock = await PostAoAsync<AlchemyInfoResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Info", ses);
+            var craftRecipe = alcAfterUnlock.API?.RCP.FirstOrDefault(r => r.DF == 10350010);
             var fairyPickaxeItem = pickaxeBuy.INV_ADD?.RCK?.FirstOrDefault(x => x.DF == 10440002);
-            Check("2D Shop Info & Buy (102 + 402 Fairy Pickaxe QUA=3)",
+            Check("2D Shop Info & Buy (102 + 402 QUA=3 + material buy 202/302 unlocks 10350010)",
                 shopInfo.ERR == 0
                 && shopBuy.API?.GET.Length == 1 && shopBuy.API.GET[0].DF == 30010003
-                && fairyPickaxeItem is not null && fairyPickaxeItem.QUA == 3);
+                && fairyPickaxeItem is not null && fairyPickaxeItem.QUA == 3
+                && buyUni.ALC is null
+                && (buyObs.ALC?.ULRCP?.Contains(10350010) ?? false)
+                && craftRecipe is { VL: 1, NEW: 1 },
+                $"obsAlcUlrcp={buyObs.ALC?.ULRCP?.Count}, craftVL={craftRecipe?.VL}, craftNEW={craftRecipe?.NEW}");
 
             var gachaInfo = await PostAoAsync<GachaInfoResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/gacha/Info", ses);
             var gachaLot = await PostAoAsync<ShopGachaLotResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/gacha/Lot", ses);
             var gachaItemId = gachaLot.INV_ADD?.RCK?.FirstOrDefault()?.ID ?? 0;
             Check("2D Gacha Info & Lot", gachaInfo.ERR == 0 && gachaLot.API?.LOT.Count == 1 && gachaItemId > 0);
+
+            var preAreaQstSum = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses);
+            var tutoCommDfs = (preAreaQstSum.API?.LIST ?? []).Where(q => q.CATEG == 3).Select(q => q.DF).ToHashSet();
+            var tutoNoLockedComm = !Enumerable.Range(300001004, 10).Concat(Enumerable.Range(300002001, 7))
+                .Concat([900000001, 900000002]).Any(df => tutoCommDfs.Contains(df));
+            var tutoNoSideOrChara = !(preAreaQstSum.API?.LIST ?? []).Any(q => q.CATEG is 2 or 5);
+            Check("2D Tutorial Quest Summary (only 3 commissions 300001001..003; 0 Side/Chara/Special)",
+                preAreaQstSum.ERR == 0
+                && tutoCommDfs.Count == 3
+                && tutoCommDfs.SetEquals([300001001, 300001002, 300001003])
+                && tutoNoLockedComm
+                && tutoNoSideOrChara,
+                $"commCount={tutoCommDfs.Count}, total={preAreaQstSum.API?.LIST.Length}, noSideChara={tutoNoSideOrChara}");
 
             var qStart = await PostAoAsync<QuestStartResponse>(
                 http, baseUrl, "/aoserver/nat/api/home/quest2/Start", ses,
@@ -452,14 +495,31 @@ internal static class Program
                 && heroAfterVisual.CD_EQU?.WR == gachaItemId
                 && heroAfterVisual.CD_V is { Length: 9 } && heroAfterVisual.CD_V[0] == 1);
 
-            // 2F. Albus Area 1: Ch1 Unlock, Gather RNG (Unbuffed vs Powder Buffed), Multi-Enemy Wave RNG & Chest Drops
-            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "smoke1", DF = 1 });
-            var field1 = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+            // 2F. Albus Area 1: Ch1 Unlock, QuestArea GIM (Type 12), Gather RNG, Multi-Enemy Wave RNG & Chest Drops
+            var room1 = await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "smoke1", DF = 1 });
+            var field1 = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter2", ses, new ExploreFieldEnter2Request { RID = room1.API!.RID, RNO = 1 });
             var qst1 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/quest2/Summary", ses);
             var ch1Quest = qst1.API?.LIST.FirstOrDefault(q => q.DF == 100001001);
             var ch2Quest = qst1.API?.LIST.FirstOrDefault(q => q.DF == 100002001);
-            Check("2F Area 1 enter clears Ch1 (STT=4) & unlocks Ch2 (STT=2)",
-                (field1.API?.SPT.Length ?? 0) > 10 && ch1Quest?.STT == 4 && ch2Quest?.STT == 2);
+            var ch3Quest = qst1.API?.LIST.FirstOrDefault(q => q.DF == 100003001);
+            var sideUnlockedInitial = new[] { 200001001, 200001010, 200001021, 200001022, 200001023 }
+                .All(df => qst1.API?.LIST.FirstOrDefault(q => q.DF == df)?.STT == 2);
+            var sidePadlockedInitial = new[] { 200001005, 200001014, 200001017, 200001019 }
+                .All(df => qst1.API?.LIST.All(q => q.DF != df) ?? true);
+            var hasQuestAreas = new[] { 15001, 15003, 15004, 15005, 15006 }
+                .All(pos => field1.API?.GIM.Any(g => g.NO == pos && g.POS == pos && g.KILL == 0 && g.OC_00 == 1 && g.WEA_FIN == 1) ?? false)
+                && (field1.API?.GIM.Any(g => g.NO == 13001) ?? false);
+            var acadPtAfterCh1 = (field1.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.GVN ?? 0)
+                + (field1.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.PRC ?? 0);
+            var ch1CommAll13 = Enumerable.Range(300001001, 13).All(df => qst1.API?.LIST.Any(q => q.DF == df) ?? false);
+            var sp9001Open = qst1.API?.LIST.Any(q => q.DF == 900000001) ?? false;
+            var chara5001Open = qst1.API?.LIST.Any(q => q.DF == 500001001) ?? false;
+            var ch2CommLocked = !Enumerable.Range(300002001, 7).Concat([900000002]).Any(df => qst1.API?.LIST.Any(q => q.DF != 0 && q.DF == df) ?? false);
+            Check("2F Area 1 enter clears Ch1 (STT=4, +100 RNK_PT), emits Type 12 QuestArea GIM, omits Ch2/Ch3, pads Side",
+                (field1.API?.SPT.Length ?? 0) > 10 && hasQuestAreas && ch1Quest?.STT == 4 && ch2Quest is null && ch3Quest is null
+                && sideUnlockedInitial && sidePadlockedInitial && acadPtAfterCh1 == 200
+                && ch1CommAll13 && sp9001Open && chara5001Open && ch2CommLocked,
+                $"ch1={ch1Quest?.STT}, questAreas={hasQuestAreas}, ch2Null={ch2Quest is null}, sideOpen={sideUnlockedInitial}, sideLock={sidePadlockedInitial}, pt={acadPtAfterCh1}, ch1Comm={ch1CommAll13}, sp1={sp9001Open}, c5001={chara5001Open}, ch2Locked={ch2CommLocked}");
 
             var spotsByKind = new Dictionary<int, int[]>
             {
@@ -684,8 +744,280 @@ internal static class Program
                 Check("2F Multi-enemy BattleFinish OG EXP/EXP_LV/DropTraits", false, "No wave >= 2 rolled in 15 tries");
             }
 
-            // 2G. Zero Catch-All audit
-            Check("2G Zero [CATCH-ALL] hits across entire SmokeTest", ctx.CatchAllCount == 0, $"CatchAllCount={ctx.CatchAllCount}");
+            var alcAfterField = await PostAoAsync<AlchemyInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/alchemy/Info", ses);
+            Check("2F Area 1 gather & battle dynamically unlock additional OG recipes",
+                (alcAfterField.API?.RCP.Count ?? 0) > (alcAfterUnlock.API?.RCP.Count ?? 4)
+                && (alcAfterField.ALC?.ULRCP?.Count ?? 0) == alcAfterField.API?.RCP.Count,
+                $"recipesBeforeAlbus={alcAfterUnlock.API?.RCP.Count}, recipesAfterAlbus={alcAfterField.API?.RCP.Count}");
+
+            // 2G. Full OG Quest & Degree Suite (Ch.1 Side -> Companions/Chara -> Degree Gate -> Ch.2 Main/Side -> Solo Boss -> Commissions -> Special)
+            var qCreate = await PostAoAsync<TitleUserCreateResponse>(
+                http, baseUrl, "/aoserver/nat/api/title/user/Create", anonSes,
+                new CreateUserRequest { GUID = "smoke-quest-e2e-guid", PLAT = 2, CV = 31503 });
+            var qSes = new SessionData { ID = (int)qCreate.API!.USER.ID, CNT = 2, CV = 31503 };
+            await PostAoAsync<SalonChooseResponse>(
+                http, baseUrl, "/aoserver/nat/api/home/salon/Choose", qSes,
+                new SalonChooseRequest
+                {
+                    DF = 1,
+                    MAKE = new AppearanceInfoData { NAME = "クエスト", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 2 }
+                });
+            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = "q1", DF = 1 });
+            await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+
+            var qShow = await PostAoAsync<QuestShowResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Show", qSes, new QuestShowRequest { DF = 200001004 });
+            var qLockedStart = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 100002001 });
+            var qLockedSideStart = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 200001005 });
+            var qInitialSummary = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var titlesInit = await PostAoAsync<MissionTitleResponse>(http, baseUrl, "/aoserver/nat/api/com/mission/Title", qSes);
+            var flagsInit = await PostAoAsync<FlagInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/flag/Info", qSes, new FlagInfoRequest { DF = [100001001] });
+            var t2002Init = titlesInit.API?.FirstOrDefault(d => d.DF == 2002);
+            var t57Init = titlesInit.API?.FirstOrDefault(d => d.DF == 57);
+            var t11Init = titlesInit.API?.FirstOrDefault(d => d.DF == 11);
+            var t3001Init = titlesInit.API?.FirstOrDefault(d => d.DF == 3001);
+            Check("2G QuestShow includes INV, locked Ch.2 & Side 200001005 rejected & omitted, Title Degree steps un-cleared initially",
+                qShow.INV?.RCK is not null
+                && qLockedStart.ERR != 0
+                && qLockedSideStart.ERR != 0
+                && qInitialSummary.API?.LIST.FirstOrDefault(q => q.DF == 100002001) is null
+                && qInitialSummary.API?.LIST.FirstOrDefault(q => q.DF == 200001005) is null
+                && qInitialSummary.API?.LIST.FirstOrDefault(q => q.DF == 200001001)?.STT == 2
+                && t2002Init is { NOW: 0, NXT: 1, CNT: 0, BDR: 18, CMP: 0 }
+                && t57Init is { NOW: 0, NXT: 1, CNT: 0, BDR: 1 }
+                && t11Init is { NOW: 0, NXT: 1, CNT: 1, BDR: 5 }
+                && t3001Init is { NOW: 0, NXT: 1, BDR: 5 }
+                && flagsInit.API?.flags.FirstOrDefault(f => f.flag_df == 100001001)?.flag_vl == 1,
+                $"t2002={t2002Init?.NOW}/{t2002Init?.NXT}/{t2002Init?.CNT}/{t2002Init?.BDR}, t57={t57Init?.NOW}/{t57Init?.NXT}, t11={t11Init?.NOW}/{t11Init?.NXT}/{t11Init?.CNT}/{t11Init?.BDR}");
+
+            async Task<QuestTalkResponse> DoTalkQuestAsync(int qdf, bool viaHome = false)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = qdf });
+                var talkRoute = viaHome ? "/aoserver/nat/api/home/npc/quest/Talk" : "/aoserver/nat/api/explore/field/npc/quest/Talk";
+                return await PostAoAsync<QuestTalkResponse>(http, baseUrl, talkRoute, qSes, new NpcQuestTalkRequest { DF = qdf });
+            }
+            async Task DoAraQuestAsync(int qdf, int expectedGimPos = 0)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = qdf });
+                if (expectedGimPos > 0)
+                {
+                    var rm = await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = $"qa{qdf}", DF = 1 });
+                    var fld = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter2", qSes, new ExploreFieldEnter2Request { RID = rm.API!.RID, RNO = 1 });
+                    Check($"2G Quest {qdf} field GIM exposes QuestArea spot {expectedGimPos}",
+                        fld.API?.GIM.Any(g => g.NO == expectedGimPos && g.POS == expectedGimPos && g.KILL == 0) ?? false);
+                }
+                await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/quest2/Achieve", qSes, new QuestAchieveRequest { DF = qdf });
+            }
+            async Task<BattleFinishResponse> DoEnmQuestAsync(int qdf, int spotOrEnemyDf)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = qdf });
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = $"qe{qdf}", DF = 1 });
+                var ent = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+                var spot = ent.API!.ENS.First(e => e.DF == spotOrEnemyDf || e.NO == spotOrEnemyDf);
+                var st = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", qSes, new BattleStartRequest { BT = spot.NO });
+                return await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", qSes,
+                    new BattleFinishRequest { BT = spot.NO, KD = [new BattleKillEnemyRequest { NO = st.API!.ENM[0].NO }] });
+            }
+            async Task<QuestDeliverResponse> DoDeliverQuestAsync(int qdf)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = qdf });
+                return await PostAoAsync<QuestDeliverResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Deliver", qSes, new QuestDeliverRequest { DF = qdf, DLV = [] });
+            }
+            async Task GatherUntilOwnedAsync(int itemDf, int needCount, int[] spotNos)
+            {
+                for (var round = 0; round < 6; round++)
+                {
+                    var curShow = await PostAoAsync<QuestShowResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Show", qSes, new QuestShowRequest { DF = 200001006 });
+                    var owned = (curShow.INV?.RCK ?? []).Count(i => i.DF == itemDf) + (curShow.INV?.CON ?? []).Count(i => i.DF == itemDf);
+                    if (owned >= needCount) return;
+                    await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = $"g{itemDf}_{round}", DF = 1 });
+                    await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+                    foreach (var spNo in spotNos)
+                    {
+                        await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/spot/Pick", qSes, new SpotPickRequest { PP = spNo, US = 0 });
+                    }
+                }
+            }
+
+            // Ch.1 Key Chain 1 (200001001..004 -> unlocks 200001005 + grants RNK_PT to Wealth 9999)
+            var talk2001 = await DoTalkQuestAsync(200001001, viaHome: true);
+            var ptAfter2001 = (talk2001.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.GVN ?? 0)
+                + (talk2001.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.PRC ?? 0);
+            await DoAraQuestAsync(200001002, expectedGimPos: 15001);
+            await DoEnmQuestAsync(200001003, 200001003);
+            await PostAoAsync<AlchemyAlterResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Alter", qSes, new AlchemyAlterRequest { DF = 10490001 });
+            var dlv2004 = await DoDeliverQuestAsync(200001004);
+            var sumAfter2004 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var titlesMid = await PostAoAsync<MissionTitleResponse>(http, baseUrl, "/aoserver/nat/api/com/mission/Title", qSes);
+            var t2002Mid = titlesMid.API?.FirstOrDefault(d => d.DF == 2002);
+            var t57Mid = titlesMid.API?.FirstOrDefault(d => d.DF == 57);
+            var t11Mid = titlesMid.API?.FirstOrDefault(d => d.DF == 11);
+            Check("2G home/npc/quest/Talk grants RNK_PT, Chain 1 unlocks 200001005 (locks 014/017), & Degrees stay NOT cleared",
+                talk2001.ERR == 0 && ptAfter2001 == 250
+                && dlv2004.QST?.LIST.FirstOrDefault(q => q.DF == 200001005)?.STT == 2
+                && sumAfter2004.API?.LIST.FirstOrDefault(q => q.DF == 200001005)?.STT == 2
+                && sumAfter2004.API?.LIST.FirstOrDefault(q => q.DF == 200001014) is null
+                && sumAfter2004.API?.LIST.FirstOrDefault(q => q.DF == 200001017) is null
+                && t2002Mid is { NOW: 0, NXT: 1, CNT: 4, BDR: 18 }
+                && t57Mid is { NOW: 1, NXT: 2, CNT: 1, BDR: 10 }
+                && t11Mid is { NOW: 0, NXT: 1, BDR: 5 },
+                $"t2002Mid={t2002Mid?.NOW}/{t2002Mid?.CNT}, t57Mid={t57Mid?.NOW}/{t57Mid?.CNT}, t11Mid={t11Mid?.NOW}/{t11Mid?.CNT}");
+
+            // Ch.1 Key Chain 2 (200001005..009 -> Guaranteed 10330002 drop + Sorel DF=3 joins + unlocks 200001019, 200001014 still waits on 200001013!)
+            await DoTalkQuestAsync(200001005);
+            await GatherUntilOwnedAsync(10710001, 1, [11001, 11002, 11003, 11009]);
+            await DoDeliverQuestAsync(200001006);
+            await DoAraQuestAsync(200001007);
+            var fin2008 = await DoEnmQuestAsync(200001008, 200001008);
+            var has1033 = fin2008.INV_ADD?.RCK?.Any(x => x.DF == 10330002) ?? false;
+            var dlvSorel = await DoDeliverQuestAsync(200001009);
+            var qSumSorel = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var flagsSorel = await PostAoAsync<FlagInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/flag/Info", qSes, new FlagInfoRequest { DF = [23003000] });
+            Check("2G Quest 200001008 guaranteed 10330002 & 200001009 recruits Sorel (DF=3), unlocks 500003001 & 200001019",
+                has1033
+                && (dlvSorel.PTY?.MMB?.Any(m => m.DF == 3) ?? false)
+                && flagsSorel.API?.flags.FirstOrDefault(f => f.flag_df == 23003000)?.flag_vl == 1
+                && qSumSorel.API?.LIST.FirstOrDefault(q => q.DF == 500003001)?.STT == 2
+                && qSumSorel.API?.LIST.FirstOrDefault(q => q.DF == 200001019)?.STT == 2
+                && qSumSorel.API?.LIST.FirstOrDefault(q => q.DF == 200001014) is null,
+                $"has1033={has1033}, dlvErr={dlvSorel.ERR}, hasSorel={dlvSorel.PTY?.MMB?.Any(m => m.DF == 3)}, stt5003={qSumSorel.API?.LIST.FirstOrDefault(q => q.DF == 500003001)?.STT}");
+
+            // Ch.1 Key Chain 3..5 (200001010..018 -> Anise DF=4 joins -> unlocks 200001017!)
+            await DoTalkQuestAsync(200001010);
+            await GatherUntilOwnedAsync(10010002, 2, [11007, 11029, 11034]);
+            await DoDeliverQuestAsync(200001011);
+            await DoAraQuestAsync(200001012);
+            await DoEnmQuestAsync(200001013, 200001013);
+            var sumAfter2013 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            await DoTalkQuestAsync(200001014);
+            await DoAraQuestAsync(200001015);
+            await DoEnmQuestAsync(200001016, 200001016);
+            var sumAfter2016 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            Check("2G Chain 3 unlocks 200001014 (after Sorel+Anise4) & Chain 4 unlocks 200001017",
+                sumAfter2013.API?.LIST.FirstOrDefault(q => q.DF == 200001014)?.STT == 2
+                && sumAfter2013.API?.LIST.FirstOrDefault(q => q.DF == 200001017) is null
+                && sumAfter2016.API?.LIST.FirstOrDefault(q => q.DF == 200001017)?.STT == 2);
+            await DoTalkQuestAsync(200001017);
+            await DoAraQuestAsync(200001018);
+
+            // Practice GET quest via alchemy & Alchemy Lv 5
+            await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 200001021 });
+            var alcPractice = await PostAoAsync<AlchemyAlterResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Alter", qSes, new AlchemyAlterRequest { DF = 10840001 });
+            var alcLvLoop = alcPractice;
+            while ((alcLvLoop.ALC?.LV ?? 1) < 5)
+            {
+                alcLvLoop = await PostAoAsync<AlchemyAlterResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Alter", qSes, new AlchemyAlterRequest { DF = 10490001 });
+            }
+
+            // Still < 10 Battle Wins (4 quest battles so far) -> Ch.2 must stay OMITTED so Ch.3 is never exposed!
+            var preWin10 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var ch2StillLocked = preWin10.API?.LIST.FirstOrDefault(q => q.DF == 100002001) is null
+                && preWin10.API?.LIST.FirstOrDefault(q => q.DF == 100003001) is null;
+
+            // Win 6 more battles to reach 10 -> Ch.2 unlocks STT=2!
+            for (var b = 0; b < 6; b++)
+            {
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = $"w{b}", DF = 1 });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", qSes, new BattleStartRequest { BT = 12001 });
+                await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", qSes,
+                    new BattleFinishRequest { BT = 12001, KD = [new BattleKillEnemyRequest { NO = bs.API!.ENM[0].NO }] });
+            }
+
+            var postCh1Summary = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var titlesAfterCh1 = await PostAoAsync<MissionTitleResponse>(http, baseUrl, "/aoserver/nat/api/com/mission/Title", qSes);
+            var partyAfterCh1 = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/party/Info", qSes);
+            var t2002Done = titlesAfterCh1.API?.FirstOrDefault(d => d.DF == 2002);
+            var t57Done = titlesAfterCh1.API?.FirstOrDefault(d => d.DF == 57);
+            var t11Done = titlesAfterCh1.API?.FirstOrDefault(d => d.DF == 11);
+            Check("2G All 18 Key Side + ALC Lv5 + 10 Wins unlocks Ch.2 (omitted->2, Ch.3 hidden), Practice GET, & Anise (DF=4)",
+                ch2StillLocked
+                && (partyAfterCh1.PTY?.MMB?.Any(m => m.DF == 4) ?? false)
+                && postCh1Summary.API?.LIST.FirstOrDefault(q => q.DF == 500004001)?.STT == 2
+                && alcPractice.QST?.LIST.FirstOrDefault(q => q.DF == 200001021)?.STT == 4
+                && t2002Done is { NOW: 1, NXT: 1, CNT: 18, BDR: 18, CMP: 100 }
+                && t57Done is { NOW: 2, NXT: 3, CNT: 10, BDR: 20 }
+                && t11Done is { NOW: >= 1 }
+                && postCh1Summary.API?.LIST.FirstOrDefault(q => q.DF == 100002001)?.STT == 2
+                && postCh1Summary.API?.LIST.FirstOrDefault(q => q.DF == 100003001) is null,
+                $"ch2Pre={ch2StillLocked}, hasAnise={partyAfterCh1.PTY?.MMB?.Any(m => m.DF == 4)}, alc2021={alcPractice.QST?.LIST.FirstOrDefault(q => q.DF == 200001021)?.STT}, t2002={t2002Done?.NOW}/{t2002Done?.NXT}/{t2002Done?.CNT}, t57={t57Done?.NOW}/{t57Done?.NXT}/{t57Done?.CNT}, t11Now={t11Done?.NOW}, ch2Post={postCh1Summary.API?.LIST.FirstOrDefault(q => q.DF == 100002001)?.STT}");
+
+            // Clear Main Ch.2 (100002001..100002007) -> unlocks Ch.2 Side & Cresson + Solo Boss 200002012
+            await DoTalkQuestAsync(100002001);
+            await DoAraQuestAsync(100002002);
+            await DoEnmQuestAsync(100002003, 100002003);
+            await DoAraQuestAsync(100002004);
+            await DoAraQuestAsync(100002005);
+            await DoEnmQuestAsync(100002006, 100002006);
+            await DoTalkQuestAsync(100002007);
+
+            await DoTalkQuestAsync(200002001);
+            await DoAraQuestAsync(200002002);
+            await DoEnmQuestAsync(200002003, 200002003);
+            var finBoss = await DoEnmQuestAsync(200002012, 200002012);
+
+            var sumCh2Side = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var partyCh2 = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/party/Info", qSes);
+            Check("2G Ch.2 Main clear -> Ch.2 Side -> Cresson (DF=5), 500005001, & Solo Boss 200002012",
+                (partyCh2.PTY?.MMB?.Any(m => m.DF == 5) ?? false)
+                && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 500005001)?.STT == 2
+                && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002012)?.STT == 4
+                && (finBoss.INV_ADD?.RCK?.Any(x => x.DF == 20090017) ?? false)
+                && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002013)?.STT == 2
+                && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002014)?.STT == 2);
+
+            // Commissions: 20 available + Specials 900000001..002 after Ch.2 unlocks, 5-active cap, Giveup, repeatable CC=2
+            var allCommDfs = Enumerable.Range(300001001, 13).Concat(Enumerable.Range(300002001, 7)).ToArray();
+            var allCommPresent = allCommDfs.All(df => sumCh2Side.API?.LIST.Any(q => q.DF == df) ?? false)
+                && (sumCh2Side.API?.LIST.Any(q => q.DF == 900000001) ?? false)
+                && (sumCh2Side.API?.LIST.Any(q => q.DF == 900000002) ?? false);
+            foreach (var cDf in new[] { 300001001, 300001002, 300001004, 300001005, 300001006 })
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = cDf });
+            }
+            var comm6 = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 300001007 });
+            await PostAoAsync<QuestGiveupResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Giveup", qSes, new QuestGiveupRequest { DF = 300001006 });
+
+            for (var r = 0; r < 2; r++)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 300001003 });
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = $"cm{r}", DF = 1 });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+                var cbs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", qSes, new BattleStartRequest { BT = 12001 });
+                await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", qSes,
+                    new BattleFinishRequest { BT = 12001, KD = [new BattleKillEnemyRequest { NO = cbs.API!.ENM[0].NO }] });
+            }
+
+            var q3001 = (await DoDeliverQuestAsync(300001001)); // 10490001 still in inventory from Lv5 crafts
+            var acadBeforeComm = (q3001.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.GVN ?? 0)
+                + (q3001.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.PRC ?? 0);
+            var ethBeforeSpecial = (q3001.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG?.GVN ?? 0) + (q3001.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG?.PRC ?? 0);
+            var spStart = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", qSes, new QuestStartRequest { DF = 900000001 });
+            var ethAfterStart = (spStart.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG?.GVN ?? 0) + (spStart.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG?.PRC ?? 0);
+            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", qSes, new ExploreRoomCreateRequest { PHO = "sp1", DF = 1 });
+            var spField = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", qSes, new ExploreFieldEnterRequest { DF = 1 });
+            var spSpot = spField.API!.ENS.First(e => e.DF == 900000001);
+            var spBs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", qSes, new BattleStartRequest { BT = spSpot.NO });
+            var spFin = await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", qSes,
+                new BattleFinishRequest { BT = spSpot.NO, KD = [new BattleKillEnemyRequest { NO = spBs.API!.ENM[0].NO }] });
+            var acadAfterSpecial = (spFin.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.GVN ?? 0)
+                + (spFin.WTH?.LIST?.FirstOrDefault(w => w.DF == 9999)?.CHG?.PRC ?? 0);
+            var exRes = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/quest2/Extra/Finish", qSes, new ExtraQuestFinishRequest { QUEST_DF = 850000001, KEY_CHARA_NUM = 1 });
+            var finalQSum = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
+            var c1003 = finalQSum.API?.LIST.FirstOrDefault(q => q.DF == 300001003);
+            var c1001 = finalQSum.API?.LIST.FirstOrDefault(q => q.DF == 300001001);
+            var s9001 = finalQSum.API?.LIST.FirstOrDefault(q => q.DF == 900000001);
+            Check("2G Commissions (20 open, 5-cap, repeatable CC=2) & Special 900000001 (-500 Ether, +RNK_PT) & Extra/Finish",
+                allCommPresent
+                && comm6.ERR != 0
+                && c1003?.STT == 2 && c1003.CC == 2
+                && c1001?.STT == 2 && c1001.CC == 1 && (q3001.INV_ADD?.RCK?.Any(i => i.DF == 10220001) ?? false)
+                && spStart.ERR == 0 && ethAfterStart == ethBeforeSpecial - 500
+                && acadAfterSpecial > acadBeforeComm
+                && s9001?.STT == 2 && s9001.CC == 1
+                && exRes.ERR == 0);
+
+            // 2H. Zero Catch-All audit
+            Check("2H Zero [CATCH-ALL] hits across entire SmokeTest", ctx.CatchAllCount == 0, $"CatchAllCount={ctx.CatchAllCount}");
         }
         finally
         {
@@ -717,11 +1049,19 @@ internal static class Program
         var store = new GameConfigStore(repoConfigDir, autoReload: false);
         var snap = store.Current;
         Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
-            enumTable.Rows.Count >= 60
-            && snap.LoadedTableCount == 24
+            enumTable.Rows.Count >= 90
+            && snap.LoadedTableCount == 29
+            && snap.SideQuestPrerequisites.Count >= 18
             && snap.ExpTable.Count == 100
             && snap.ShopCatalog.Count == 10
-            && snap.EnemyOverrides.Count == 0
+            && snap.QuestChapterPolicy.MaxImplementedMainChapter == 2
+            && snap.Global.RecipeUnlockMode == AoRecipeUnlockMode.AllMaterials
+            && snap.StarterRecipes.Count == 3
+            && snap.DegreeMissionRules.Count >= 74
+            && snap.CommissionPool.Count >= 22
+            && snap.QuestEnemySpawns.Count >= 16
+            && snap.EnemyOverrides.Count == 3
+            && snap.EnemyOverrides.Values.All(v => v.OnlyOnline == 0)
             && snap.SourceMode == "CSV"
             && File.Exists(store.CompiledJsonPath)
             && store.LastError is null,
@@ -827,7 +1167,7 @@ internal static class Program
             {
                 if (ovrLines[i].StartsWith("//,3101,"))
                 {
-                    ovrLines[i] = ",3101,,,0,999,999,,,,,,,,,,,,";
+                    ovrLines[i] = ",3101,,,0,,999,999,,,,,,,,,,,,";
                 }
             }
             await File.WriteAllTextAsync(enemyOvrPath, string.Join("\n", ovrLines), new UTF8Encoding(true));

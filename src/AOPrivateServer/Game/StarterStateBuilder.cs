@@ -343,7 +343,7 @@ public static class StarterStateBuilder
             EXP = 0,
             EXN = g.InitAlchemyExn,
             EXB = 0,
-            NRC = 0,
+            NRC = ulrcp.Count,
             ULRCP = ulrcp
         };
     }
