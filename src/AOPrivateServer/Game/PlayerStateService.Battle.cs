@@ -81,10 +81,46 @@ public sealed partial class PlayerStateService
             return globalSpecific.Select(r => (r.ItemDf, r.Weight, r.IsRare)).ToArray();
         }
 
-        if (GetEnemyLookup().ByDf.TryGetValue(enemyDf, out var em) && !string.IsNullOrEmpty(em.Desc))
+        var (_, byKc, byKind, byDf) = GetEnemyLookup();
+        byDf.TryGetValue(enemyDf, out var em);
+
+        int baseDf = 0;
+        if (em is not null)
         {
+            if (em.Kind > 0 && em.Category > 0 && byKc.TryGetValue((em.Kind, em.Category), out var kcDf))
+            {
+                baseDf = kcDf;
+            }
+            else if (em.Kind > 0 && byKind.TryGetValue(em.Kind, out var kDf))
+            {
+                baseDf = kDf;
+            }
+        }
+
+        if (baseDf > 0 && baseDf != enemyDf)
+        {
+            var baseAreaSpecific = Config.EnemyDropPools
+                .Where(r => r.EnemyDf == baseDf && r.AreaId == areaId)
+                .ToArray();
+            if (baseAreaSpecific.Length > 0)
+            {
+                return baseAreaSpecific.Select(r => (r.ItemDf, r.Weight, r.IsRare)).ToArray();
+            }
+
+            var baseGlobalSpecific = Config.EnemyDropPools
+                .Where(r => r.EnemyDf == baseDf && r.AreaId == 0)
+                .ToArray();
+            if (baseGlobalSpecific.Length > 0)
+            {
+                return baseGlobalSpecific.Select(r => (r.ItemDf, r.Weight, r.IsRare)).ToArray();
+            }
+        }
+
+        (int Df, int Weight, bool Rare)[]? ParseDescPool(EnemyMasterData? src)
+        {
+            if (src is null || string.IsNullOrEmpty(src.Desc)) return null;
             var matched = new List<(int Df, int Weight, bool Rare)>();
-            var desc = em.Desc;
+            var desc = src.Desc;
             var nameToDf = GetItemMasterLookup().NameToDf;
             var pos = 0;
             while (pos < desc.Length)
@@ -100,8 +136,11 @@ public sealed partial class PlayerStateService
                 }
                 pos = close + 1;
             }
-            if (matched.Count > 0) return [.. matched];
+            return matched.Count > 0 ? [.. matched] : null;
         }
+
+        var descMatched = ParseDescPool(em) ?? (baseDf > 0 && byDf.TryGetValue(baseDf, out var baseEm) ? ParseDescPool(baseEm) : null);
+        if (descMatched is { Length: > 0 }) return descMatched;
 
         var areaDrops = GetAreaDrops(areaId);
         if (areaDrops.Length > 0)
@@ -205,7 +244,15 @@ public sealed partial class PlayerStateService
     private int RollChestTier(int areaId, int enemyDf, EnemyMasterData? master)
     {
         if (areaId == 99) return 1;
-        if (enemyDf == 3112 || (master is not null && master.IsBoss)) return 3;
+        var forceRare = Config.EnemyDropPools.Any(r => r.EnemyDf == enemyDf && r.ForceRareChest);
+        if (!forceRare && master is not null && master.Kind > 0 && master.Category > 0)
+        {
+            if (GetEnemyLookup().ByKindCat.TryGetValue((master.Kind, master.Category), out var baseDf) && baseDf == 3112)
+            {
+                forceRare = Config.EnemyDropPools.Any(r => r.EnemyDf == baseDf && r.ForceRareChest);
+            }
+        }
+        if (forceRare) return 3;
         var g = Config.Global;
         var r = Random.Shared.Next(100);
         if (r < g.ChestTierRareRate) return 3;
@@ -355,7 +402,7 @@ public sealed partial class PlayerStateService
         return ResolveTraitId(family, baseLv + lvBonus);
     }
 
-    public (BattleFinishData Data, InventoryListData InvAdd, PartyInfoData Party, QuestSummaryData? QuestDelta, WealthListData Wealth, AlchemyUserInfoData? Alc)
+    public (BattleFinishData Data, InventoryListData InvAdd, InventoryListData? Inv, PartyInfoData Party, QuestSummaryData? QuestDelta, WealthListData Wealth, AlchemyUserInfoData? Alc)
         FinishBattle(PlayerAccount acc, BattleFinishRequest? req)
     {
         var hasSession = _activeBattleSessions.TryRemove(acc.Id, out var session);
@@ -485,6 +532,7 @@ public sealed partial class PlayerStateService
                     if (m.EXP < curBounds.Max) break;
                     m.LV++;
                 }
+                EnsureBlazeArtsInitializedLocked(m);
                 var afBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
                 var af = new BattleResultExpData
                 {
@@ -498,6 +546,7 @@ public sealed partial class PlayerStateService
             }
 
             var achieves = new List<BattleFinishAchieveData>();
+            var anyPartyChanged = false;
             foreach (var q in s.Quests.ToList())
             {
                 if (q.STT != (int)AoQuestState.Ordering) continue;
@@ -528,10 +577,12 @@ public sealed partial class PlayerStateService
                 if (!qChanged) continue;
                 if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
                 {
-                    foreach (var d in CompleteQuestLocked(acc, s, q, addedItems, out _))
+                    var completedList = CompleteQuestLocked(acc, s, q, addedItems, out var qPartyChanged);
+                    foreach (var d in completedList)
                     {
                         if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
                     }
+                    if (qPartyChanged) anyPartyChanged = true;
                     achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
                 }
                 else if (changedQuests.All(x => x.DF != q.DF))
@@ -562,7 +613,7 @@ public sealed partial class PlayerStateService
                 SKL = [],
                 MRS = new BattleFinishMiniRankingScoreData()
             };
-            return (data, MakeInvAdd([.. addedItems]), s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
+            return (data, MakeInvAdd([.. addedItems]), anyPartyChanged ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
         }
     }
 

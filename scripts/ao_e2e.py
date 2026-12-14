@@ -442,9 +442,11 @@ def cmd_battle_auto(args: argparse.Namespace) -> int:
 def run_audit(log_dir: Path) -> int:
     server_log = log_dir / "server.log"
     logcat_log = log_dir / "logcat.txt"
+    frida_log = log_dir / "frida.log"
 
     srv_text = server_log.read_text(encoding="utf-8", errors="replace") if server_log.exists() else ""
     lc_text = logcat_log.read_text(encoding="utf-8", errors="replace") if logcat_log.exists() else ""
+    frida_text = frida_log.read_text(encoding="utf-8", errors="replace") if frida_log.exists() else ""
 
     catch_alls = [l for l in srv_text.splitlines() if "[CATCH-ALL]" in l]
     http_5xx = [l for l in srv_text.splitlines() if re.search(r"\bHTTP/[\d.]+\"\s+5\d\d\b|StatusCode=5\d\d", l)]
@@ -455,23 +457,32 @@ def run_audit(log_dir: Path) -> int:
         if any(k in l for k in ("NullReferenceException", "MissingReferenceException", "ArgumentException", "FATAL EXCEPTION", "SIGSEGV"))
     ]
 
+    frida_verify_fails = [l for l in frida_text.splitlines() if "[AO-GCFIX][VERIFY FAIL]" in l]
+    frida_missing_ok = frida_log.exists() and "[AO-GCFIX][VERIFY OK]" not in frida_text
+
     print("================ AO E2E AUDIT ================")
     print(f"Server lines    : {len(srv_text.splitlines())}")
     print(f"Logcat lines    : {len(lc_text.splitlines())}")
+    print(f"Frida lines     : {len(frida_text.splitlines())}")
     print(f"[CATCH-ALL]     : {len(catch_alls)}")
     print(f"HTTP 5xx        : {len(http_5xx)}")
     print(f"Server Ex       : {len(srv_ex)}")
     print(f"Unity/Fatal Err : {len(unity_errs)}")
+    if frida_log.exists():
+        print(f"Frida Patch OK  : {not frida_missing_ok and not frida_verify_fails}")
     for group_name, items in (
         ("CATCH-ALL", catch_alls),
         ("HTTP 5xx", http_5xx),
         ("Server Ex", srv_ex),
         ("Unity Err", unity_errs),
+        ("Frida Fail", frida_verify_fails),
     ):
         for sample in items[:5]:
             print(f"  [{group_name}] {sample}")
+    if frida_missing_ok:
+        print("  [Frida Missing] Expected '[AO-GCFIX][VERIFY OK]' in frida.log")
     print("==============================================")
-    return 0 if (not catch_alls and not http_5xx and not srv_ex and not unity_errs) else 1
+    return 0 if (not catch_alls and not http_5xx and not srv_ex and not unity_errs and not frida_missing_ok and not frida_verify_fails) else 1
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -584,9 +595,11 @@ def cmd_run(args: argparse.Namespace) -> int:
                     time.sleep(1.8)
                     cap_screen(cfg, proof_dir / f"{scenario}_04a_accepted.png")
 
-                    # Close Quest Board -> talk to Sorel in Academy (no Skip!)
+                    # Close Quest Board -> talk to Sorel in Academy (deliberately 4x rapid-tap to stress OnTalkStart re-entrancy guard!)
                     tap_screen(cfg, 50, 32, wait_s=2.0)
                     cap_screen(cfg, proof_dir / f"{scenario}_04b_academy_sorel.png")
+                    for tap_i in range(3):
+                        tap_screen(cfg, 575, 360, wait_s=0.12)
                     tap_screen(cfg, 575, 360, wait_s=2.0)
 
                     talk_line = wait_for_log_pattern(
@@ -632,8 +645,10 @@ def cmd_run(args: argparse.Namespace) -> int:
                     tap_screen(cfg, 50, 32, wait_s=1.8)  # Close Quest Board back to Academy
                     off_gate = server_log.stat().st_size if server_log.exists() else 0
                     tap_screen(cfg, 905, 485, wait_s=1.5)  # Tap でかける
-                    wait_for_log_pattern(server_log, r"/api/home/gate/Info|FieldEnter", timeout_s=15.0, start_offset=off_gate)
-                    time.sleep(2.5)
+                    wait_for_log_pattern(server_log, r"/api/com/banner/Info|FieldEnter", timeout_s=20.0, start_offset=off_gate)
+                    off_banner = server_log.stat().st_size if server_log.exists() else off_gate
+                    wait_for_log_pattern(server_log, r"assetHeader\.dat", timeout_s=8.0, start_offset=off_banner)
+                    time.sleep(2.0)
 
                     # Dismiss First_MultiPlay LESSON popup (マルチプレイ① -> ②) if shown on first World Map visit
                     for _ in range(5):

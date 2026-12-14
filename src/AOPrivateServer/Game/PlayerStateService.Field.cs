@@ -11,6 +11,7 @@ public sealed partial class PlayerStateService
     #region Room & Field & Gate
 
     private readonly ConcurrentDictionary<int, List<EnemySpotData>> _questEnemyTemplateCache = new();
+    private readonly ConcurrentDictionary<int, List<GimmickSpotData>> _questAreaTemplateCache = new();
 
     public ExploreRoomCreateData CreateRoom(PlayerAccount acc, string? pho, int areaId)
     {
@@ -60,7 +61,7 @@ public sealed partial class PlayerStateService
             PK = p.PK
         }).ToArray();
 
-        var gim = cached.GIM.Select(g =>
+        var gimList = cached.GIM.Select(g =>
         {
             var act = fs is not null && fs.ActivatedGimmicks.Contains(g.NO);
             return new GimmickSpotData
@@ -74,10 +75,11 @@ public sealed partial class PlayerStateService
                 STA = act ? 1 : g.STA,
                 KILL = act ? 1 : 0
             };
-        }).ToArray();
+        }).ToList();
 
         var activeEnemyDfs = new HashSet<int>();
         var activeQuestDfs = new HashSet<int>();
+        var activeQuestAreaSpots = new HashSet<int>();
         if (playerId > 0)
         {
             lock (_lock)
@@ -92,10 +94,36 @@ public sealed partial class PlayerStateService
                         {
                             if (c.DF > 0 && c.NOW < c.BDR) activeEnemyDfs.Add(c.DF);
                         }
+                        foreach (var a in q.ARA ?? [])
+                        {
+                            if (a.DF > 0 && a.NOW < a.BDR) activeQuestAreaSpots.Add(a.DF);
+                        }
                     }
                 }
             }
         }
+
+        if (activeQuestAreaSpots.Count > 0 && _questAreaTemplateCache.TryGetValue(key, out var qaTemplates))
+        {
+            foreach (var qa in qaTemplates)
+            {
+                if (!activeQuestAreaSpots.Contains(qa.POS)) continue;
+                if (gimList.Any(g => g.NO == qa.NO)) continue;
+                var act = fs is not null && fs.ActivatedGimmicks.Contains(qa.NO);
+                gimList.Add(new GimmickSpotData
+                {
+                    NO = qa.NO,
+                    POS = qa.POS,
+                    OC_00 = qa.OC_00, OC_02 = qa.OC_02, OC_04 = qa.OC_04, OC_06 = qa.OC_06, OC_08 = qa.OC_08, OC_10 = qa.OC_10,
+                    OC_12 = qa.OC_12, OC_14 = qa.OC_14, OC_16 = qa.OC_16, OC_18 = qa.OC_18, OC_20 = qa.OC_20, OC_22 = qa.OC_22,
+                    WEA_FIN = qa.WEA_FIN, WEA_CLO = qa.WEA_CLO, WEA_RAI = qa.WEA_RAI, WEA_SNO = qa.WEA_SNO, WEA_AFR = qa.WEA_AFR,
+                    DF = qa.DF,
+                    STA = act ? 1 : qa.STA,
+                    KILL = act ? 1 : 0
+                });
+            }
+        }
+        var gim = gimList.ToArray();
 
         var ensList = cached.ENS.Select(e => new EnemySpotData
         {
@@ -322,6 +350,7 @@ public sealed partial class PlayerStateService
     {
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
+        var questAreas = new List<GimmickSpotData>();
         var ens = new List<EnemySpotData>();
         var questEns = new List<EnemySpotData>();
         var npc = new List<NpcSpotData>();
@@ -407,8 +436,8 @@ public sealed partial class PlayerStateService
                 case 12:
                 {
                     // Type 12 = eSpawnerKind.QuestArea (blue event trigger circle on field).
-                    // Client's Game_Spawner_Manager.IsSpawnOK & UpdateLatestQuest look up QuestArea spots in FieldData.GIM.
-                    gim.Add(new GimmickSpotData
+                    // Store separately in _questAreaTemplateCache and emit only when player has an Ordering quest targeting this ARA.DF.
+                    questAreas.Add(new GimmickSpotData
                     {
                         NO = pos,
                         POS = pos,
@@ -442,6 +471,7 @@ public sealed partial class PlayerStateService
         }
 
         _questEnemyTemplateCache[areaId] = questEns;
+        _questAreaTemplateCache[areaId] = questAreas;
         return new FieldDataPayload
         {
             SPT = [.. spt],
@@ -961,7 +991,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (QuestTalkData Data, QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
+    public (QuestTalkData Data, QuestSummaryData? QuestDelta, InventoryListData? Inv, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
         NpcQuestTalk(PlayerAccount acc, int questDf)
     {
         lock (_lock)
@@ -979,6 +1009,7 @@ public sealed partial class PlayerStateService
                         QST = null,
                         PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
                     },
+                    null,
                     null,
                     MakeInvAdd([]),
                     s.Wealth,
@@ -1005,6 +1036,7 @@ public sealed partial class PlayerStateService
                     PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
                 },
                 changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAdded]),
                 s.Wealth,
                 partyChanged ? s.Party : null,
@@ -1107,32 +1139,47 @@ public sealed partial class PlayerStateService
 
     #region Dungeon & Village
 
-    public DungeonInfoData GetDungeonInfo(PlayerAccount acc, int dungeonId)
+    public (DungeonInfoData? Data, int Err, List<PopupInfoData>? Pop) TryGetDungeonInfo(PlayerAccount acc, int dungeonId)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
             Config.Dungeons.TryGetValue(dungeonId, out var dCfg);
-            var unlockQuestDf = dCfg?.UnlockQuestDf > 0 ? dCfg.UnlockQuestDf : 100001001;
-            var unlocked = s.Quests.Any(q => q.DF == unlockQuestDf && q.CLR == 1) ? 1 : 0;
+            var isEnabled = dCfg?.Enabled ?? true;
+            var unlockQuestDf = dCfg?.UnlockQuestDf ?? 0;
+            var questUnlocked = unlockQuestDf <= 0 || s.ClearedQuestDfs.Contains(unlockQuestDf) || s.Quests.Any(q => q.DF == unlockQuestDf && q.CLR == 1);
+
+            if (!isEnabled || !questUnlocked)
+            {
+                var cap = !string.IsNullOrWhiteSpace(dCfg?.Name) ? dCfg.Name : "ダンジョン";
+                var msg = !string.IsNullOrWhiteSpace(dCfg?.LockedMessage)
+                    ? dCfg.LockedMessage
+                    : "このダンジョンはまだ解放されていません。";
+                return (null, 1, [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }]);
+            }
+
             var diffNames = dCfg?.DifficultyNames is { Length: >= 2 } ? dCfg.DifficultyNames : ["初級", "中級"];
-            return new DungeonInfoData
+            var data = new DungeonInfoData
             {
                 DTY =
                 [
                     new DungeonDifficultyData { NO = 1, NAME = diffNames[0], ULK = 1, QST = [] },
-                    new DungeonDifficultyData { NO = 2, NAME = diffNames[1], ULK = unlocked, QST = [] }
+                    new DungeonDifficultyData { NO = 2, NAME = diffNames[1], ULK = questUnlocked ? 1 : 0, QST = [] }
                 ],
                 WPT = [new DungeonWayPointData { FLR = 1, DTY = 1 }],
                 REACH_FLR_MAX = 1
             };
+            return (data, 0, null);
         }
     }
 
-    public void CreateDungeon(PlayerAccount acc, int dungeonId)
+    public (int Err, List<PopupInfoData>? Pop) CreateDungeon(PlayerAccount acc, int dungeonId)
     {
         var did = dungeonId > 0 ? dungeonId : 10002;
+        var (_, err, pop) = TryGetDungeonInfo(acc, did);
+        if (err != 0) return (err, pop);
         _activeDungeon[acc.Id] = (did, 1);
+        return (0, null);
     }
 
     public void LeaveDungeon(PlayerAccount acc)
@@ -1154,6 +1201,7 @@ public sealed partial class PlayerStateService
         var parentArea = GetDungeonMasterLookup().TryGetValue(did, out var dinfo) ? dinfo.ReturnArea : 1;
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
+        var questAreas = new List<GimmickSpotData>();
         var ens = new List<EnemySpotData>();
 
         var idx = 1;

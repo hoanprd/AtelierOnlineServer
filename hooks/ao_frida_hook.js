@@ -250,66 +250,207 @@ function disableBoehmGcUnmap() {
     { offset: 0x11feb58, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_unmap -> RET" },
     { offset: 0x11febf4, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_remap -> RET" },
     { offset: 0x11fecbc, expected: 0xa9be4ff4, patch: 0xd65f03c0, label: "GC_unmap_gap -> RET" },
-    { offset: 0x120019c, expected: 0x97fffa2f, patch: 0xd503201f, label: "bl GC_unmap_old -> NOP" }
+    { offset: 0x120019c, expected: 0x97fffa2f, patch: 0xd503201f, label: "bl GC_unmap_old -> NOP" },
+    // Fix OG v3.15.3 Academy UI permanent freeze on NPC quest talk (Academy_Manager.OnTalkStart @ 0x1481d9c):
+    // Guard OnTalkStart to only accept taps in FrontSide_Wait (18) or BackSide_Wait (22) and skip
+    // Util.SetEnableButton(Academy_Manager, false) so re-entrant/double taps during the 0.5s TalkButton
+    // fade-out & ADV load window can never permanently disable all 34 Academy UIButtons + 1 UIToggle.
+    { offset: 0x1481dd8, expected: 0xaa1f03e1, patch: 0xb9401a88, label: "OnTalkStart: ldr w8, [x20, #0x18] (m_mainStep)" },
+    { offset: 0x1481ddc, expected: 0xaa1403e0, patch: 0x7100491f, label: "OnTalkStart: cmp w8, #18 (FrontSide_Wait)" },
+    { offset: 0x1481de0, expected: 0x9417d856, patch: 0x54000200, label: "OnTalkStart: b.eq +0x1481e20 (accept)" },
+    { offset: 0x1481de4, expected: 0xf0007f28, patch: 0x7100591f, label: "OnTalkStart: cmp w8, #22 (BackSide_Wait)" },
+    { offset: 0x1481de8, expected: 0xf9427108, patch: 0x540001c0, label: "OnTalkStart: b.eq +0x1481e20 (accept)" },
+    { offset: 0x1481dec, expected: 0xaa0003f5, patch: 0x14000010, label: "OnTalkStart: b +0x1481e2c (ignore re-entrant)" },
+    { offset: 0x1481e1c, expected: 0x940eaafb, patch: 0xd503201f, label: "OnTalkStart: bl Util__SetEnableButton -> NOP" }
   ];
 
   let tries = 0;
+  const maxFastTries = 3000; // 3000 * 10ms = ~30s fast phase
+  const maxTotalTries = maxFastTries + 240; // + 240 * 500ms = ~2m slow phase (~2.5m total)
   let codePatched = false;
   let dataPatched = false;
+  let patchedCodeBase = null;
+  let lastVerifyFailKey = "";
+  let loggedAlreadyPages = {};
 
   function findIl2cppBase() {
     const ranges = Process.enumerateRanges("r-x").concat(Process.enumerateRanges("r--"));
     for (let i = 0; i < ranges.length; i++) {
       const r = ranges[i];
       if (r.file && r.file.path && r.file.path.indexOf("/arm64/libil2cpp.so") !== -1) {
-        return r.base.sub(r.file.offset);
+        const cand = r.base.sub(r.file.offset);
+        // Ignore transient ReserveAddressSpace / pre-reloc file maps (which lack the rw- .data segment at +0x24b5900).
+        const rwData = Process.findRangeByAddress(cand.add(0x24b5900));
+        if (rwData && rwData.protection.indexOf("w") !== -1) {
+          return cand;
+        }
       }
     }
     return null;
   }
 
-  const timer = setInterval(function () {
+  function applyPatchesProtectWrite(il2cppBase, pageAddr, pagePatches) {
+    const origRange = Process.findRangeByAddress(pageAddr);
+    const origProt = origRange ? origRange.protection : "r--";
+    const logs = [];
+    Memory.protect(pageAddr, 0x1000, "rw-");
+    try {
+      for (let j = 0; j < pagePatches.length; j++) {
+        const cp = pagePatches[j];
+        const target = il2cppBase.add(cp.offset);
+        const oldVal = Memory.readU32(target) >>> 0;
+        const patchVal = cp.patch >>> 0;
+        if (oldVal === cp.expected) {
+          Memory.writeU32(target, patchVal);
+          const rbVal = Memory.readU32(target) >>> 0;
+          logs.push(
+            cp.label + " @ +0x" + cp.offset.toString(16) +
+            ": old=0x" + oldVal.toString(16) + " -> new=0x" + rbVal.toString(16)
+          );
+        } else if (oldVal === patchVal) {
+          logs.push("Already patched " + cp.label + " @ +0x" + cp.offset.toString(16));
+        } else {
+          logs.push(
+            "Unexpected opcode at +0x" + cp.offset.toString(16) +
+            ": old=0x" + oldVal.toString(16) + " (expected 0x" + cp.expected.toString(16) + ")"
+          );
+        }
+      }
+    } finally {
+      Memory.protect(pageAddr, 0x1000, origProt);
+    }
+    return logs;
+  }
+
+  function applyPatchesViaPatchCode(il2cppBase, pageAddr, pagePatches) {
+    const logs = [];
+    Memory.patchCode(pageAddr, 0x1000, function (code) {
+      const ptrDiff = code.sub(pageAddr);
+      for (let j = 0; j < pagePatches.length; j++) {
+        const cp = pagePatches[j];
+        const roTarget = il2cppBase.add(cp.offset);
+        const rwTarget = roTarget.add(ptrDiff);
+        const oldVal = Memory.readU32(roTarget) >>> 0;
+        const patchVal = cp.patch >>> 0;
+        if (oldVal === cp.expected) {
+          Memory.writeU32(rwTarget, patchVal);
+          logs.push(
+            cp.label + " @ +0x" + cp.offset.toString(16) +
+            ": old=0x" + oldVal.toString(16) + " -> patch=0x" + patchVal.toString(16)
+          );
+        } else if (oldVal === patchVal) {
+          logs.push("Already patched " + cp.label + " @ +0x" + cp.offset.toString(16));
+        } else {
+          logs.push(
+            "Unexpected opcode at +0x" + cp.offset.toString(16) +
+            ": old=0x" + oldVal.toString(16) + " (expected 0x" + cp.expected.toString(16) + ")"
+          );
+        }
+      }
+    });
+    return logs;
+  }
+
+  function pollStep() {
     tries++;
     try {
       const il2cppBase = findIl2cppBase();
       if (il2cppBase) {
+        const baseKey = il2cppBase.toString();
+        if (patchedCodeBase && patchedCodeBase !== baseKey) {
+          codePatched = false;
+          loggedAlreadyPages = {};
+        }
         if (!codePatched) {
           const rCheck = Process.findRangeByAddress(il2cppBase.add(0x11fe000));
           const rCheck2 = Process.findRangeByAddress(il2cppBase.add(0x1200000));
-          if (rCheck && rCheck2) {
+          const rCheck3 = Process.findRangeByAddress(il2cppBase.add(0x1481000));
+          if (rCheck && rCheck2 && rCheck3) {
             try {
-              const pageOffsets = [0x11fe000, 0x1200000];
+              const pageOffsets = [0x11fe000, 0x1200000, 0x1481000];
               for (let p = 0; p < pageOffsets.length; p++) {
-                const pageAddr = il2cppBase.add(pageOffsets[p]);
-                const origRange = Process.findRangeByAddress(pageAddr);
-                const origProt = origRange ? origRange.protection : "r-x";
-                Memory.protect(pageAddr, 0x1000, "rw-");
-                for (let j = 0; j < codePatches.length; j++) {
-                  const cp = codePatches[j];
-                  if ((cp.offset & ~0xfff) !== pageOffsets[p]) continue;
-                  const target = il2cppBase.add(cp.offset);
-                  const oldVal = Memory.readU32(target) >>> 0;
-                  if (oldVal === cp.expected) {
-                    Memory.writeU32(target, cp.patch >>> 0);
-                    const newVal = Memory.readU32(target) >>> 0;
-                    console.log(
-                      "[AO-GCFIX] Patched " + cp.label + " @ +" +
-                      "0x" + cp.offset.toString(16) +
-                      ": old=0x" + oldVal.toString(16) +
-                      " -> new=0x" + newVal.toString(16)
-                    );
-                  } else if (oldVal === (cp.patch >>> 0)) {
-                    console.log("[AO-GCFIX] Already patched " + cp.label + " @ +0x" + cp.offset.toString(16));
-                  } else {
-                    console.log(
-                      "[AO-GCFIX] Unexpected opcode at +0x" + cp.offset.toString(16) +
-                      ": old=0x" + oldVal.toString(16) + " (expected 0x" + cp.expected.toString(16) + ")"
-                    );
+                const pageOff = pageOffsets[p];
+                const pageAddr = il2cppBase.add(pageOff);
+                const pagePatches = codePatches.filter((cp) => (cp.offset & ~0xfff) === pageOff);
+                if (pagePatches.length === 0) continue;
+
+                const allAlready = pagePatches.every(
+                  (cp) => (Memory.readU32(il2cppBase.add(cp.offset)) >>> 0) === (cp.patch >>> 0)
+                );
+                if (allAlready) {
+                  if (!loggedAlreadyPages[pageOff]) {
+                    loggedAlreadyPages[pageOff] = true;
+                    for (let j = 0; j < pagePatches.length; j++) {
+                      console.log(
+                        "[AO-GCFIX][readback] Already patched " +
+                        pagePatches[j].label + " @ +0x" + pagePatches[j].offset.toString(16)
+                      );
+                    }
+                  }
+                  continue;
+                }
+
+                let patchMode = "protect+writeU32";
+                let logs = null;
+                let stuckAfterProtect = false;
+                try {
+                  logs = applyPatchesProtectWrite(il2cppBase, pageAddr, pagePatches);
+                  stuckAfterProtect = pagePatches.some(
+                    (cp) => (Memory.readU32(il2cppBase.add(cp.offset)) >>> 0) !== (cp.patch >>> 0)
+                  );
+                } catch (protErr) {
+                  patchMode = "patchCode (protect err: " + protErr.message + ")";
+                  stuckAfterProtect = true;
+                }
+
+                if (stuckAfterProtect) {
+                  if (patchMode === "protect+writeU32") {
+                    patchMode = "patchCode (protect readback mismatch)";
+                  }
+                  logs = applyPatchesViaPatchCode(il2cppBase, pageAddr, pagePatches);
+                }
+
+                if (logs) {
+                  for (let k = 0; k < logs.length; k++) {
+                    console.log("[AO-GCFIX][" + patchMode + "] " + logs[k]);
                   }
                 }
-                Memory.protect(pageAddr, 0x1000, origProt.indexOf("x") !== -1 ? "r-x" : origProt);
               }
-              codePatched = true;
+
+              // Mandatory live read-back verification of ALL codePatches
+              let verified = 0;
+              const mismatches = [];
+              for (let j = 0; j < codePatches.length; j++) {
+                const cp = codePatches[j];
+                const actual = Memory.readU32(il2cppBase.add(cp.offset)) >>> 0;
+                const patchVal = cp.patch >>> 0;
+                if (actual === patchVal) {
+                  verified++;
+                } else {
+                  mismatches.push(
+                    cp.label + " @ +0x" + cp.offset.toString(16) +
+                    ": actual=0x" + actual.toString(16) + " (want 0x" + patchVal.toString(16) + ")"
+                  );
+                }
+              }
+
+              if (verified === codePatches.length) {
+                codePatched = true;
+                patchedCodeBase = il2cppBase.toString();
+                console.log(
+                  "[AO-GCFIX][VERIFY OK] " + verified + "/" + codePatches.length +
+                  " code patches verified in memory @ " + il2cppBase
+                );
+              } else {
+                const failKey = mismatches.join("|");
+                if (failKey !== lastVerifyFailKey) {
+                  lastVerifyFailKey = failKey;
+                  console.log(
+                    "[AO-GCFIX][VERIFY FAIL] " + verified + "/" + codePatches.length +
+                    " verified: " + mismatches.join("; ")
+                  );
+                }
+              }
             } catch (e) {
               console.log("[AO-GCFIX] Code patch error at try " + tries + ": " + e.message);
             }
@@ -340,16 +481,24 @@ function disableBoehmGcUnmap() {
         }
 
         if (codePatched && dataPatched) {
-          clearInterval(timer);
           return;
         }
       }
     } catch (_) {}
-    if (tries >= 1500) {
-      console.log("[AO-GCFIX] Timeout polling arm64/libil2cpp.so (code=" + codePatched + ", data=" + dataPatched + ")");
-      clearInterval(timer);
+
+    if (tries >= maxTotalTries) {
+      console.log(
+        "[AO-GCFIX] Timeout polling arm64/libil2cpp.so after " + tries +
+        " tries (code=" + codePatched + ", data=" + dataPatched + ")"
+      );
+      return;
     }
-  }, 10);
+
+    const delayMs = tries < maxFastTries ? 10 : 500;
+    setTimeout(pollStep, delayMs);
+  }
+
+  setTimeout(pollStep, 10);
 }
 
 setImmediate(function () {

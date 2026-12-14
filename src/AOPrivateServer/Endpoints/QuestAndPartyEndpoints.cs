@@ -77,13 +77,14 @@ public static class QuestAndPartyEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var match = stateSvc.GetQuest(account, parsed?.DF ?? 0);
+            var deliverableInv = stateSvc.BuildDeliverableInventory(account, parsed?.DF ?? 0);
             var resp = new QuestShowResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                INV = stateSvc.GetInventory(account),
+                INV = deliverableInv,
                 API = new QuestShowData { QST = match }
             };
             ctx.Log($"    [RESP] Quest2Show (req.DF={parsed?.DF}) -> DF={match.DF}, STT={match.STT}");
@@ -163,7 +164,7 @@ public static class QuestAndPartyEndpoints
             var parsed = AoEndpointContext.TryDeserialize<QuestAchieveRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (qst, invAdd, wth, pnt, pty, alc) = stateSvc.AchieveQuest(account, parsed?.DF ?? 0);
+            var (qst, inv, invAdd, wth, pnt, pty, alc) = stateSvc.AchieveQuest(account, parsed?.DF ?? 0);
             ctx.Log($"    [RESP] QuestAchieve (DF={parsed?.DF}) -> deltaQuests={string.Join(",", (qst?.LIST ?? []).Select(q => $"{q.DF}:{q.STT}"))}");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
@@ -176,6 +177,7 @@ public static class QuestAndPartyEndpoints
                 PNT = pnt,
                 PTY = pty,
                 ALC = alc,
+                INV = inv,
                 INV_ADD = invAdd
             });
         }
@@ -214,7 +216,7 @@ public static class QuestAndPartyEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ExtraQuestFinishRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (qst, invAdd, wth, pty, alc) = stateSvc.CompleteExtraQuest(account, parsed?.QUEST_DF ?? 0, parsed?.KEY_CHARA_NUM ?? 0);
+            var (qst, inv, invAdd, wth, pty, alc) = stateSvc.CompleteExtraQuest(account, parsed?.QUEST_DF ?? 0, parsed?.KEY_CHARA_NUM ?? 0);
             ctx.Log($"    [RESP] ExtraQuestFinish (QUEST_DF={parsed?.QUEST_DF}, KEY_CHARA_NUM={parsed?.KEY_CHARA_NUM})");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
@@ -226,6 +228,7 @@ public static class QuestAndPartyEndpoints
                 WTH = wth,
                 PTY = pty,
                 ALC = alc,
+                INV = inv,
                 INV_ADD = invAdd
             });
         }

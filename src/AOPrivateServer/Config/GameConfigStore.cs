@@ -216,6 +216,7 @@ public sealed class GameConfigStore : IDisposable
         var commissionPool = LoadCommissionPool(TablePath("CommissionPool.csv"), ref tables);
         var questEnemySpawns = LoadQuestEnemySpawns(TablePath("QuestEnemySpawn.csv"), ref tables);
         var sideQuestPrereqs = LoadSideQuestPrerequisites(TablePath("SideQuestPrerequisite.csv"), ref tables);
+        var charGrowth = LoadCharacterGrowthConfig(TablePath("CharacterGrowthConfig.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -252,6 +253,7 @@ public sealed class GameConfigStore : IDisposable
             GachaPools = gachaPools,
             Dungeons = dungeons,
             QuestChapterPolicy = questPolicy,
+            CharacterGrowth = charGrowth,
             DegreeMissionRules = degreeRules,
             CommissionPool = commissionPool,
             QuestEnemySpawns = questEnemySpawns,
@@ -297,6 +299,7 @@ public sealed class GameConfigStore : IDisposable
                 GachaPools = snapshot.GachaPools,
                 Dungeons = snapshot.Dungeons,
                 QuestChapterPolicy = snapshot.QuestChapterPolicy,
+                CharacterGrowth = snapshot.CharacterGrowth,
                 DegreeMissionRules = snapshot.DegreeMissionRules,
                 CommissionPool = snapshot.CommissionPool,
                 QuestEnemySpawns = snapshot.QuestEnemySpawns,
@@ -546,7 +549,8 @@ public sealed class GameConfigStore : IDisposable
             r.GetInt("EnemyDF"),
             r.GetInt("ItemDF"),
             r.GetInt("Weight", 10),
-            r.GetBool("IsRare"))).ToList();
+            r.GetBool("IsRare"),
+            r.HasColumn("ForceRareChest") && r.GetBool("ForceRareChest", false))).ToList();
     }
 
     private static List<FieldEnemyZoneRow> LoadFieldEnemyZones(string path, ref int tableCount)
@@ -748,7 +752,9 @@ public sealed class GameConfigStore : IDisposable
                 r.GetInt("MaxFloor", 5),
                 r.GetInt("UnlockQuestDF"),
                 r.GetIntArray("EnemyPoolDFs"),
-                r.GetStringArray("DifficultyNames"));
+                r.GetStringArray("DifficultyNames"),
+                !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
+                r.HasColumn("LockedMessage") ? r.GetString("LockedMessage") : string.Empty);
         }
         return dict;
     }
@@ -984,6 +990,48 @@ public sealed class GameConfigStore : IDisposable
             dict[df] = reqs;
         }
         return dict;
+    }
+
+    private static CharacterGrowthConfigValues LoadCharacterGrowthConfig(string path, ref int tableCount)
+    {
+        var def = new CharacterGrowthConfigValues();
+        if (!File.Exists(path)) return def;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in tbl.Rows)
+        {
+            var key = r.GetString("Key");
+            if (!string.IsNullOrEmpty(key)) map[key] = r.GetString("Value");
+        }
+
+        int Int(string k, int d) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s)
+            ? int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
+                ? v
+                : throw new FormatException($"[CharacterGrowthConfig.csv] '{k}': expected int, got '{s}'.")
+            : d;
+        double Dbl(string k, double d) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s)
+            ? double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+                ? v
+                : throw new FormatException($"[CharacterGrowthConfig.csv] '{k}': expected double, got '{s}'.")
+            : d;
+        bool Bool(string k, bool d)
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return d;
+            if (s is "1" || s.Equals("true", StringComparison.OrdinalIgnoreCase) || s.Equals("yes", StringComparison.OrdinalIgnoreCase)) return true;
+            if (s is "0" || s.Equals("false", StringComparison.OrdinalIgnoreCase) || s.Equals("no", StringComparison.OrdinalIgnoreCase)) return false;
+            throw new FormatException($"[CharacterGrowthConfig.csv] '{k}': expected bool, got '{s}'.");
+        }
+
+        return new CharacterGrowthConfigValues
+        {
+            UnlockFoodTutorialEarly = Bool("UnlockFoodTutorialEarly", def.UnlockFoodTutorialEarly),
+            ExpPotionMultiplier = Dbl("ExpPotionMultiplier", def.ExpPotionMultiplier),
+            BlazeMateriaMultiplier = Dbl("BlazeMateriaMultiplier", def.BlazeMateriaMultiplier),
+            ExceedStoneCostMultiplier = Dbl("ExceedStoneCostMultiplier", def.ExceedStoneCostMultiplier),
+            ExceedColeCost = Int("ExceedColeCost", def.ExceedColeCost),
+            EnableMaxLvOverflow = Bool("EnableMaxLvOverflow", def.EnableMaxLvOverflow)
+        };
     }
 
     public void Dispose()

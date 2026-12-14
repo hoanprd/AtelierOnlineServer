@@ -403,6 +403,39 @@ public sealed partial class PlayerStateService
                 changed.Add(unlocked);
             }
         }
+
+        // Auto-start next sub-part in direct same-chain multi-part quests so client QuestAcheiveManager
+        // immediately pops up "Quest START" right after "Quest CLEAR" (OG chain quest flow).
+        if (master is not null && !isRepeatable)
+        {
+            var nextPartMaster = catalog.AllQuests.FirstOrDefault(n =>
+                n.PrevQuestDf == master.Df
+                && !n.Invisible
+                && ((master.Categ is (int)AoQuestCategory.Side or (int)AoQuestCategory.Chara
+                        && n.Categ == master.Categ
+                        && n.Chapter == master.Chapter
+                        && n.Chara == master.Chara
+                        && n.QuestNo == master.QuestNo
+                        && n.QuestSubNo == master.QuestSubNo + 1)
+                    || (master.Categ == (int)AoQuestCategory.Main
+                        && n.Categ == master.Categ
+                        && n.Chapter == master.Chapter
+                        && n.QuestNo == master.QuestNo + 1)));
+            if (nextPartMaster is not null)
+            {
+                var nextDetail = s.Quests.FirstOrDefault(x => x.DF == nextPartMaster.Df);
+                if (nextDetail is { STT: (int)AoQuestState.Orderable })
+                {
+                    nextDetail.STT = (int)AoQuestState.Ordering;
+                    nextDetail.STP = (int)AoQuestStep.TryTarget;
+                    MasterQuestCatalog.ResetQuestConditionsNow(nextDetail);
+                    UpdateGetConditionsFromInventoryLocked(s, nextDetail);
+                    changed.RemoveAll(x => x.DF == nextDetail.DF);
+                    changed.Add(nextDetail);
+                }
+            }
+        }
+
         if (invAddItems is { Count: > 0 })
         {
             UnlockRecipesForObtainedItemsLocked(s, invAddItems.Select(i => i.DF));
@@ -412,6 +445,65 @@ public sealed partial class PlayerStateService
             ReconcileRecipesLocked(s);
         }
         return changed;
+    }
+
+    public InventoryListData? BuildDeliverableInventory(PlayerAccount acc, int questDf)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
+            var catalog = GetMasterQuestCatalog();
+            catalog.QuestsByDf.TryGetValue(questDf, out var master);
+            var activeSpecs = new List<(int Df, int Categ, int Qty)>();
+            var dlvConds = q?.DLV;
+            if (dlvConds is { Length: > 0 })
+            {
+                for (var i = 0; i < dlvConds.Length; i++)
+                {
+                    var c = dlvConds[i];
+                    if (c.BDR <= 0) continue;
+                    var mCateg = master is not null && i < master.Dlv.Length ? master.Dlv[i].Categ : 0;
+                    activeSpecs.Add((c.DF, mCateg, c.QTY));
+                }
+            }
+            else if (master?.Dlv is { Length: > 0 })
+            {
+                foreach (var c in master.Dlv)
+                {
+                    if (c.Bdr > 0) activeSpecs.Add((c.Df, c.Categ, c.Qty));
+                }
+            }
+            if (activeSpecs.Count == 0) return null;
+
+            var equippedIds = (s.Inventory.EQU ?? []).Select(i => i.ID).ToHashSet();
+            bool Matches(InventoryInfoData it)
+            {
+                if (equippedIds.Contains(it.ID)) return false;
+                foreach (var spec in activeSpecs)
+                {
+                    var idOrCatOk = spec.Df > 0 ? it.DF == spec.Df : (spec.Categ > 0 && it.CATEG == spec.Categ);
+                    if (idOrCatOk && (spec.Qty <= 0 || it.QTY >= spec.Qty)) return true;
+                }
+                return false;
+            }
+
+            var rck = (s.Inventory.RCK ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
+            var con = (s.Inventory.CON ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
+            var g = Config.Global;
+            return new InventoryListData
+            {
+                INFO = new InventoryListInfoData
+                {
+                    CON = new InventoryListHaveData { CNT = con.Count, SZ = Math.Max(g.ContainerSize, s.Inventory.INFO?.CON?.SZ ?? g.ContainerSize) },
+                    RCK = new InventoryListHaveData { CNT = rck.Count, SZ = Math.Max(g.RucksackSize, s.Inventory.INFO?.RCK?.SZ ?? g.RucksackSize) }
+                },
+                CON = con,
+                RCK = rck,
+                EQU = [],
+                CD_EQU = []
+            };
+        }
     }
 
     public (QuestStartData? Data, QuestSummaryData? QuestDelta, WealthListData Wealth, InventoryListData? InvAdd, int Err) StartQuest(
@@ -518,11 +610,17 @@ public sealed partial class PlayerStateService
                 .Where(i => !equippedIds.Contains(i.ID))
                 .ToList();
 
-            foreach (var cond in q.DLV ?? [])
+            GetMasterQuestCatalog().QuestsByDf.TryGetValue(questDf, out var master);
+            var dlvArr = q.DLV ?? [];
+            for (var ci = 0; ci < dlvArr.Length; ci++)
             {
+                var cond = dlvArr[ci];
                 if (cond.BDR <= 0) continue;
+                var condCateg = master is not null && ci < master.Dlv.Length ? master.Dlv[ci].Categ : 0;
                 var candidates = pool
-                    .Where(i => !toRemoveIds.Contains(i.ID) && i.DF == cond.DF && (cond.QTY <= 0 || i.QTY >= cond.QTY))
+                    .Where(i => !toRemoveIds.Contains(i.ID)
+                        && (cond.DF > 0 ? i.DF == cond.DF : (condCateg > 0 && i.CATEG == condCateg))
+                        && (cond.QTY <= 0 || i.QTY >= cond.QTY))
                     .ToList();
 
                 List<InventoryInfoData> picked;
@@ -577,7 +675,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents, PartyInfoData? Party, AlchemyUserInfoData? Alc)
+    public (QuestSummaryData? QuestDelta, InventoryListData? Inv, InventoryListData InvAdd, WealthListData Wealth, PresentListData Presents, PartyInfoData? Party, AlchemyUserInfoData? Alc)
         AchieveQuest(PlayerAccount acc, int questDf)
     {
         lock (_lock)
@@ -598,6 +696,7 @@ public sealed partial class PlayerStateService
             QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
             return (
                 questDelta,
+                partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
@@ -607,7 +706,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (QuestSummaryData? QuestDelta, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
+    public (QuestSummaryData? QuestDelta, InventoryListData? Inv, InventoryListData InvAdd, WealthListData Wealth, PartyInfoData? Party, AlchemyUserInfoData? Alc)
         CompleteExtraQuest(PlayerAccount acc, int questDf, int keyCharaNum)
     {
         lock (_lock)
@@ -633,6 +732,7 @@ public sealed partial class PlayerStateService
             SaveLocked(acc.Id, s);
             return (
                 changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
                 partyChanged ? s.Party : null,
@@ -672,13 +772,9 @@ public sealed partial class PlayerStateService
         if (joined is null) return false;
 
         s.Party.MMB.Add(joined.Value.Member);
+        EnsureBlazeArtsInitializedLocked(joined.Value.Member);
         s.Inventory.EQU ??= [];
         s.Inventory.EQU.AddRange(joined.Value.Equips);
-        s.Party.FRM ??= [];
-        if (s.Party.FRM.Count < 4 && !s.Party.FRM.Any(f => f.DF == charaDf))
-        {
-            s.Party.FRM.Add(new FormationInfoData { NO = s.Party.FRM.Count + 1, DF = charaDf, IA = 1 });
-        }
         SyncEquipOwnershipLocked(s);
         SyncInventoryCounts(s.Inventory);
         return true;

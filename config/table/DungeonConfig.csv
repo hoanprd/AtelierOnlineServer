@@ -1,3 +1,4 @@
-﻿//,DungeonID,Name,ReturnArea,MaxFloor,UnlockQuestDF,EnemyPoolDFs,DifficultyNames
-Gõ // hoặc # để ẩn dòng,Mã DungeonID (vd 10002),Tên Dungeon tham khảo,AreaID trả về khi rời khỏi Dungeon,Số tầng tối đa của Dungeon,QuestDF cần clear (CLR=1) để mở độ khó tiếp theo (0=mở sẵn),Danh sách EnemyDF xuất hiện trong tầng dungeon (ngăn cách |),Tên các mức độ khó (ngăn cách |)
-,10002,妖精の塔 / Albus Dungeon,1,5,100001001,3101|401|301,初級|中級
+﻿//,DungeonID,Name,ReturnArea,MaxFloor,UnlockQuestDF,EnemyPoolDFs,DifficultyNames,Enabled,LockedMessage
+Gõ // hoặc # để ẩn dòng,Mã DungeonID (vd 10001 hoặc 10002),Tên Dungeon tham khảo,AreaID trả về khi rời khỏi Dungeon,Số tầng tối đa của Dungeon,QuestDF cần clear (CLR=1) để mở khóa (0=mở sẵn),Danh sách EnemyDF xuất hiện trong tầng dungeon (ngăn cách |),Tên các mức độ khó (ngăn cách |),"1=bật cho phép vào Dungeon, 0=chặn vào (trả POP thông báo chuẩn bị)",Thông báo POP hiển thị trên client khi dungeon bị khóa hoặc tạm tắt
+,10001,ゴブリンの巣穴,1,5,100004003,201|3101|301,初級|中級,0,メインクエスト第4章「夢への兆し3」クリア後に解放されます（現在ダンジョン準備中）。
+,10002,妖精の塔 / Albus Dungeon,1,5,100001001,3101|401|301,初級|中級,1,

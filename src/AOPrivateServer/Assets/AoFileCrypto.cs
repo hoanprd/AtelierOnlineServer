@@ -121,6 +121,7 @@ public sealed class AoAssetStore
 {
     private readonly object _manifestLock = new();
     private volatile Dictionary<string, byte[]> _inMemoryByMd5 = new(StringComparer.OrdinalIgnoreCase);
+    private volatile HashSet<string> _versionPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public string CacheDir { get; }
     public string? CustomBundlesDir { get; }
@@ -249,6 +250,7 @@ public sealed class AoAssetStore
             }
 
             var filteredList = new JsonArray();
+            var nextVersionPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int omittedMissingCount = 0;
             int overriddenCount = 0;
@@ -271,6 +273,7 @@ public sealed class AoAssetStore
                     cloned["update"] = false;
                     cloned["download"] = false;
                     filteredList.Add(cloned);
+                    nextVersionPaths.Add(relPath.Replace('\\', '/'));
                     overriddenCount++;
                     continue;
                 }
@@ -285,6 +288,7 @@ public sealed class AoAssetStore
                 if (inCache || timing != 0 || required != 0)
                 {
                     filteredList.Add(obj.DeepClone());
+                    nextVersionPaths.Add(relPath.Replace('\\', '/'));
                 }
                 else
                 {
@@ -310,6 +314,7 @@ public sealed class AoAssetStore
                     ["update"] = false
                 };
                 filteredList.Add(newEntry);
+                nextVersionPaths.Add(kv.Key.Replace('\\', '/'));
                 overriddenCount++;
             }
 
@@ -336,12 +341,16 @@ public sealed class AoAssetStore
                 VersionListEntryCount = origEntries.Count;
             }
             _inMemoryByMd5 = nextInMemory;
+            _versionPaths = nextVersionPaths;
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[ASSET INIT] Warning reading/building encrypted manifest: {ex.Message}");
         }
     }
+
+    public bool HasVersionPath(string relPath) =>
+        !string.IsNullOrEmpty(relPath) && _versionPaths.Contains(relPath.Replace('\\', '/'));
 
     public AoAssetResolveResult? Resolve(string rawAssetPath)
     {

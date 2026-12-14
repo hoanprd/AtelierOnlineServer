@@ -260,7 +260,7 @@ public static class StarterStateBuilder
             HLD = 0,
             EC = row.EquipCharaDf,
             PLC = plc,
-            NEW = plc == 1 ? 1 : 0,
+            NEW = 0,
             QTEXP = row.QtExp >= 0 ? row.QtExp : Math.Max(0, row.Qty * 100)
         };
     }
@@ -423,6 +423,10 @@ public static class StarterStateBuilder
             {
                 completed.Add(df);
             }
+        }
+        if (snap.CharacterGrowth.UnlockFoodTutorialEarly)
+        {
+            completed.Add(52);
         }
 
         return new TutorialStatusListData

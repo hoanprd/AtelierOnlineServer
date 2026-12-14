@@ -20,7 +20,8 @@ public enum AoItemCategory
     Head = 31,
     Body = 32,
     Accessory = 40,
-    ExpPotion = 50
+    ExpPotion = 50,
+    BlazeMateria = 56
 }
 
 public enum AoInventoryPlace
@@ -68,6 +69,15 @@ public enum AoWealthType
     Ether = 2,
     FairyTicket = 3,
     FairySpoon = 4,
+    LimitCandyHero = 6,
+    LimitCandySorel = 7,
+    LimitCandyAnise = 8,
+    LimitCandyCresson = 9,
+    LimitCandyAngelica = 10,
+    ReviveTicket = 11,
+    LimitCandyValerian = 12,
+    GachaTicket = 19,
+    GachaTicket10 = 20,
     AcademyPoint = 9999
 }
 
@@ -220,4 +230,13 @@ public enum AoRecipeUnlockMode
     Disabled = 0,
     AllMaterials = 1,
     AnyMaterial = 2
+}
+
+public enum AoGrowTabKind
+{
+    None = 0,
+    Exceed = 1,
+    Food = 2,
+    ExpPotion = 3,
+    BlazeMateria = 4
 }

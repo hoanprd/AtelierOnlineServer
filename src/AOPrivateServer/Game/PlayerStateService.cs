@@ -36,6 +36,7 @@ public sealed class PlayerGameState
     public Dictionary<int, string> QuestLastClearedJst { get; set; } = new();
     public Dictionary<int, int> UnlockedFlags { get; set; } = new();
     public HashSet<int> ObtainedItemDfs { get; set; } = [];
+    public HashSet<string> AppliedMigrations { get; set; } = [];
     public PlayerQuestStats Stats { get; set; } = new();
 }
 
@@ -94,6 +95,7 @@ public sealed partial class PlayerStateService
     private readonly GameConfigStore _configStore;
     private readonly string _masterDataDir;
     private readonly string _spawnListDir;
+    private readonly Func<string, bool>? _hasVersionAsset;
     private readonly object _lock = new();
     private readonly object _masterLock = new();
 
@@ -123,12 +125,14 @@ public sealed partial class PlayerStateService
         PlayerDatabase db,
         GameConfigStore? configStore = null,
         string? masterDataDir = null,
-        string? spawnListDir = null)
+        string? spawnListDir = null,
+        Func<string, bool>? hasVersionAsset = null)
     {
         _db = db;
         _configStore = configStore ?? GameConfigStore.Default;
         _masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(masterDataDir, "AO_MASTER_DATA_DIR", Path.Combine("data", "master"));
         _spawnListDir = AoPathResolver.ResolveRepoOrEnvPath(spawnListDir, "AO_SPAWN_LIST_DIR", Path.Combine("data", "SpawnList"));
+        _hasVersionAsset = hasVersionAsset;
         _configStore.OnReloaded += InvalidateMasterCaches;
     }
 
@@ -146,9 +150,11 @@ public sealed partial class PlayerStateService
             _dungeonMasterLookupCache = null;
             _masterQuestCatalog = null;
             _masterRecipeCatalog = null;
+            _charaMasterLookup = null;
         }
         _spawnTemplateCache.Clear();
         _questEnemyTemplateCache.Clear();
+        _questAreaTemplateCache.Clear();
         _spotKinds.Clear();
         _gimmickPrefabs.Clear();
     }
@@ -540,10 +546,29 @@ public sealed partial class PlayerStateService
             HLD = 0,
             EC = ec,
             PLC = plc,
-            NEW = 1,
+            NEW = 0,
             QTEXP = qtExp >= 0 ? qtExp : Math.Max(0, qty * 100)
         };
     }
+
+    private static InventoryInfoData CloneWithNewFlag(InventoryInfoData item, int newFlag = 1) => new()
+    {
+        ID = item.ID,
+        DF = item.DF,
+        CATEG = item.CATEG,
+        QTY = item.QTY,
+        QTYLM = item.QTYLM,
+        QUA = item.QUA,
+        STT = item.STT is null
+            ? null
+            : new InventoryStatusData { LV = item.STT.LV, LVCAP = item.STT.LVCAP, LVBRK = item.STT.LVBRK, EXP = item.STT.EXP },
+        TRT = item.TRT,
+        HLD = item.HLD,
+        EC = item.EC,
+        PLC = item.PLC,
+        NEW = newFlag,
+        QTEXP = item.QTEXP
+    };
 
     private void SyncInventoryCounts(InventoryListData inv)
     {
@@ -562,7 +587,7 @@ public sealed partial class PlayerStateService
     private InventoryListData MakeInvAdd(params InventoryInfoData[] addedRck)
     {
         var g = Config.Global;
-        var list = addedRck.ToList();
+        var list = addedRck.Select(x => CloneWithNewFlag(x, 1)).ToList();
         return new InventoryListData
         {
             INFO = new InventoryListInfoData
@@ -615,8 +640,10 @@ public sealed partial class PlayerStateService
             Quests = starterQuests
         };
         RecordObtainedItemsFromInventoryLocked(starter);
+        EnsureAllMembersBlazeArtsLocked(starter);
         SyncAlchemyRecipesLocked(starter);
         ReconcileQuestsAndDegreesLocked(starter);
+        starter.AppliedMigrations.Add("companion_rookie_v1");
         return starter;
     }
 
@@ -703,12 +730,26 @@ public sealed partial class PlayerStateService
                     loaded.QuestLastClearedJst ??= new();
                     loaded.UnlockedFlags ??= new();
                     loaded.ObtainedItemDfs ??= [];
+                    loaded.AppliedMigrations ??= [];
                     loaded.Stats ??= new();
+
+                    var invNewPatched = false;
+                    foreach (var it in (loaded.Inventory.CON ?? [])
+                        .Concat(loaded.Inventory.RCK ?? [])
+                        .Concat(loaded.Inventory.EQU ?? [])
+                        .Concat(loaded.Inventory.CD_EQU ?? []))
+                    {
+                        if (it.NEW != 0)
+                        {
+                            it.NEW = 0;
+                            invNewPatched = true;
+                        }
+                    }
 
                     var snap = Config;
                     var questBackfilled = BackfillQuestProgressLocked(loaded, snap);
                     var missingRole = loaded.Party.MMB.Any(m => m.ROLE is null);
-                    var equipOrExpPatched = false;
+                    var equipOrExpPatched = invNewPatched;
                     var byId = BuildItemLookupLocked(loaded);
                     foreach (var mmb in loaded.Party.MMB)
                     {
@@ -737,6 +778,58 @@ public sealed partial class PlayerStateService
                         {
                             equipOrExpPatched = true;
                         }
+                    }
+                    if (!loaded.AppliedMigrations.Contains("companion_rookie_v1"))
+                    {
+                        loaded.Inventory.EQU ??= [];
+                        var legacyBodyDfs = new HashSet<int> { 30020003, 30020004 };
+                        foreach (var mmb in loaded.Party.MMB)
+                        {
+                            if (mmb.DF is not (3 or 4)) continue;
+                            mmb.EQU ??= new EquipDataModel { AC = [] };
+                            var equById = loaded.Inventory.EQU.ToDictionary(x => x.ID);
+                            var hasOldBody = mmb.EQU.BD > 0 && equById.TryGetValue(mmb.EQU.BD, out var oldBd) && legacyBodyDfs.Contains(oldBd.DF);
+                            var hasOldHead = mmb.EQU.HD > 0 && equById.TryGetValue(mmb.EQU.HD, out var oldHd) && oldHd.DF == 30010003;
+                            var hasOldAcc = (mmb.EQU.AC ?? []).Any(a => a.ID > 0 && equById.TryGetValue(a.ID, out var oldAc) && oldAc.DF == 40010016);
+                            if (hasOldBody || hasOldHead || hasOldAcc)
+                            {
+                                var obsoleteIds = new HashSet<long>();
+                                if (hasOldHead) obsoleteIds.Add(mmb.EQU.HD);
+                                if (hasOldBody) obsoleteIds.Add(mmb.EQU.BD);
+                                foreach (var a in mmb.EQU.AC ?? [])
+                                {
+                                    if (a.ID > 0 && equById.TryGetValue(a.ID, out var oldAc) && oldAc.DF == 40010016)
+                                    {
+                                        obsoleteIds.Add(a.ID);
+                                    }
+                                }
+                                if (hasOldHead) mmb.EQU.HD = 0;
+                                if (hasOldAcc) mmb.EQU.AC = (mmb.EQU.AC ?? []).Where(a => !obsoleteIds.Contains(a.ID)).ToList();
+                                mmb.EQU.HD_V = 0;
+                                if (hasOldBody || mmb.EQU.BD == 0)
+                                {
+                                    var rookieBody = CreateInventoryItem(++loaded.NextItemId, 30029999, 32, qty: 20, plc: 3, ec: mmb.DF, qtExp: 81);
+                                    loaded.Inventory.EQU.Add(rookieBody);
+                                    mmb.EQU.BD = rookieBody.ID;
+                                }
+                                if (obsoleteIds.Count > 0)
+                                {
+                                    loaded.Inventory.EQU.RemoveAll(it => obsoleteIds.Contains(it.ID));
+                                    if (mmb.CD_EQU is not null)
+                                    {
+                                        if (obsoleteIds.Contains(mmb.CD_EQU.HD)) mmb.CD_EQU.HD = 0;
+                                        if (obsoleteIds.Contains(mmb.CD_EQU.BD)) mmb.CD_EQU.BD = 0;
+                                        mmb.CD_EQU.AC = (mmb.CD_EQU.AC ?? []).Where(a => !obsoleteIds.Contains(a.ID)).ToList();
+                                    }
+                                }
+                            }
+                        }
+                        loaded.AppliedMigrations.Add("companion_rookie_v1");
+                        equipOrExpPatched = true;
+                    }
+                    if (EnsureAllMembersBlazeArtsLocked(loaded))
+                    {
+                        equipOrExpPatched = true;
                     }
                     if (equipOrExpPatched)
                     {
@@ -854,6 +947,17 @@ public sealed partial class PlayerStateService
     public PartyInfoData GetParty(PlayerAccount acc)
     {
         lock (_lock) return GetOrLoadLocked(acc).Party;
+    }
+
+    public CharaDetailExactData GetCharaDetail(PlayerAccount acc, int charaDf)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var targetDf = charaDf > 0 ? charaDf : 1;
+            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == targetDf) ?? s.Party.MMB![0];
+            return ToCharaDetailExact(s, mmb);
+        }
     }
 
     public InventoryListData GetInventory(PlayerAccount acc)

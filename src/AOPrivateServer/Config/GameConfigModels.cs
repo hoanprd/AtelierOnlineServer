@@ -139,7 +139,8 @@ public sealed record EnemyDropRow(
     int EnemyDf,
     int ItemDf,
     int Weight,
-    bool IsRare);
+    bool IsRare,
+    bool ForceRareChest = false);
 
 public sealed record FieldEnemyZoneRow(
     int AreaId,
@@ -266,7 +267,9 @@ public sealed record DungeonConfigRow(
     int MaxFloor,
     int UnlockQuestDf,
     int[] EnemyPoolDfs,
-    string[] DifficultyNames);
+    string[] DifficultyNames,
+    bool Enabled = true,
+    string LockedMessage = "");
 
 public sealed record EnemyMasterOverrideRow(
     int EnemyDf,
@@ -285,6 +288,16 @@ public sealed record QuestChapterPolicyValues
     public bool AllowSoloOnlineBoss { get; init; } = true;
     public bool EnableOfficialExams { get; init; } = false;
     public int DailyResetHourJst { get; init; } = 0;
+}
+
+public sealed record CharacterGrowthConfigValues
+{
+    public bool UnlockFoodTutorialEarly { get; init; } = false;
+    public double ExpPotionMultiplier { get; init; } = 1.0;
+    public double BlazeMateriaMultiplier { get; init; } = 1.0;
+    public double ExceedStoneCostMultiplier { get; init; } = 1.0;
+    public int ExceedColeCost { get; init; } = 0;
+    public bool EnableMaxLvOverflow { get; init; } = false;
 }
 
 public sealed record DegreeMissionRuleRow(
@@ -379,6 +392,7 @@ public sealed class GameConfigSnapshot
     public required IReadOnlyDictionary<int, DungeonConfigRow> Dungeons { get; init; }
 
     public QuestChapterPolicyValues QuestChapterPolicy { get; init; } = new();
+    public CharacterGrowthConfigValues CharacterGrowth { get; init; } = new();
     public IReadOnlyList<DegreeMissionRuleRow> DegreeMissionRules { get; init; } = [];
     public IReadOnlyList<CommissionPoolRow> CommissionPool { get; init; } = [];
     public IReadOnlyList<QuestEnemySpawnRow> QuestEnemySpawns { get; init; } = [];

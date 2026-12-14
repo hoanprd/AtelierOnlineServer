@@ -258,24 +258,9 @@ public class SalonChooseRequest
 }
 
 [MessagePackObject]
-public class CharaDetailData
-{
-    [Key(0)] public int DF { get; set; }
-    [Key(1)] public string ICON { get; set; } = string.Empty;
-    [Key(2)] public object? EQU { get; set; }
-    [Key(3)] public object? SUB { get; set; }
-    [Key(4)] public object? ELM { get; set; }
-    [Key(5)] public AppearanceInfoData? MK { get; set; }
-    [Key(6)] public object? STT { get; set; }
-    [Key(7)] public object? CD_EQU { get; set; }
-    [Key(8)] public int[]? CD_V { get; set; }
-    [Key(9)] public object? BAL { get; set; }
-}
-
-[MessagePackObject]
 public class SalonChooseData
 {
-    [Key(0)] public CharaDetailData CH { get; set; } = new();
+    [Key(0)] public CharaDetailExactData CH { get; set; } = new();
 }
 
 [MessagePackObject]

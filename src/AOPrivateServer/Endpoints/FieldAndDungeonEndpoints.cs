@@ -215,7 +215,7 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, qstDelta, invAdd, wth, pty, alc) = stateSvc.NpcQuestTalk(account, parsed?.DF ?? 0);
+            var (data, qstDelta, inv, invAdd, wth, pty, alc) = stateSvc.NpcQuestTalk(account, parsed?.DF ?? 0);
             ctx.Log($"    [RESP] NpcQuestTalk (QuestDF={parsed?.DF}) -> QST={data.QST?.DF ?? 0}");
             return AoEndpointContext.MsgPackResult(new QuestTalkResponse
             {
@@ -227,6 +227,7 @@ public static class FieldAndDungeonEndpoints
                 WTH = wth,
                 PTY = pty,
                 ALC = alc,
+                INV = inv,
                 INV_ADD = invAdd,
                 API = data
             });
@@ -465,13 +466,16 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (data, err, pop) = stateSvc.TryGetDungeonInfo(account, parsed?.DF ?? 10002);
+            ctx.Log($"    [RESP] DungeonInfo (DF={parsed?.DF}) -> ERR={err}");
             return AoEndpointContext.MsgPackResult(new DungeonInfoResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.GetDungeonInfo(account, parsed?.DF ?? 10002)
+                API = data
             });
         });
 
@@ -482,10 +486,11 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            stateSvc.CreateDungeon(account, parsed?.DF ?? 10002);
+            var (err, pop) = stateSvc.CreateDungeon(account, parsed?.DF ?? 10002);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account)

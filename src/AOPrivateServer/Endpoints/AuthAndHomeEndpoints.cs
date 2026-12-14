@@ -276,17 +276,9 @@ public static class AuthAndHomeEndpoints
                 stateSvc.SyncAppearance(account);
             }
             var (_, scnt) = db.BumpSession(account.Id);
-
-            var mk = new AppearanceInfoData
-            {
-                NAME = account.Name,
-                GEN = account.Gender,
-                HAI = account.Hair,
-                HAI_C = account.HairColor,
-                SKI = account.Skin,
-                FAC = account.Face,
-                EYE = account.Eye
-            };
+            var targetDf = parsed?.DF > 0 ? parsed.DF : 1;
+            var ch = stateSvc.GetCharaDetail(account, targetDf);
+            var pty = stateSvc.GetParty(account);
 
             var resp = new SalonChooseResponse
             {
@@ -294,13 +286,10 @@ public static class AuthAndHomeEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
+                PTY = pty,
                 API = new SalonChooseData
                 {
-                    CH = new CharaDetailData
-                    {
-                        DF = parsed?.DF > 0 ? parsed.DF : 1,
-                        MK = mk
-                    }
+                    CH = ch
                 }
             };
             ctx.Log($"    [RESP] SalonChoose -> ID={account.Id}, NA={account.Name}, GEN={account.Gender}");

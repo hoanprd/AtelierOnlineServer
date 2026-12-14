@@ -59,8 +59,13 @@ public static class AoServerApp
         }
 
         var db = new PlayerDatabase(dbPath);
-        var stateSvc = new PlayerStateService(db, configStore, masterDataDir, spawnListDir);
         var assetStore = new AoAssetStore(assetCacheDir, customBundlesDir);
+        var stateSvc = new PlayerStateService(
+            db,
+            configStore,
+            masterDataDir,
+            spawnListDir,
+            hasVersionAsset: assetStore.VersionListEntryCount > 0 ? assetStore.HasVersionPath : null);
         var contentTypeProvider = new FileExtensionContentTypeProvider();
 
         app.Lifetime.ApplicationStopping.Register(() => configStore.Dispose());
@@ -93,6 +98,7 @@ public static class AoServerApp
         BattleEndpoints.MapBattleEndpoints(app, ctx);
         AlchemyAndShopEndpoints.MapAlchemyAndShopEndpoints(app, ctx);
         QuestAndPartyEndpoints.MapQuestAndPartyEndpoints(app, ctx);
+        GrowEndpoints.MapGrowEndpoints(app, ctx);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 
         return (app, ctx);

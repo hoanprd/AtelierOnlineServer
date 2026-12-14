@@ -2781,6 +2781,74 @@ def build_fx_bundles(
         }
         built += 1
 
+    # Also clone Effect/Particle/fx_field005.dat (fallback fx_pick001.dat) into the 4 missing
+    # Peppermint / Lost Woods maze particle bundles (fx_field002, fx_field002_2, fx_fairy001, fx_tutorial_fairy).
+    maze_tpl_path = cache_dir / md5_hex("Effect/Particle/fx_field005.dat")
+    if not maze_tpl_path.exists():
+        maze_tpl_path = cache_dir / md5_hex("Effect/Particle/fx_pick001.dat")
+    if not maze_tpl_path.exists():
+        print(f"  [WARN] Missing Maze FX template bundle (fx_field005 / fx_pick001) in {cache_dir}")
+        return built
+
+    maze_tpl_bytes = maze_tpl_path.read_bytes()
+    maze_targets = [
+        ("Effect/Particle/fx_field002", "Fx_Field002", 1.00),
+        ("Effect/Particle/fx_field002_2", "Fx_Field002_2", 1.10),
+        ("Effect/Particle/fx_fairy001", "Fx_Fairy001", 0.90),
+        ("Effect/Particle/fx_tutorial_fairy", "Fx_Tutorial_Fairy", 1.00),
+    ]
+    for default_vl, root_name, scale_m in maze_targets:
+        vl_path = vl_all_paths.get(default_vl.lower(), default_vl)
+        rel_dat = f"{vl_path}.dat"
+        out_name = md5_hex(rel_dat)
+        if (cache_dir / out_name).exists():
+            continue
+
+        lower_dat = rel_dat.lower()
+        asset_container = f"assets/assetbundles/{vl_path.lower()}.prefab"
+        env = UnityPy.load(maze_tpl_bytes)
+
+        root_go_pid = None
+        for obj in env.objects:
+            if obj.type.name == "AssetBundle":
+                ab = obj.read_typetree()
+                container = ab.get("m_Container", [])
+                if container:
+                    root_go_pid = container[0][1].get("asset", {}).get("m_PathID")
+                ab["m_Name"] = lower_dat
+                ab["m_AssetBundleName"] = lower_dat
+                ab["m_Container"] = [[asset_container, pair[1]] for pair in container]
+                obj.save_typetree(ab)
+                break
+
+        for obj in env.objects:
+            if obj.type.name == "GameObject":
+                g = obj.read_typetree()
+                if (root_go_pid is not None and obj.path_id == root_go_pid) or g.get("m_Name", "").lower().startswith(("fx_field", "fx_pick")):
+                    g["m_Name"] = root_name
+                    obj.save_typetree(g)
+            elif obj.type.name == "ParticleSystem" and abs(scale_m - 1.0) > 1e-4:
+                ps = obj.read_typetree()
+                if not ps.get("EmissionModule", {}).get("enabled", False):
+                    continue
+                im = ps.get("InitialModule", {})
+                if isinstance(im.get("startSize"), dict):
+                    im["startSize"]["scalar"] *= scale_m
+                    im["startSize"]["minScalar"] *= scale_m
+                obj.save_typetree(ps)
+
+        rename_single_cab(env, lower_dat)
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[vl_path] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        built += 1
+
     return built
 
 
@@ -2976,7 +3044,7 @@ def main() -> None:
 
     if "fx" in selected:
         fx_count = build_fx_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
-        print(f"Built {fx_count} missing Effect/Particle bundles (including Wolf aura fx_aura_0001).")
+        print(f"Built {fx_count} missing Effect/Particle bundles (fx_aura_* + maze fx_field002*/fx_fairy*).")
 
     if "voice" in selected:
         vo_real, vo_silent = build_adv_voice_bundles(
