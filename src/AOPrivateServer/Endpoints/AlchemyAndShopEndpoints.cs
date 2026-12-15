@@ -175,6 +175,7 @@ public static class AlchemyAndShopEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (data, alc, invAdd, _, qst, wth) = stateSvc.ExecuteAlchemy(account, parsed);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] AlchemyAlter (DF={parsed?.DF}, TUTO={parsed?.TUTO?.DF}) -> ALC=Lv{alc.LV}({alc.EXP}/{alc.EXN}), crafted={invAdd.RCK?.FirstOrDefault()?.DF}");
             return AoEndpointContext.MsgPackResult(new AlchemyAlterResponse
@@ -187,6 +188,8 @@ public static class AlchemyAndShopEndpoints
                 TUTO = tuto,
                 QST = qst,
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV_ADD = invAdd,
                 API = data
             });
@@ -259,6 +262,7 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, parsed);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
             ctx.Log($"    [RESP] ForgeEnforce (TAR={parsed?.TAR}, TUTO={parsed?.TUTO?.DF}) -> NewLv={res.INFO.AF.LV}");
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
@@ -268,6 +272,8 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV = inv,
                 TUTO = tuto,
                 API = res
@@ -290,6 +296,7 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (res, wth, inv) = stateSvc.ExecuteForgeQualityEnforce(account, parsed?.ID ?? 0);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {
                 ERR = 0,
@@ -297,6 +304,8 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV = inv,
                 API = res
             });
@@ -362,6 +371,7 @@ public static class AlchemyAndShopEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
             var forgeReq = new ForgeEnforceRequest { TAR = parsed?.BASE ?? 0, EXP = parsed?.MAT ?? [] };
             var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, forgeReq);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {
                 ERR = 0,
@@ -369,6 +379,8 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV = inv,
                 API = res
             });
@@ -416,6 +428,7 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (lot, invAdd, wth, _) = stateSvc.ExecuteGachaLot(account, count);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             return AoEndpointContext.MsgPackResult(new ShopGachaLotResponse
             {
                 ERR = 0,
@@ -423,6 +436,8 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV_ADD = invAdd,
                 API = lot
             });

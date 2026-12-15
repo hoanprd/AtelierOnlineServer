@@ -158,6 +158,7 @@ public static class FieldAndDungeonEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (data, invAdd, _, qstDelta, alc, wth) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
+            var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
             var droppedSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
@@ -170,6 +171,10 @@ public static class FieldAndDungeonEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qstDelta,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
+                PNT = pnt,
+                DMS = dms,
                 ALC = alc,
                 INV_ADD = invAdd,
                 API = data
@@ -216,6 +221,7 @@ public static class FieldAndDungeonEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (data, qstDelta, inv, invAdd, wth, pty, alc) = stateSvc.NpcQuestTalk(account, parsed?.DF ?? 0);
+            var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] NpcQuestTalk (QuestDF={parsed?.DF}) -> QST={data.QST?.DF ?? 0}");
             return AoEndpointContext.MsgPackResult(new QuestTalkResponse
             {
@@ -225,6 +231,10 @@ public static class FieldAndDungeonEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qstDelta,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
+                PNT = pnt,
+                DMS = dms,
                 PTY = pty,
                 ALC = alc,
                 INV = inv,

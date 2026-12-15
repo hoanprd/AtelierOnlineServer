@@ -358,7 +358,7 @@ public static class AuthAndHomeEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (pty, inv, wth, gt, reg, alc, pnt, qst) = stateSvc.GetHomeSnapshot(account);
-            var dms = stateSvc.BuildDailyMission();
+            var dms = stateSvc.BuildDailyMission(account);
             var cfg = ctx.ConfigStore.Current;
             var g = cfg.Global;
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, cfg);
@@ -393,26 +393,6 @@ public static class AuthAndHomeEndpoints
                 }
             };
             ctx.Log($"    [RESP] HomeEnter -> ID={account.Id}, NA={account.Name}, PTY.MMB={pty.MMB?.Count}, INV.RCK={inv.RCK?.Count}, PNT={pnt.CNT}, QST_STORED={qst.LIST.Length} (QST=null), TUTO={tuto.LIST.Length}");
-            return AoEndpointContext.MsgPackResult(resp);
-        });
-
-        // 11d) POST /aoserver/nat/api/com/hunt/Status
-        app.MapPost("/aoserver/nat/api/com/hunt/Status", async (HttpRequest req) =>
-        {
-            ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
-            var account = ctx.ResolveAccount(sesBytes);
-            var (_, scnt) = db.BumpSession(account.Id);
-
-            var resp = new HuntStatusResponse
-            {
-                ERR = 0,
-                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
-                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
-                USER = AoEndpointContext.ToUserInfo(account),
-                API = new HuntStatusData { STS = [] }
-            };
-            ctx.Log($"    [RESP] HuntStatus -> ID={account.Id}, API.STS=0");
             return AoEndpointContext.MsgPackResult(resp);
         });
 
@@ -514,13 +494,14 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var dms = stateSvc.BuildDailyMission();
+            var dms = stateSvc.BuildDailyMission(account);
             return AoEndpointContext.MsgPackResult(new MissionDailyResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
+                PNT = stateSvc.GetPresentList(account),
                 DMS = dms,
                 API = dms
             });

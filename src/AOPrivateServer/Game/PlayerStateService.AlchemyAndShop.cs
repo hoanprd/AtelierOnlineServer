@@ -240,6 +240,15 @@ public sealed partial class PlayerStateService
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(crafted);
             SyncInventoryCounts(s.Inventory);
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.AlchemyCraft, 1);
+            if (categ == (int)AoItemCategory.AttackItem)
+            {
+                RecordDailyProgressLocked(s, AoDailyMissionMetricKind.CraftAttackItem, 1);
+            }
+            else if (categ == (int)AoItemCategory.FoodItem)
+            {
+                RecordDailyProgressLocked(s, AoDailyMissionMetricKind.CraftFoodItem, 1);
+            }
 
             s.Alchemy.EXP += g.AlchemyExpPerCraft;
             while (s.Alchemy.EXP >= s.Alchemy.EXN)
@@ -409,6 +418,7 @@ public sealed partial class PlayerStateService
             tar.STT.EXP += g.ForgeExpPerMaterial * Math.Max(1, feedCount);
             tar.STT.LVCAP = Math.Max(g.ForgeDefaultLvCap, tar.STT.LVCAP);
             AddWealthLocked(s, df: 1, delta: -g.ForgeColeCost);
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.EquipEnhance, 1);
 
             if (req?.TUTO is { DF: > 0 })
             {
@@ -556,6 +566,7 @@ public sealed partial class PlayerStateService
                 });
             }
 
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.GachaDraw, Math.Max(1, lots.Count));
             SaveLocked(acc.Id, s);
             var data = new ShopGachaLotData
             {
@@ -616,6 +627,7 @@ public sealed partial class PlayerStateService
             tar.QTY = Math.Min(tar.QTYLM > 0 ? tar.QTYLM : g.DefaultQualityLimit, tar.QTY + g.ForgeQualityStep);
             tar.QTEXP += g.ForgeQualityExpStep;
             AddWealthLocked(s, df: 1, delta: -g.ForgeColeCost);
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.EquipEnhance, 1);
             SaveLocked(acc.Id, s);
             var af = new RespireForgeResultExpData { LV = tar.STT.LV, EXP = tar.STT.EXP, LVCAP = tar.STT.LVCAP, LVBRK = tar.STT.LVBRK, QTEXP = tar.QTEXP, QTY = tar.QTY };
             return (new RespireResultData

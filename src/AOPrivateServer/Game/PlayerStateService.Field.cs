@@ -392,7 +392,8 @@ public sealed partial class PlayerStateService
                 case 3:
                 {
                     var segs = meta.Split('/');
-                    var isQuestOnly = pos >= 100_000 || (segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0);
+                    // Area 10+ normal spawners use 102001+ (or 90010025 in event areas); quest/special spawners use segs[9] != 0 or 9-digit quest/boss IDs (>= 100_000_000).
+                    var isQuestOnly = pos >= 100_000_000 || (segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0);
                     var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
                     var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
                     var df = ResolveEnemyDf(pos, eKind, sub);
@@ -777,6 +778,7 @@ public sealed partial class PlayerStateService
             var s = GetOrLoadLocked(acc);
             var recipesBefore = s.Recipes.Count;
             s.Stats.TotalGatherCount++;
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.Gather, 1);
             DecrementOrRemoveToolLocked(s, useItemId);
 
             var areaId = _playerCurrentArea.TryGetValue(acc.Id, out var a) ? a : 99;

@@ -467,46 +467,6 @@ public class QuestShowResponse : ResponseData<QuestShowData>
 }
 
 // ============================================================
-// Hunt / Treasure Status (com/hunt/Status)
-// ============================================================
-
-[MessagePackObject]
-public class HuntInfoData
-{
-    [Key(0)] public int AREADF { get; set; }
-    [Key(1)] public int HUNTID { get; set; }
-    [Key(2)] public int DTY { get; set; }
-    [Key(3)] public string NAME { get; set; } = string.Empty;
-    [Key(4)] public string ICON { get; set; } = string.Empty;
-    [Key(5)] public int TM { get; set; }
-    [Key(6)] public DfCntInfoData? DEPWTH { get; set; }
-    [Key(7)] public List<DfCntInfoData>? INSWTH { get; set; }
-    [Key(8)] public string DESC { get; set; } = string.Empty;
-    [Key(9)] public object? MRK { get; set; }
-    [Key(10)] public List<object>? JCND { get; set; }
-    [Key(11)] public object? RWD { get; set; }
-    [Key(12)] public int STS { get; set; }
-    [Key(13)] public int LEFTTM { get; set; }
-    [Key(14)] public string CMPDT { get; set; } = string.Empty;
-    [Key(15)] public object? HFM { get; set; }
-    [Key(16)] public List<object>? HRT { get; set; }
-}
-
-[MessagePackObject]
-public class HuntStatusData
-{
-    /// <summary>
-    /// MUST be non-null (AcademyLauncher.UpdateTreasureBadge accesses STS.Count without null-check!).
-    /// </summary>
-    [Key(0)] public List<HuntInfoData> STS { get; set; } = [];
-}
-
-[MessagePackObject]
-public class HuntStatusResponse : ResponseData<HuntStatusData>
-{
-}
-
-// ============================================================
 // Tutorial Finish (com/tuto/Finish)
 // ============================================================
 

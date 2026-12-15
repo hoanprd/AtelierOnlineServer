@@ -11,6 +11,7 @@ Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như S
 ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
 ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
 ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
+ItemCategory,16,FoodItem,"Vật phẩm món ăn / 料理 chế tác trong Atelier"
 ItemCategory,20,WeaponRight,Vũ khí tay phải (Trang bị)
 ItemCategory,21,ShieldLeft,Khiên / tay trái (Trang bị)
 ItemCategory,31,Head,Mũ / nón (Trang bị)
@@ -54,6 +55,7 @@ WealthDF,11,ReviveTicket,Vé Hồi sinh (復活チケット)
 WealthDF,12,LimitCandyValerian,Kẹo Giới hạn Valerian (EXC=12)
 WealthDF,19,GachaTicket,Vé Gacha đơn (ガチャチケット)
 WealthDF,20,GachaTicket10,Vé Gacha 10 lần (10連ガチャチケット)
+WealthDF,55,InstantReturnTicket,Vé Về Ngay tức thì cho Treasure Hunt (即帰還チケット)
 WealthDF,9999,AcademyPoint,Điểm Học viện (アカデミーポイント)
 QuestCategory,1,Main,Nhiệm vụ Chính tuyến (CATEG=1)
 QuestCategory,2,Side,Nhiệm vụ Phụ theo chương (CATEG=2; alias Sub=2)
@@ -106,6 +108,7 @@ DegreeMetricKind,4,OwnedCharaLevel,Cấp độ của nhân vật TargetParam tro
 DegreeMetricKind,5,CharaOwned,1 nếu sở hữu nhân vật TargetParam trong Party.MMB
 DegreeMetricKind,10,SpecificQuestCleared,1 nếu đã hoàn thành Quest TargetParam
 DegreeMetricKind,11,FlagSet,1 nếu cờ Flag TargetParam đã mở
+DegreeMetricKind,12,EnemyKindKillCount,Tổng số quái loại TargetParam (eKind) đã tiêu diệt
 CommissionCycle,1,Anytime,Nhiệm vụ Ủy thác nhận lại tự do bất kỳ lúc nào
 CommissionCycle,2,Daily,Làm mới hàng ngày theo DailyResetHourJst
 CommissionCycle,3,Weekly,Làm mới hàng tuần
@@ -131,3 +134,31 @@ GrowTabKind,1,Exceed,Tab Đột phá Giới hạn / Limit Break (限界突破)
 GrowTabKind,2,Food,Tab Thức ăn / Nâng chỉ số (料理・ステータス - khóa sau TutorialFlag 52 chuẩn OG)
 GrowTabKind,3,ExpPotion,Tab Thuốc EXP / Tăng cấp (経験値ポーション)
 GrowTabKind,4,BlazeMateria,Tab Blaze Arts Materia (ブレイズアーツ強化)
+DailyMissionMetricKind,1,DailyAllComplete,Hoàn thành tất cả nhiệm vụ ngày còn lại (NO=1..5)
+DailyMissionMetricKind,2,EnemyKill,Tiêu diệt quái vật bất kỳ (EnemyKillCount)
+DailyMissionMetricKind,3,BattleWin,Thắng trận đấu (BattleWinCount)
+DailyMissionMetricKind,4,BattleSkillUseWin,Thắng trận khi có sử dụng kỹ năng (SKL_ACT_CNT / SKL_L_CNT / USSKL / BA_USG_CNT)
+DailyMissionMetricKind,5,Gather,Thu thập nguyên liệu tại điểm nhặt (GatherCount)
+DailyMissionMetricKind,6,AlchemyCraft,Giả kim chế tạo vật phẩm bất kỳ (AlchemyCraftCount)
+DailyMissionMetricKind,7,CraftAttackItem,Giả kim chế tạo vật phẩm tấn công CATEG=13 (CraftAttackItemCount)
+DailyMissionMetricKind,8,CraftFoodItem,Giả kim chế tạo món ăn CATEG=16 (CraftFoodItemCount)
+DailyMissionMetricKind,9,EquipEnhance,Cường hóa / nâng phẩm chất trang bị (EquipEnhanceCount)
+DailyMissionMetricKind,10,DeliveryQuestClear,Hoàn thành nhiệm vụ giao nạp vật phẩm (DeliveryQuestClearCount)
+DailyMissionMetricKind,11,TreasureHuntStart,Bắt đầu 1 chuyến Treasure Hunt (TreasureHuntStartCount)
+DailyMissionMetricKind,12,GachaDraw,Quay Gacha (GachaDrawCount)
+HuntStatus,0,Idle,Slot Treasure Hunt đang trống
+HuntStatus,1,Running,Đang thám hiểm (tính ngược LEFTTM)
+HuntStatus,2,Completed,Đã hết giờ chờ nhận kết quả (Result)
+HuntReturnType,-1,None,Chưa chọn kiểu thu hồi
+HuntReturnType,0,TimeElapsed,Hoàn thành hết thời gian chờ
+HuntReturnType,1,Immediate,Về ngay bằng Vé 即帰還チケット (DF=55)
+HuntReturnType,2,Retire,Hủy chuyến thám hiểm giữa chừng (không quà)
+HuntConditionType,1,TotalLv,Tổng Lv đội hình >= X
+HuntConditionType,2,CharaCnt,Số thành viên tối đa <= X hoặc yêu cầu số người
+HuntConditionType,3,TargetChara,Đội hình chứa nhân vật DF cụ thể
+HuntConditionType,4,MinLv,Mọi thành viên đạt tối thiểu Lv X
+HuntConditionType,8,EquipOrItem,Thành viên trang bị đúng vật phẩm/vũ khí DF
+HuntSuccessTier,0,None,Thất bại / Rút lui
+HuntSuccessTier,1,Success,Thành công thường (RWD)
+HuntSuccessTier,2,GreatSuccess,Đại thành công (Rate * BNS)
+HuntSuccessTier,3,SuperSuccess,Siêu đại thành công (Super Rate)

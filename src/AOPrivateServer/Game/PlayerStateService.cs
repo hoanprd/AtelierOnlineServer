@@ -12,6 +12,30 @@ public sealed class PlayerQuestStats
     public int TotalKillCount { get; set; }
     public int TotalGatherCount { get; set; }
     public int TotalAlchemyCount { get; set; }
+    public Dictionary<int, int> KillsByEnemyKind { get; set; } = [];
+}
+
+public sealed class DailyMissionProgressState
+{
+    public int Now { get; set; }
+    public bool Granted { get; set; }
+}
+
+public sealed class DailyMissionState
+{
+    public string ResetDayKey { get; set; } = string.Empty;
+    public int DayOfWeekDf { get; set; } = 1;
+    public Dictionary<int, DailyMissionProgressState> ProgressByNo { get; set; } = [];
+}
+
+public sealed class TreasureSlotState
+{
+    public int Fid { get; set; }
+    public int HuntId { get; set; }
+    public int Status { get; set; }
+    public List<FormationInfoData> Members { get; set; } = [];
+    public DateTime? StartedAtUtc { get; set; }
+    public DateTime? CompleteAtUtc { get; set; }
 }
 
 public sealed class PlayerGameState
@@ -38,6 +62,8 @@ public sealed class PlayerGameState
     public HashSet<int> ObtainedItemDfs { get; set; } = [];
     public HashSet<string> AppliedMigrations { get; set; } = [];
     public PlayerQuestStats Stats { get; set; } = new();
+    public DailyMissionState DailyMission { get; set; } = new();
+    public List<TreasureSlotState> TreasureSlots { get; set; } = [];
 }
 
 /// <summary>
@@ -105,6 +131,8 @@ public sealed partial class PlayerStateService
     private Dictionary<int, (int Gen, HashSet<int> WeaponGens)>? _charaWeaponLookupCache;
     private Dictionary<(int Family, int Lv), int>? _traitIdLookupCache;
     private Dictionary<int, string>? _gateNameLookupCache;
+    private Dictionary<int, string>? _wealthNameLookupCache;
+    private HashSet<int>? _knownWealthDfsCache;
     private Dictionary<int, (int ReturnArea, int MaxFloor)>? _dungeonMasterLookupCache;
     private MasterQuestCatalog? _masterQuestCatalog;
     private MasterRecipeCatalog? _masterRecipeCatalog;
@@ -147,6 +175,9 @@ public sealed partial class PlayerStateService
             _enemyLookupCache = null;
             _areaDetailLookupCache = null;
             _itemMasterLookupCache = null;
+            _gateNameLookupCache = null;
+            _wealthNameLookupCache = null;
+            _knownWealthDfsCache = null;
             _dungeonMasterLookupCache = null;
             _masterQuestCatalog = null;
             _masterRecipeCatalog = null;
@@ -278,6 +309,57 @@ public sealed partial class PlayerStateService
         }
         catch { }
         return map;
+    }
+
+    private (Dictionary<int, string> Names, HashSet<int> KnownWealthDfs) GetWealthNameLookup()
+    {
+        lock (_masterLock)
+        {
+            if (_wealthNameLookupCache is null || _knownWealthDfsCache is null)
+            {
+                var (names, knownDfs) = LoadWealthNameLookup();
+                _wealthNameLookupCache = names;
+                _knownWealthDfsCache = knownDfs;
+            }
+            return (_wealthNameLookupCache, _knownWealthDfsCache);
+        }
+    }
+
+    private (Dictionary<int, string> Names, HashSet<int> KnownWealthDfs) LoadWealthNameLookup()
+    {
+        var names = new Dictionary<int, string>
+        {
+            [1] = "コール",
+            [2] = "エーテル",
+            [3] = "妖精チケット",
+            [55] = "即帰還チケット"
+        };
+        var knownDfs = new HashSet<int>();
+        var path = MasterFile("wealth.json");
+        if (File.Exists(path))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var el in prop.Value.EnumerateArray())
+                    {
+                        if (!el.TryGetProperty("DF", out var dfEl) || !dfEl.TryGetInt32(out var df) || df <= 0) continue;
+                        knownDfs.Add(df);
+                        var name = el.TryGetProperty("NAME", out var nmEl) ? nmEl.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(name))
+                        {
+                            names[df] = name;
+                        }
+                    }
+                    break;
+                }
+            }
+            catch { }
+        }
+        return (names, knownDfs);
     }
 
     private Dictionary<int, (int ReturnArea, int MaxFloor)> GetDungeonMasterLookup()
@@ -675,6 +757,41 @@ public sealed partial class PlayerStateService
         }
     }
 
+    private static bool NormalizePresentsLocked(PlayerGameState s)
+    {
+        s.Presents ??= [];
+        var changed = false;
+        foreach (var p in s.Presents)
+        {
+            if (!DateTime.TryParse(p.SND, out _))
+            {
+                p.SND = NowJstString();
+                changed = true;
+            }
+            if (!DateTime.TryParse(p.EPR, out _))
+            {
+                p.EPR = "2099-12-31 23:59:59";
+                changed = true;
+            }
+            if (p.ITEM is { Length: 0 })
+            {
+                p.ITEM = null;
+                changed = true;
+            }
+            if (p.WTH is { Length: 0 })
+            {
+                p.WTH = null;
+                changed = true;
+            }
+            if (p.CHR is { Length: 0 })
+            {
+                p.CHR = null;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     private PlayerGameState GetOrLoadLocked(PlayerAccount acc)
     {
         if (_states.TryGetValue(acc.Id, out var cached))
@@ -691,35 +808,7 @@ public sealed partial class PlayerStateService
                 var loaded = JsonSerializer.Deserialize<PlayerGameState>(json, JsonOpts);
                 if (loaded is not null && loaded.Party.MMB is { Count: > 0 })
                 {
-                    var presentPatched = false;
-                    foreach (var p in loaded.Presents)
-                    {
-                        if (!DateTime.TryParse(p.SND, out _))
-                        {
-                            p.SND = NowJstString();
-                            presentPatched = true;
-                        }
-                        if (!DateTime.TryParse(p.EPR, out _))
-                        {
-                            p.EPR = "2099-12-31 23:59:59";
-                            presentPatched = true;
-                        }
-                        if (p.ITEM is { Length: 0 })
-                        {
-                            p.ITEM = null;
-                            presentPatched = true;
-                        }
-                        if (p.WTH is { Length: 0 })
-                        {
-                            p.WTH = null;
-                            presentPatched = true;
-                        }
-                        if (p.CHR is { Length: 0 })
-                        {
-                            p.CHR = null;
-                            presentPatched = true;
-                        }
-                    }
+                    var presentPatched = NormalizePresentsLocked(loaded);
                     SyncInventoryCounts(loaded.Inventory);
                     loaded.SubEquips ??= new();
                     loaded.EquipFavCd ??= [];
@@ -732,6 +821,10 @@ public sealed partial class PlayerStateService
                     loaded.ObtainedItemDfs ??= [];
                     loaded.AppliedMigrations ??= [];
                     loaded.Stats ??= new();
+                    loaded.Stats.KillsByEnemyKind ??= [];
+                    loaded.DailyMission ??= new();
+                    loaded.DailyMission.ProgressByNo ??= [];
+                    loaded.TreasureSlots ??= [];
 
                     var invNewPatched = false;
                     foreach (var it in (loaded.Inventory.CON ?? [])
@@ -841,6 +934,19 @@ public sealed partial class PlayerStateService
                     {
                         questBackfilled = true;
                     }
+                    if (loaded.Stats.TotalKillCount < loaded.Stats.BattleWinCount)
+                    {
+                        loaded.Stats.TotalKillCount = loaded.Stats.BattleWinCount;
+                        questBackfilled = true;
+                    }
+                    if (EnsureTreasureSlotsLocked(loaded))
+                    {
+                        questBackfilled = true;
+                    }
+                    if (EnsureDailyMissionCurrentLocked(loaded))
+                    {
+                        questBackfilled = true;
+                    }
                     if (presentPatched || missingRole || equipOrExpPatched || questBackfilled)
                     {
                         SaveLocked(acc.Id, loaded);
@@ -930,7 +1036,8 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var countBefore = s.Quests.Count;
-            if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore) SaveLocked(acc.Id, s);
+            var presentFixed = NormalizePresentsLocked(s);
+            if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore || presentFixed) SaveLocked(acc.Id, s);
             return (
                 s.Party,
                 s.Inventory,
@@ -975,6 +1082,7 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
+            if (NormalizePresentsLocked(s)) SaveLocked(acc.Id, s);
             return new PresentListData { CNT = s.Presents.Count, LIST = s.Presents };
         }
     }
@@ -1006,7 +1114,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public DailyMissionInfoData BuildDailyMission() => new() { DF = 1, LST = [] };
+
 
     public FriendListData BuildFriendList()
     {

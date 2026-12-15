@@ -217,6 +217,8 @@ public sealed class GameConfigStore : IDisposable
         var questEnemySpawns = LoadQuestEnemySpawns(TablePath("QuestEnemySpawn.csv"), ref tables);
         var sideQuestPrereqs = LoadSideQuestPrerequisites(TablePath("SideQuestPrerequisite.csv"), ref tables);
         var charGrowth = LoadCharacterGrowthConfig(TablePath("CharacterGrowthConfig.csv"), ref tables);
+        var dailyMissions = LoadDailyMissionCatalog(TablePath("DailyMissionCatalog.csv"), ref tables);
+        var treasureHunts = LoadTreasureHuntCatalog(TablePath("TreasureHuntCatalog.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -258,6 +260,8 @@ public sealed class GameConfigStore : IDisposable
             CommissionPool = commissionPool,
             QuestEnemySpawns = questEnemySpawns,
             SideQuestPrerequisites = sideQuestPrereqs,
+            DailyMissionCatalog = dailyMissions,
+            TreasureHuntCatalog = treasureHunts,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             AreaDetailOverrides = areaOv,
@@ -304,6 +308,8 @@ public sealed class GameConfigStore : IDisposable
                 CommissionPool = snapshot.CommissionPool,
                 QuestEnemySpawns = snapshot.QuestEnemySpawns,
                 SideQuestPrerequisites = snapshot.SideQuestPrerequisites,
+                DailyMissionCatalog = snapshot.DailyMissionCatalog,
+                TreasureHuntCatalog = snapshot.TreasureHuntCatalog,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
@@ -454,7 +460,10 @@ public sealed class GameConfigStore : IDisposable
             EnemyGoldChestTraitChance = Int("EnemyGoldChestTraitChance", d.EnemyGoldChestTraitChance),
             EnemyGoldChestTraitChancePowder = Int("EnemyGoldChestTraitChancePowder", d.EnemyGoldChestTraitChancePowder),
             EnemyWoodChestPowderBonus = Int("EnemyWoodChestPowderBonus", d.EnemyWoodChestPowderBonus),
-            EnemyGoldChestPowderBonus = Int("EnemyGoldChestPowderBonus", d.EnemyGoldChestPowderBonus)
+            EnemyGoldChestPowderBonus = Int("EnemyGoldChestPowderBonus", d.EnemyGoldChestPowderBonus),
+
+            TreasureMaxSlots = Int("TreasureMaxSlots", d.TreasureMaxSlots),
+            TreasureTimeScale = Dbl("TreasureTimeScale", d.TreasureTimeScale)
         };
     }
 
@@ -1032,6 +1041,107 @@ public sealed class GameConfigStore : IDisposable
             ExceedColeCost = Int("ExceedColeCost", def.ExceedColeCost),
             EnableMaxLvOverflow = Bool("EnableMaxLvOverflow", def.EnableMaxLvOverflow)
         };
+    }
+
+    private static List<DailyMissionRuleRow> LoadDailyMissionCatalog(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new DailyMissionRuleRow(
+                r.GetInt("DayOfWeekDF"),
+                r.GetInt("MissionNo"),
+                r.GetEnum("MetricKind", AoDailyMissionMetricKind.None),
+                r.GetInt("Border", 1),
+                r.GetString("Name"),
+                r.GetString("Desc"),
+                r.GetItemTuples("RewardItems"),
+                r.GetWealthPairs("RewardWealth"),
+                r.GetBool("Enabled", true)))
+            .Where(x => x.DayOfWeekDf is >= 1 and <= 7 && x.MissionNo >= 0)
+            .OrderBy(x => x.DayOfWeekDf)
+            .ThenBy(x => x.MissionNo)
+            .ToList();
+    }
+
+    private static List<TreasureHuntCatalogRow> LoadTreasureHuntCatalog(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        var list = new List<TreasureHuntCatalogRow>();
+        foreach (var r in tbl.Rows)
+        {
+            var huntId = r.GetInt("HuntID");
+            if (huntId <= 0) continue;
+
+            var conds = ParseHuntConditions(r, r.GetString("ConditionsSpec"));
+            var trsPool = r.GetItemTuples("TreasurePool")
+                .Select(t => new TreasureHuntRewardItemSpec(t.Df, t.Cnt, t.Qty, t.Trt))
+                .ToArray();
+            var itmPool = r.GetItemTuples("ItemPool")
+                .Select(t => new TreasureHuntRewardItemSpec(t.Df, t.Cnt, t.Qty, t.Trt))
+                .ToArray();
+
+            list.Add(new TreasureHuntCatalogRow(
+                huntId,
+                r.GetInt("AreaDF"),
+                r.GetInt("Difficulty", 1),
+                r.GetString("Name"),
+                r.GetString("Icon", "none"),
+                Math.Max(1, r.GetInt("DurationSec", 600)),
+                r.GetInt("DepWealthDF", (int)AoWealthType.Ether),
+                r.GetInt("DepWealthCnt"),
+                r.GetWealthPairs("InstantCosts"),
+                r.GetString("Desc"),
+                conds,
+                r.GetInt("ExpReward"),
+                r.GetWealthPairs("WealthRewards"),
+                trsPool,
+                itmPool,
+                r.GetBool("IsEvent"),
+                r.GetBool("Enabled", true)));
+        }
+        return list;
+    }
+
+    private static TreasureHuntConditionSpec[] ParseHuntConditions(CsvRow row, string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return [];
+        var tokens = raw.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var list = new TreasureHuntConditionSpec[tokens.Length];
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var seg = tokens[i].Split(':');
+            if (seg.Length != 5)
+            {
+                throw row.FormatErr("ConditionsSpec", $"Expected 'cndId:ess:rateBns:type:v1,v2', got '{tokens[i]}'.");
+            }
+            if (!int.TryParse(seg[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cndId)
+                || !int.TryParse(seg[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var essInt)
+                || !int.TryParse(seg[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rateBns))
+            {
+                throw row.FormatErr("ConditionsSpec", $"Invalid integer in condition '{tokens[i]}'.");
+            }
+            AoHuntConditionType cndType;
+            var typeRaw = seg[3].Trim();
+            if (int.TryParse(typeRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tv))
+            {
+                cndType = (AoHuntConditionType)tv;
+            }
+            else if (!Enum.TryParse(typeRaw, ignoreCase: true, out cndType))
+            {
+                throw row.FormatErr("ConditionsSpec", $"Invalid AoHuntConditionType '{typeRaw}' in '{tokens[i]}'.");
+            }
+            var vals = seg[4].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(v => int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv)
+                    ? iv
+                    : throw row.FormatErr("ConditionsSpec", $"Invalid VAL '{v}' in '{tokens[i]}'."))
+                .ToArray();
+            list[i] = new TreasureHuntConditionSpec(cndId, essInt != 0, rateBns, cndType, vals);
+        }
+        return list;
     }
 
     public void Dispose()

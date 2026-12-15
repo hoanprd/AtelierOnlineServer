@@ -18,3 +18,11 @@ Gõ // hoặc # để ẩn dòng,Mã QuestDF đầu chuỗi (Side/Sub),Danh sác
 ,200002014,100002007,Ch.2 Key 7: 【練習】指輪の入手
 ,200002015,100002007,Ch.2 Sub 8: 【交換】小麦の納品
 ,200002016,100002007,Ch.2 Sub 9: 【特別授業】特性継承
+,200003001,100003004,Ch.3 Key 1: 学園案内 (mở sau khi xong Ch.3 Main 100003004)
+,200003002,200003001,Ch.3 Key 2..6: 妖精郷へ 1..5 (mở sau khi dẫn Sorel thăm học viện)
+,200003007,200003006,Ch.3 Sub 3: 妖精と人間 1..2 (mở sau khi tới Ngai Vua Tiên Area 10)
+,200003009,200003004,Ch.3 Sub 4: お外のリンゴ 1..2 (mở sau khi bước vào Area 10 妖精郷)
+,200003011,200003006,Ch.3 Sub 5: 贈り物のお花 1..2 (mở sau khi tới Ngai Vua Tiên Area 10)
+,200003013,200003004,Ch.3 Sub 6: 【練習】特殊なうにの入手 (mở sau khi vào Area 10)
+,200003014,200003004,Ch.3 Sub 7: 【交換】桃の納品 (mở sau khi vào Area 10)
+,200003015,200003006,Ch.3 Sub 8: 【練習】妖精スプーンの使い方 (mở sau khi tới Ngai Vua Tiên Area 10)

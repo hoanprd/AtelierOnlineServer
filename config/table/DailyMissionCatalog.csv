@@ -1,0 +1,44 @@
+﻿//,DayOfWeekDF,MissionNo,MetricKind,Border,Name,Desc,RewardItems,RewardWealth,Enabled,Note
+Gõ // hoặc # để ẩn dòng,Thứ theo giờ Nhật JST (1=Chủ Nhật .. 7=Thứ Bảy; khớp degree.json),"Số thứ tự nhiệm vụ (0=Hoàn thành tất cả, 1..5=Nhiệm vụ lẻ)",Loại thước đo AoDailyMissionMetricKind (xem EnumReference.csv),Ngưỡng hoàn thành (BDR),Tên nhiệm vụ chuẩn OG (degree.json),Mô tả nhiệm vụ chuẩn OG (degree.json),Vật phẩm thưởng tự gửi Hộp Quà (ItemDF=Cnt=Qty=Trt|...),"Tiền tệ/Vé thưởng tự gửi Hộp Quà (WealthDF=Amt|...; DF=1 Cole, DF=2 Ether, DF=55 即帰還チケット)","true=đang bật, false=tắt","Ghi chú (phần thưởng ngoài text lấy từ server config CSV, tự do tùy chỉnh)"
+,1,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,1,1,EnemyKill,10,日曜の課題1,敵を10体倒そう,50010001=1=50=0,2=200,true,Diệt quái (Thưởng chuẩn gợi ý: EXP Potion + Ether)
+,1,2,CraftAttackItem,1,日曜の課題2,攻撃アイテムを1回調合しよう,,2=200|1=100,true,Chế tạo vật phẩm tấn công (CATEG=13)
+,1,3,Gather,5,日曜の課題3,採取を5回しよう,,2=200|1=100,true,Thu thập dã ngoại
+,1,4,EquipEnhance,1,日曜の課題4,装備の強化を1回行おう,,2=200|1=200,true,Cường hóa trang bị
+,1,5,GachaDraw,1,日曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,2,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,2,1,AlchemyCraft,5,月曜の課題1,調合/錬金を5回行おう,50010001=1=50=0,2=200,true,Điều chế giả kim bất kỳ
+,2,2,Gather,3,月曜の課題2,採取を3回行おう,,2=200|1=100,true,Thu thập dã ngoại
+,2,3,DeliveryQuestClear,3,月曜の課題3,納品クエストを3回クリアしよう,,2=200|1=150,true,Hoàn thành nhiệm vụ giao nộp
+,2,4,TreasureHuntStart,5,月曜の課題4,トレジャーに5回行こう,,2=200|55=1,true,Cử đội thám hiểm トレジャー (Tặng kèm 1 即帰還チケット DF=55; tự do chỉnh sửa trong CSV)
+,2,5,GachaDraw,1,月曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,3,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,3,1,BattleSkillUseWin,5,火曜の課題1,スキルを5回使おう（勝利時にのみカウント）,50010001=1=50=0,2=200,true,Dùng kỹ năng & thắng trận
+,3,2,EnemyKill,10,火曜の課題2,敵を10体倒そう,50010001=1=50=0,2=200,true,Diệt quái (Thưởng chuẩn gợi ý: EXP Potion + Ether)
+,3,3,TreasureHuntStart,5,火曜の課題3,トレジャーに5回行こう,,2=200|55=1,true,Cử đội thám hiểm トレジャー (Tặng kèm 1 即帰還チケット DF=55; tự do chỉnh sửa trong CSV)
+,3,4,EquipEnhance,1,火曜の課題4,装備の強化を1回行おう,,2=200|1=200,true,Cường hóa trang bị
+,3,5,GachaDraw,1,火曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,4,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,4,1,BattleWin,5,水曜の課題1,戦闘に5回勝利しよう,50010001=1=50=0,2=200,true,Thắng trận (Thưởng chuẩn gợi ý: EXP Potion + Ether)
+,4,2,AlchemyCraft,5,水曜の課題2,調合/錬金を5回行おう,50010001=1=50=0,2=200,true,Điều chế giả kim bất kỳ
+,4,3,DeliveryQuestClear,1,水曜の課題3,納品クエストを1回クリアしよう,,2=200|1=150,true,Hoàn thành nhiệm vụ giao nộp
+,4,4,EquipEnhance,1,水曜の課題4,装備の強化を1回行おう,,2=200|1=200,true,Cường hóa trang bị
+,4,5,GachaDraw,1,水曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,5,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,5,1,BattleSkillUseWin,5,木曜の課題1,スキルを5回使おう（勝利時にのみカウント）,50010001=1=50=0,2=200,true,Dùng kỹ năng & thắng trận
+,5,2,EnemyKill,10,木曜の課題2,敵を10体倒そう,50010001=1=50=0,2=200,true,Diệt quái (Thưởng chuẩn gợi ý: EXP Potion + Ether)
+,5,3,DeliveryQuestClear,1,木曜の課題3,納品クエストを1回クリアしよう,,2=200|1=150,true,Hoàn thành nhiệm vụ giao nộp
+,5,4,TreasureHuntStart,5,木曜の課題4,トレジャーに5回行こう,,2=200|55=1,true,Cử đội thám hiểm トレジャー (Tặng kèm 1 即帰還チケット DF=55; tự do chỉnh sửa trong CSV)
+,5,5,GachaDraw,1,木曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,6,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,6,1,CraftFoodItem,1,金曜の課題1,料理アイテムを1回調合しよう,,2=200|1=100,true,Chế tạo món ăn (CATEG=16)
+,6,2,EnemyKill,10,金曜の課題2,敵を10体倒そう,50010001=1=50=0,2=200,true,Diệt quái (Thưởng chuẩn gợi ý: EXP Potion + Ether)
+,6,3,TreasureHuntStart,5,金曜の課題3,トレジャーに5回行こう,,2=200|55=1,true,Cử đội thám hiểm トレジャー (Tặng kèm 1 即帰還チケット DF=55; tự do chỉnh sửa trong CSV)
+,6,4,Gather,5,金曜の課題4,採取を5回行おう,,2=200|1=100,true,Thu thập dã ngoại
+,6,5,GachaDraw,1,金曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha
+,7,0,DailyAllComplete,5,今日の課題コンプリート,今日の課題を全てクリアしよう,,1=10|2=500|55=1,true,Hoàn thành cả 5 nhiệm vụ ngày (Tặng Cole + Ether + 1 即帰還チケット DF=55; tự do chỉnh sửa phần thưởng)
+,7,1,BattleSkillUseWin,5,土曜の課題1,スキルを5回使おう（勝利時にのみカウント）,50010001=1=50=0,2=200,true,Dùng kỹ năng & thắng trận
+,7,2,Gather,10,土曜の課題2,採取を10回行おう,,2=200|1=100,true,Thu thập dã ngoại
+,7,3,DeliveryQuestClear,1,土曜の課題3,納品クエストを1回クリアしよう,,2=200|1=150,true,Hoàn thành nhiệm vụ giao nộp
+,7,4,EquipEnhance,1,土曜の課題4,装備の強化を1回行おう,,2=200|1=200,true,Cường hóa trang bị
+,7,5,GachaDraw,1,土曜の課題5,ガチャを1回引こう（コールガチャがお薦め！）,,2=200|1=100,true,Quay Gacha

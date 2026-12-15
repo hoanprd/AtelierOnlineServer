@@ -21,7 +21,7 @@ public static class QuestAndPartyEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var qst = stateSvc.GetQuestSummary(account);
-            var dms = stateSvc.BuildDailyMission();
+            var dms = stateSvc.BuildDailyMission(account);
             var resp = new ResponseDataCommon
             {
                 ERR = 0,
@@ -48,7 +48,7 @@ public static class QuestAndPartyEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var qst = stateSvc.GetQuestSummary(account);
-            var dms = stateSvc.BuildDailyMission();
+            var dms = stateSvc.BuildDailyMission(account);
             var resp = new QuestSummaryResponse
             {
                 ERR = 0,
@@ -135,6 +135,7 @@ public static class QuestAndPartyEndpoints
                 account,
                 parsed?.DF ?? 0,
                 parsed?.DLV?.Select(d => d.ID).ToArray() ?? []);
+            var (dms, _, reg, gt) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] QuestDeliver (DF={parsed?.DF}, ERR={err})");
             return AoEndpointContext.MsgPackResult(new QuestDeliverResponse
             {
@@ -144,10 +145,13 @@ public static class QuestAndPartyEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qst,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
                 INV = inv,
                 INV_ADD = invAdd,
                 PTY = pty,
                 PNT = pnt,
+                DMS = dms,
                 ALC = alc,
                 API = data
             });
@@ -165,6 +169,7 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (qst, inv, invAdd, wth, pnt, pty, alc) = stateSvc.AchieveQuest(account, parsed?.DF ?? 0);
+            var (dms, _, reg, gt) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] QuestAchieve (DF={parsed?.DF}) -> deltaQuests={string.Join(",", (qst?.LIST ?? []).Select(q => $"{q.DF}:{q.STT}"))}");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
@@ -174,7 +179,10 @@ public static class QuestAndPartyEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qst,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
                 PNT = pnt,
+                DMS = dms,
                 PTY = pty,
                 ALC = alc,
                 INV = inv,

@@ -163,6 +163,7 @@ public sealed partial class PlayerStateService
             AoDegreeMetricKind.AlchemyCraftCount => s.Stats.TotalAlchemyCount,
             AoDegreeMetricKind.SpecificQuestCleared => s.ClearedQuestDfs.Contains(rule.TargetParam) ? 1 : 0,
             AoDegreeMetricKind.FlagSet => s.UnlockedFlags.GetValueOrDefault(rule.TargetParam, 0) > 0 ? 1 : 0,
+            AoDegreeMetricKind.EnemyKindKillCount => s.Stats.KillsByEnemyKind.GetValueOrDefault(rule.TargetParam, 0),
             _ => 0
         };
 

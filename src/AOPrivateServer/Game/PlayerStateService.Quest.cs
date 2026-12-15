@@ -70,6 +70,10 @@ public sealed partial class PlayerStateService
         var catalog = GetMasterQuestCatalog();
         var policy = Config.QuestChapterPolicy;
         var byDf = s.Quests.ToDictionary(q => q.DF);
+        if (s.ClearedQuestDfs.Contains(200003003))
+        {
+            EnsureArea10UnlockedLocked(s);
+        }
 
         QuestDetailData? UpsertQuest(MasterQuestEntry m, int targetStt, int targetStp)
         {
@@ -334,6 +338,16 @@ public sealed partial class PlayerStateService
                     s.UnlockedFlags[flg] = 1;
                 }
                 SyncInventoryCounts(s.Inventory);
+            }
+
+            if (q.DF == 200003003 || s.ClearedQuestDfs.Contains(200003003))
+            {
+                EnsureArea10UnlockedLocked(s);
+            }
+
+            if (q.TYPE is (int)AoQuestType.Delivery or (int)AoQuestType.TalkDelivery)
+            {
+                RecordDailyProgressLocked(s, AoDailyMissionMetricKind.DeliveryQuestClear, 1);
             }
             else
             {
@@ -817,9 +831,18 @@ public sealed partial class PlayerStateService
                     var cnt = Math.Max(1, it.CNT);
                     for (var c = 0; c < cnt; c++)
                     {
-                        var created = CreateInventoryItem(++s.NextItemId, it.DF, GetItemCategory(it.DF), qty: Math.Max(1, it.QTY), plc: 2, trt: it.TRT);
-                        s.Inventory.RCK ??= [];
-                        s.Inventory.RCK.Add(created);
+                        var categ = GetItemCategory(it.DF);
+                        var created = CreateInventoryItem(++s.NextItemId, it.DF, categ, qty: Math.Max(1, it.QTY), plc: 2, trt: it.TRT);
+                        if (IsEquipCategory(categ))
+                        {
+                            s.Inventory.EQU ??= [];
+                            s.Inventory.EQU.Add(created);
+                        }
+                        else
+                        {
+                            s.Inventory.RCK ??= [];
+                            s.Inventory.RCK.Add(created);
+                        }
                         added.Add(created);
                     }
                 }
@@ -888,6 +911,25 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             return (s.Party, s.Wealth);
+        }
+    }
+
+    private static void EnsureArea10UnlockedLocked(PlayerGameState s)
+    {
+        s.UnlockedFlags[200003003] = 1;
+
+        var areas = (s.Areas.LIST ?? []).ToList();
+        if (!areas.Any(a => a.DF == 10))
+        {
+            areas.Add(new UnlockAreaInfoData { DF = 10 });
+            s.Areas.LIST = [.. areas];
+        }
+
+        var gates = (s.Gates.LIST ?? []).ToList();
+        if (!gates.Any(g => g.DF == 14))
+        {
+            gates.Add(new UnlockGateData { DF = 14, NA = "妖精郷" });
+            s.Gates.LIST = [.. gates];
         }
     }
 

@@ -6,13 +6,29 @@ Gõ // hoặc # để ẩn dòng,Mã danh hiệu (degree.json),Bước bậc (ST
 ,11,3,Alter,2,AlchemyLevel,0,15,,,,,駆け出し錬金術士Lv3
 ,11,4,Alter,2,AlchemyLevel,0,20,,,,,駆け出し錬金術士Lv4
 ,11,5,Alter,2,AlchemyLevel,0,25,,,,,駆け出し錬金術士卒業
+,1,1,Subjugation,1,EnemyKindKillCount,31,1,,,,,新人ぷに狩人 (Diệt 1 Puni - eKind=31)
+,1,2,Subjugation,1,EnemyKindKillCount,31,10,,,,,新人ぷに狩人Lv2 (Diệt 10 Puni - Khóa mở Ch.4)
+,1,3,Subjugation,1,EnemyKindKillCount,31,20,,,,,新人ぷに狩人Lv3 (Diệt 20 Puni)
+,1,4,Subjugation,1,EnemyKindKillCount,31,30,,,,,新人ぷに狩人Lv4 (Diệt 30 Puni)
+,1,5,Subjugation,1,EnemyKindKillCount,31,40,,,,,新人ぷに狩人皆伝 (Diệt 40 Puni)
+,51,1,Explore,1,GatherCount,0,1,,,,,採取学入門 (Thu thập 1 lần)
+,51,2,Explore,1,GatherCount,0,10,,,,,採取学入門Lv2 (Thu thập 10 lần - Khóa mở Ch.4)
+,51,3,Explore,1,GatherCount,0,20,,,,,採取学入門Lv3 (Thu thập 20 lần)
+,51,4,Explore,1,GatherCount,0,30,,,,,採取学入門Lv4 (Thu thập 30 lần)
+,51,5,Explore,1,GatherCount,0,40,,,,,採取学入門皆伝 (Thu thập 40 lần)
 ,57,1,Subjugation,1,BattleWinCount,0,1,,,,,戦闘学入門 (Thắng 1 trận)
 ,57,2,Subjugation,1,BattleWinCount,0,10,,,,,戦闘学入門Lv2 (Thắng 10 trận - Khóa mở Ch.2)
 ,57,3,Subjugation,1,BattleWinCount,0,20,,,,,戦闘学入門Lv3
 ,57,4,Subjugation,1,BattleWinCount,0,30,,,,,戦闘学入門Lv4
 ,57,5,Subjugation,1,BattleWinCount,0,40,,,,,戦闘学入門皆伝
+,63,1,Subjugation,1,EnemyKillCount,0,10,,,,,生態学入門 (Diệt 10 quái)
+,63,2,Subjugation,1,EnemyKillCount,0,20,,,,,生態学入門Lv2 (Diệt 20 quái - Khóa mở Ch.3)
+,63,3,Subjugation,1,EnemyKillCount,0,30,,,,,生態学入門Lv3 (Diệt 30 quái)
+,63,4,Subjugation,1,EnemyKillCount,0,40,,,,,生態学入門Lv4 (Diệt 40 quái)
+,63,5,Subjugation,1,EnemyKillCount,0,50,,,,,生態学入門皆伝 (Diệt 50 quái)
 ,2002,1,Other,1,KeySideQuestsCleared,2,18,,,,,2章の鍵 (Hoàn thành 18 Key Side Quest Ch.1)
 ,2003,1,Other,1,KeySideQuestsCleared,3,5,,,,,3章の鍵 (Hoàn thành 5 Key Side Quest Ch.2)
+,2004,1,Other,1,KeySideQuestsCleared,4,6,,,,,4章の鍵 (Hoàn thành 6 Key Side Quest Ch.3 - Khóa mở Ch.4)
 ,3001,1,Other,1,OwnedCharaLevel,1,5,,,,,ペパーミントの信頼 (Nhân vật chính Lv5)
 ,3001,2,Other,1,OwnedCharaLevel,1,10,,,,,ペパーミントの信頼Lv2
 ,3001,3,Other,1,OwnedCharaLevel,1,15,,,,,ペパーミントの信頼Lv3

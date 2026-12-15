@@ -15,6 +15,7 @@ public enum AoItemCategory
     BattleItem14 = 14,
     BattleItem15 = 15,
     BattleItem16 = 16,
+    FoodItem = 16,
     WeaponRight = 20,
     ShieldLeft = 21,
     Head = 31,
@@ -78,6 +79,7 @@ public enum AoWealthType
     LimitCandyValerian = 12,
     GachaTicket = 19,
     GachaTicket10 = 20,
+    InstantReturnTicket = 55,
     AcademyPoint = 9999
 }
 
@@ -185,7 +187,8 @@ public enum AoDegreeMetricKind
     GatherCount = 8,
     AlchemyCraftCount = 9,
     SpecificQuestCleared = 10,
-    FlagSet = 11
+    FlagSet = 11,
+    EnemyKindKillCount = 12
 }
 
 public enum AoCommissionCycle
@@ -239,4 +242,54 @@ public enum AoGrowTabKind
     Food = 2,
     ExpPotion = 3,
     BlazeMateria = 4
+}
+
+public enum AoDailyMissionMetricKind
+{
+    None = 0,
+    DailyAllComplete = 1,
+    EnemyKill = 2,
+    BattleWin = 3,
+    BattleSkillUseWin = 4,
+    Gather = 5,
+    AlchemyCraft = 6,
+    CraftAttackItem = 7,
+    CraftFoodItem = 8,
+    EquipEnhance = 9,
+    DeliveryQuestClear = 10,
+    TreasureHuntStart = 11,
+    GachaDraw = 12
+}
+
+public enum AoHuntStatus
+{
+    Idle = 0,
+    Running = 1,
+    Completed = 2
+}
+
+public enum AoHuntReturnType
+{
+    None = -1,
+    TimeElapsed = 0,
+    Immediate = 1,
+    Retire = 2
+}
+
+public enum AoHuntConditionType
+{
+    None = 0,
+    TotalLv = 1,
+    CharaCnt = 2,
+    TargetChara = 3,
+    MinLv = 4,
+    EquipOrItem = 8
+}
+
+public enum AoHuntSuccessTier
+{
+    None = 0,
+    Success = 1,
+    GreatSuccess = 2,
+    SuperSuccess = 3
 }

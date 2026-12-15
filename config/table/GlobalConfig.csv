@@ -68,3 +68,5 @@ Battle,EnemyGoldChestTraitChance,Tỉ lệ (%) rương vàng của quái có Tra
 Battle,EnemyGoldChestTraitChancePowder,Tỉ lệ (%) rương vàng của quái có Trait khi đang buff Bột tiên,80
 Battle,EnemyWoodChestPowderBonus,Điểm phẩm chất cộng thêm cho rương gỗ quái khi dùng Bột tiên,20
 Battle,EnemyGoldChestPowderBonus,Điểm phẩm chất cộng thêm cho rương vàng quái khi dùng Bột tiên,15
+Treasure,TreasureMaxSlots,Số lượng đội Thám hiểm (トレジャー) tối đa hoạt động song song (mặc định OG = 3),3
+Treasure,TreasureTimeScale,Hệ số nhân thời gian thám hiểm (1.0 = chuẩn OG; giảm vd 0.05 để test nhanh),1.0

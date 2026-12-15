@@ -441,11 +441,22 @@ public sealed partial class PlayerStateService
 
             s.Stats.BattleWinCount++;
             s.Stats.TotalKillCount += killedEnemies.Count;
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.EnemyKill, killedEnemies.Count);
+            RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleWin, 1);
+            var battleSkillCount = Math.Max(0, req?.SKL_ACT_CNT ?? 0)
+                + Math.Max(0, req?.SKL_L_CNT ?? 0)
+                + Math.Max(0, req?.BA_USG_CNT ?? 0)
+                + (req?.USSKL?.Count ?? 0);
+            if (battleSkillCount > 0)
+            {
+                RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleSkillUseWin, battleSkillCount);
+            }
 
             var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
             s.Inventory.RCK ??= [];
 
             var addedItems = new List<InventoryInfoData>();
+            var questRewardAdded = new List<InventoryInfoData>();
             var dropRefs = new List<DropItemInfoData>();
             var changedQuests = new List<QuestDetailData>();
             var gainedExp = 0;
@@ -453,7 +464,13 @@ public sealed partial class PlayerStateService
 
             foreach (var killed in killedEnemies)
             {
-                var perExp = GetEnemyLookup().ByDf.TryGetValue(killed.EnemyDf, out var em) && em.Spec.TryGetValue("EXP", out var expCurve)
+                var hasEnemyMaster = GetEnemyLookup().ByDf.TryGetValue(killed.EnemyDf, out var em);
+                var eKind = hasEnemyMaster && em is not null && em.Kind > 0 ? em.Kind : killed.EnemyDf / 100;
+                if (eKind > 0)
+                {
+                    s.Stats.KillsByEnemyKind[eKind] = s.Stats.KillsByEnemyKind.GetValueOrDefault(eKind, 0) + 1;
+                }
+                var perExp = hasEnemyMaster && em is not null && em.Spec.TryGetValue("EXP", out var expCurve)
                     ? Math.Max(1, expCurve.Eval(killed.Level))
                     : Math.Max(1, killed.Level);
                 gainedExp += perExp;
@@ -472,7 +489,7 @@ public sealed partial class PlayerStateService
                         s.Inventory.RCK.Add(dropItem);
                         addedItems.Add(dropItem);
                         dropRefs.Add(new DropItemInfoData { NO = killed.No, ID = dropItem.ID });
-                        TryAdvanceGatherQuestLocked(acc, s, qDrop.GuaranteedDropItemDf, changedQuests, addedItems);
+                        TryAdvanceGatherQuestLocked(acc, s, qDrop.GuaranteedDropItemDf, changedQuests, questRewardAdded);
                     }
                 }
                 else if (killed.DropTier > 0)
@@ -495,7 +512,7 @@ public sealed partial class PlayerStateService
                     s.Inventory.RCK.Add(dropItem);
                     addedItems.Add(dropItem);
                     dropRefs.Add(new DropItemInfoData { NO = killed.No, ID = dropItem.ID });
-                    TryAdvanceGatherQuestLocked(acc, s, dropDf, changedQuests, addedItems);
+                    TryAdvanceGatherQuestLocked(acc, s, dropDf, changedQuests, questRewardAdded);
                 }
             }
 
@@ -514,35 +531,7 @@ public sealed partial class PlayerStateService
             {
                 var m = mmbs.FirstOrDefault(c => c.DF == f.DF);
                 if (m is null) continue;
-                StarterStateBuilder.SyncLevelFromExp(m, snap);
-                var bfBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
-                var bf = new BattleResultExpData
-                {
-                    LV = m.LV,
-                    LVCAP = m.LVCAP,
-                    EXP = m.EXP,
-                    THR_H = bfBounds.Max,
-                    THR_L = bfBounds.Min
-                };
-                m.EXP += gainedExp;
-                var cap = Math.Max(1, m.LVCAP > 0 ? m.LVCAP : g.DefaultHeroLvCap);
-                while (m.LV < cap)
-                {
-                    var curBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
-                    if (m.EXP < curBounds.Max) break;
-                    m.LV++;
-                }
-                EnsureBlazeArtsInitializedLocked(m);
-                var afBounds = StarterStateBuilder.GetExpBounds(m.EXP_LV, m.LV, snap);
-                var af = new BattleResultExpData
-                {
-                    LV = m.LV,
-                    LVCAP = m.LVCAP,
-                    EXP = m.EXP,
-                    THR_H = afBounds.Max,
-                    THR_L = afBounds.Min
-                };
-                ptResults.Add(new BattleResultCharaInfoData { NO = f.NO, BF = bf, AF = af });
+                ptResults.Add(ApplyMemberExpLocked(m, f.NO, gainedExp, snap));
             }
 
             var achieves = new List<BattleFinishAchieveData>();
@@ -577,7 +566,7 @@ public sealed partial class PlayerStateService
                 if (!qChanged) continue;
                 if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
                 {
-                    var completedList = CompleteQuestLocked(acc, s, q, addedItems, out var qPartyChanged);
+                    var completedList = CompleteQuestLocked(acc, s, q, questRewardAdded, out var qPartyChanged);
                     foreach (var d in completedList)
                     {
                         if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
@@ -596,7 +585,7 @@ public sealed partial class PlayerStateService
                 if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
             }
 
-            UnlockRecipesForObtainedItemsLocked(s, addedItems.Select(i => i.DF));
+            UnlockRecipesForObtainedItemsLocked(s, addedItems.Concat(questRewardAdded).Select(i => i.DF));
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
                 ? new QuestSummaryData { LIST = [.. changedQuests] }
@@ -613,7 +602,7 @@ public sealed partial class PlayerStateService
                 SKL = [],
                 MRS = new BattleFinishMiniRankingScoreData()
             };
-            return (data, MakeInvAdd([.. addedItems]), anyPartyChanged ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
+            return (data, MakeInvAdd([.. addedItems]), (anyPartyChanged || questRewardAdded.Count > 0) ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
         }
     }
 

@@ -83,6 +83,9 @@ public sealed record GlobalConfigValues
     public int EnemyGoldChestTraitChancePowder { get; init; } = 80;
     public int EnemyWoodChestPowderBonus { get; init; } = 20;
     public int EnemyGoldChestPowderBonus { get; init; } = 15;
+
+    public int TreasureMaxSlots { get; init; } = 3;
+    public double TreasureTimeScale { get; init; } = 1.0;
 }
 
 public sealed record ExpTableRow(int Lv, int DeltaExp, int MinExp, int MaxExp);
@@ -368,6 +371,49 @@ public sealed record SpawnListOverrideRow(
     string Flag,
     string Meta);
 
+public sealed record DailyMissionRuleRow(
+    int DayOfWeekDf,
+    int MissionNo,
+    AoDailyMissionMetricKind MetricKind,
+    int Border,
+    string Name,
+    string Desc,
+    (int Df, int Cnt, int Qty, int Trt)[] RewardItems,
+    (int Df, int Amt)[] RewardWealth,
+    bool Enabled = true);
+
+public sealed record TreasureHuntConditionSpec(
+    int CndId,
+    bool Essential,
+    int RateBonus,
+    AoHuntConditionType Type,
+    int[] Vals);
+
+public sealed record TreasureHuntRewardItemSpec(
+    int Df,
+    int Cnt,
+    int Qty,
+    int Trt);
+
+public sealed record TreasureHuntCatalogRow(
+    int HuntId,
+    int AreaDf,
+    int Difficulty,
+    string Name,
+    string Icon,
+    int DurationSec,
+    int DepWealthDf,
+    int DepWealthCnt,
+    (int Df, int Cnt)[] InstantCosts,
+    string Desc,
+    TreasureHuntConditionSpec[] Conditions,
+    int ExpReward,
+    (int Df, int Cnt)[] WealthRewards,
+    TreasureHuntRewardItemSpec[] TreasurePool,
+    TreasureHuntRewardItemSpec[] ItemPool,
+    bool IsEvent,
+    bool Enabled = true);
+
 public sealed class GameConfigSnapshot
 {
     public required GlobalConfigValues Global { get; init; }
@@ -397,6 +443,8 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<CommissionPoolRow> CommissionPool { get; init; } = [];
     public IReadOnlyList<QuestEnemySpawnRow> QuestEnemySpawns { get; init; } = [];
     public IReadOnlyDictionary<int, int[]> SideQuestPrerequisites { get; init; } = new Dictionary<int, int[]>();
+    public IReadOnlyList<DailyMissionRuleRow> DailyMissionCatalog { get; init; } = [];
+    public IReadOnlyList<TreasureHuntCatalogRow> TreasureHuntCatalog { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }

@@ -98,6 +98,7 @@ public static class AoServerApp
         BattleEndpoints.MapBattleEndpoints(app, ctx);
         AlchemyAndShopEndpoints.MapAlchemyAndShopEndpoints(app, ctx);
         QuestAndPartyEndpoints.MapQuestAndPartyEndpoints(app, ctx);
+        TreasureHuntEndpoints.MapTreasureHuntEndpoints(app, ctx);
         GrowEndpoints.MapGrowEndpoints(app, ctx);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 

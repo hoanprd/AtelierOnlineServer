@@ -47,6 +47,7 @@ public static class BattleEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
 
             var (data, invAdd, inv, pty, qst, wth, alc) = stateSvc.FinishBattle(account, parsed);
+            var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
             var dropSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
@@ -60,6 +61,10 @@ public static class BattleEndpoints
                 PTY = pty,
                 QST = qst,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
+                PNT = pnt,
+                DMS = dms,
                 ALC = alc,
                 INV = inv,
                 INV_ADD = invAdd,

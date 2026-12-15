@@ -2,6 +2,7 @@
 Gõ // hoặc # để ẩn dòng,Mã Quest có điều kiện ENM,Mã EnemyDF trong enemy.json,ID khu vực (AreaID),PosID điểm spawn (0=dùng QuestDF/EnemyDF),Tọa độ X (SpawnList),Tọa độ Y (SpawnList),Tọa độ Z (SpawnList),Góc xoay Y,ItemDF chắc chắn rơi khi làm quest này (0=theo pool),Phẩm chất vật phẩm bảo đảm (QTY),Số lượng bảo đảm rơi,true=Boss bOnlyOnline=1 trong bản gốc OG,Ghi chú tham khảo
 ,100002003,100002003,1,100002003,147,0,-90,200,0,0,0,false,Ch.2 Main 3 - 小屋の前をうろつくウォルフ
 ,100002006,100002006,1,100002006,703,0,1183,180,0,0,0,false,Ch.2 Main 6 - ウォルフ
+,100003003,100003003,1,100003003,709,0,1170,180,10050003,50,1,false,Ch.3 Main 3 - 群れから逸れたゴブリン (白蓮池 -> 10050003 神秘のミルク cho 100003004)
 ,200001003,200001003,1,200001003,-5,0,-98,271,0,0,0,false,Ch.1 Side - 魔法・錬金術論争3 ウォルフ
 ,200001008,200001008,1,200001008,-37,0,-89,200,10330002,50,1,false,Ch.1 Side - ソレルのお願い4 ぷにぷに？ (Bắt buộc rơi 10330002 cho 200001009)
 ,200001013,200001013,1,200001013,9,0,-88,221,0,0,0,false,Ch.1 Side - 賢者アニス4 ウォルフ
@@ -9,6 +10,8 @@ Gõ // hoặc # để ẩn dòng,Mã Quest có điều kiện ENM,Mã EnemyDF tr
 ,200002003,200002003,1,200002003,1,0,-112,322,0,0,0,false,Ch.2 Side - クレソン、燃える3 グレイウーズ (Tuyển Cresson)
 ,200002011,200002011,1,200002011,408,0,110,44,0,0,0,false,Ch.2 Side - 歴戦のタンドリオン？3 ウォルフ
 ,200002012,200002012,1,200002012,-46,0,-39,180,0,0,0,true,Ch.2 Side - 災厄の魔物Lv5 (bOnlyOnline=1 OG -> Solo khi AllowSoloOnlineBoss=true)
+,200003005,200003005,10,200003005,16,-2,-237,255,0,0,0,false,Ch.3 Side Key 4 - 妖精郷へ4 好奇心に溢れたインプ (Area 10)
+,200003008,200003008,10,200003008,8,456,395,220,0,0,0,false,Ch.3 Side Sub - 妖精と人間2 いたずら好きのインプ (Area 10)
 ,500003009,500003009,10,500003009,40,2,-240,0,0,0,0,false,Chara Sorel 5.2 - インプ (SpawnList_10_001)
 ,500003011,500003011,1,500003011,476,0,132,139,0,0,0,false,Chara Sorel 6.2 - ジャック・オー・ランタン
 ,500004005,500004005,1,500004005,476,0,132,139,0,0,0,false,Chara Anise 2.3 - ゴブリン

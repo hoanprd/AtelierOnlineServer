@@ -38,6 +38,7 @@ internal static class Program
         await RunInProcessHttpSuiteAsync();
         await RunCsvConfigAndReloadSuiteAsync();
         await RunLegacyMigrationAndGrowSuiteAsync();
+        await RunChapter3Area10DailyMissionAndTreasureSuiteAsync();
 
         sw.Stop();
         Console.WriteLine("------------------------------------------------------------");
@@ -876,11 +877,13 @@ internal static class Program
             var fin2003 = await DoEnmQuestAsync(200001003, 200001003);
             var fin2003DropIds = (fin2003.API?.DR ?? []).Select(d => d.ID).ToHashSet();
             var fin2003Drops = (fin2003.INV_ADD?.RCK ?? []).Where(i => fin2003DropIds.Contains(i.ID)).ToList();
-            Check("2G Quest Wolf 200001003 drops Wolf pool only (never 10310002 stick; RWD_ITEM 50010001 intact)",
+            Check("2G Quest Wolf 200001003 drops Wolf pool only (never 10310002 stick; RWD_ITEM 50010001 synced via INV & INV_ADD==DR)",
                 fin2003.ERR == 0
                 && fin2003Drops.All(i => i.DF is 10190001 or 10250005 or 10190004)
-                && (fin2003.INV_ADD?.RCK?.Any(i => i.DF == 50010001) ?? false),
-                $"drops=[{string.Join(",", fin2003Drops.Select(x => x.DF))}]");
+                && (fin2003.INV?.RCK?.Any(i => i.DF == 50010001) ?? false)
+                && (fin2003.INV_ADD?.RCK?.Count ?? 0) == (fin2003.API?.DR?.Length ?? -1)
+                && (fin2003.API?.QST?.ACH?.Length ?? 0) > 0,
+                $"drops=[{string.Join(",", fin2003Drops.Select(x => x.DF))}], invAdd={fin2003.INV_ADD?.RCK?.Count}, dr={fin2003.API?.DR?.Length}");
             await PostAoAsync<AlchemyAlterResponse>(http, baseUrl, "/aoserver/nat/api/home/alchemy/Alter", qSes, new AlchemyAlterRequest { DF = 10490001 });
             var dlv2004 = await DoDeliverQuestAsync(200001004);
             var sumAfter2004 = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", qSes);
@@ -1034,7 +1037,9 @@ internal static class Program
                 && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 500005001)?.STT == 2
                 && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002012)?.STT == 4
                 && (startBoss2012?.API?.ENM is { Length: > 0 } && startBoss2012.API.ENM.All(e => e.DR == 3))
-                && (finBoss.INV_ADD?.RCK?.Any(x => x.DF == 20090017) ?? false)
+                && (finBoss.INV?.RCK?.Any(x => x.DF == 20090017) ?? false)
+                && (finBoss.INV_ADD?.RCK?.Count ?? 0) == (finBoss.API?.DR?.Length ?? -1)
+                && (finBoss.API?.QST?.ACH?.Length ?? 0) > 0
                 && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002013)?.STT == 2
                 && sumCh2Side.API?.LIST.FirstOrDefault(q => q.DF == 200002014)?.STT == 2);
 
@@ -1123,14 +1128,19 @@ internal static class Program
         var snap = store.Current;
         Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
             enumTable.Rows.Count >= 90
-            && snap.LoadedTableCount == 30
+            && snap.LoadedTableCount == 32
             && !snap.CharacterGrowth.UnlockFoodTutorialEarly
             && snap.Dungeons.TryGetValue(10001, out var d10001Cfg) && !d10001Cfg.Enabled && d10001Cfg.UnlockQuestDf == 100004003
             && snap.EnemyDropPools.Any(r => r.ForceRareChest)
             && snap.SideQuestPrerequisites.Count >= 18
             && snap.ExpTable.Count == 100
             && snap.ShopCatalog.Count == 10
-            && snap.QuestChapterPolicy.MaxImplementedMainChapter == 2
+            && snap.QuestChapterPolicy.MaxImplementedMainChapter == 3
+            && snap.Global.TreasureMaxSlots == 3
+            && snap.DailyMissionCatalog.Count == 42
+            && snap.TreasureHuntCatalog.Count == 19
+            && snap.TreasureHuntCatalog.Count(h => h.Enabled) == 9
+            && snap.TreasureHuntCatalog.Count(h => h.IsEvent && !h.Enabled) == 10
             && snap.Global.RecipeUnlockMode == AoRecipeUnlockMode.AllMaterials
             && snap.StarterRecipes.Count == 3
             && snap.DegreeMissionRules.Count >= 74
@@ -1533,4 +1543,436 @@ internal static class Program
         await BuildPlayerCheckpointAsync("02_post_ch1_albus.db", "ムース", gen: 1, postCh1: true);
         await BuildPlayerCheckpointAsync("03_female_newgame.db", "アトリエ", gen: 2, postCh1: false);
     }
+
+    private static async Task RunChapter3Area10DailyMissionAndTreasureSuiteAsync()
+    {
+        Console.WriteLine("\n--- Suite 5: Chapter 3 + Area 10 + Daily Mission (JST) + Treasure Hunt (6 APIs) ---");
+
+        var p5Db = Path.Combine(Path.GetTempPath(), $"ao_phase5_{Guid.NewGuid():N}.db");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+
+        var (appA, ctxA, baseUrlA, _) = await StartTestServerAsync(p5Db);
+        SessionData ses;
+        long playerId;
+        try
+        {
+            var anon = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+            var create = await PostAoAsync<TitleUserCreateResponse>(
+                http, baseUrlA, "/aoserver/nat/api/title/user/Create", anon,
+                new CreateUserRequest { GUID = "phase5-ch3-guid", PLAT = 2, CV = 31503 });
+            playerId = create.API!.USER.ID;
+            ses = new SessionData { ID = (int)playerId, CNT = 2, CV = 31503 };
+
+            await PostAoAsync<SalonChooseResponse>(
+                http, baseUrlA, "/aoserver/nat/api/home/salon/Choose", ses,
+                new SalonChooseRequest
+                {
+                    DF = 1,
+                    MAKE = new AppearanceInfoData { NAME = "セフィア", GEN = 1, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 2 }
+                });
+            foreach (var df in Ch1TutorialDfs)
+            {
+                await PostAoAsync<TutorialFinishResponse>(http, baseUrlA, "/aoserver/nat/api/com/tuto/Finish", ses, new TutorialFinishRequest { DF = df });
+            }
+
+            var titlesInit = await PostAoAsync<MissionTitleResponse>(http, baseUrlA, "/aoserver/nat/api/com/mission/Title", ses);
+            var deg63Init = titlesInit.API?.FirstOrDefault(d => d.DF == 63);
+            Check("5A Degree 63 (TotalEnemyKillCount) present & starts at 0 before Ch.3",
+                deg63Init is { NOW: 0, NXT: 1, BDR: 10 },
+                $"deg63={deg63Init?.NOW}/{deg63Init?.NXT}/{deg63Init?.BDR}");
+
+            async Task DoTalk(int qdf, bool viaHome = false)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = qdf });
+                var route = viaHome ? "/aoserver/nat/api/home/npc/quest/Talk" : "/aoserver/nat/api/explore/field/npc/quest/Talk";
+                await PostAoAsync<QuestTalkResponse>(http, baseUrlA, route, ses, new NpcQuestTalkRequest { DF = qdf });
+            }
+            async Task<QuestAchieveResponseWrapper> DoAra(int qdf)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = qdf });
+                var ach = await PostAoAsync<ResponseDataCommon>(http, baseUrlA, "/aoserver/nat/api/explore/field/quest2/Achieve", ses, new QuestAchieveRequest { DF = qdf });
+                return new QuestAchieveResponseWrapper(ach);
+            }
+            async Task<BattleFinishResponse> DoEnm(int qdf, int targetArea, int spotOrEnemyDf)
+            {
+                var qstStart = await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = qdf });
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = $"q5_{qdf}", DF = targetArea });
+                var fld = await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = targetArea });
+                var spot = fld.API!.ENS.FirstOrDefault(e => e.DF == spotOrEnemyDf || e.NO == spotOrEnemyDf);
+                if (spot is null)
+                {
+                    var curSum = await PostAoAsync<QuestSummaryResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Summary", ses);
+                    var qState = curSum.API?.LIST.FirstOrDefault(q => q.DF == qdf);
+                    throw new InvalidOperationException($"Missing ENS {spotOrEnemyDf} for q={qdf} (startErr={qstStart.ERR}, stt={qState?.STT}, cc={qState?.CC}) in area {targetArea}; ENS=[{string.Join(",", fld.API.ENS.Select(x => $"{x.NO}:{x.DF}"))}]");
+                }
+                var st = await PostAoAsync<BattleStartResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = spot.NO });
+                return await PostAoAsync<BattleFinishResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                    new BattleFinishRequest
+                    {
+                        BT = spot.NO,
+                        KD = [.. st.API!.ENM.Select(e => new BattleKillEnemyRequest { NO = e.NO })]
+                    });
+            }
+            async Task DoDeliver(int qdf)
+            {
+                await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = qdf });
+                await PostAoAsync<QuestDeliverResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Deliver", ses, new QuestDeliverRequest { DF = qdf, DLV = [] });
+            }
+            async Task GatherItem(int areaDf, int itemDf, int need, int[] spotNos)
+            {
+                for (var r = 0; r < 8; r++)
+                {
+                    var pInfo = await PostAoAsync<ResponseDataCommon>(http, baseUrlA, "/aoserver/nat/api/home/party/Info", ses);
+                    var cnt = (pInfo.INV?.RCK ?? []).Count(i => i.DF == itemDf) + (pInfo.INV?.CON ?? []).Count(i => i.DF == itemDf);
+                    if (cnt >= need) return;
+                    await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = $"g5_{itemDf}_{r}", DF = areaDf });
+                    await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = areaDf });
+                    foreach (var sp in spotNos)
+                    {
+                        await PostAoAsync<SpotPickResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = sp, US = 0 });
+                    }
+                }
+            }
+
+            // Exit Academy to Area 1 to clear Main 100001001 (ends tutorial & unlocks Ch.1 Side Quests + Daily Missions)
+            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "ch1_enter", DF = 1 });
+            await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+
+            // Clear Ch.1 key quests -> Alchemy Lv5 -> 10 wins -> Ch.2 Main -> Ch.2 Key Side
+            await DoTalk(200001001, viaHome: true);
+            await DoAra(200001002);
+            await DoEnm(200001003, 1, 200001003);
+            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10490001 });
+            await DoDeliver(200001004);
+
+            await DoTalk(200001005);
+            await GatherItem(1, 10710001, 1, [11001, 11002, 11003, 11009]);
+            await DoDeliver(200001006);
+            await DoAra(200001007);
+            await DoEnm(200001008, 1, 200001008);
+            await DoDeliver(200001009);
+
+            await DoTalk(200001010);
+            await GatherItem(1, 10010002, 2, [11007, 11029, 11034]);
+            await DoDeliver(200001011);
+            await DoAra(200001012);
+            await DoEnm(200001013, 1, 200001013);
+            await DoTalk(200001014);
+            await DoAra(200001015);
+            await DoEnm(200001016, 1, 200001016);
+            await DoTalk(200001017);
+            await DoAra(200001018);
+
+            while (true)
+            {
+                var alcRes = await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10490001 });
+                if ((alcRes.ALC?.LV ?? 1) >= 5) break;
+            }
+            for (var w = 0; w < 6; w++)
+            {
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = $"ch2w_{w}", DF = 1 });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 12001 });
+                await PostAoAsync<BattleFinishResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                    new BattleFinishRequest { BT = 12001, KD = [.. bs.API!.ENM.Select(e => new BattleKillEnemyRequest { NO = e.NO })] });
+            }
+
+            // Ch.2 Main (100002001..007)
+            await DoTalk(100002001);
+            await DoAra(100002002);
+            await DoEnm(100002003, 1, 100002003);
+            await DoAra(100002004);
+            await DoAra(100002005);
+            await DoEnm(100002006, 1, 100002006);
+            await DoTalk(100002007);
+
+            // Ch.2 Key Side Quests for Degree 2003 (200002001..003 + 200002013 + 200002014) + total 20+ kills for Degree 63 Lv2
+            await DoTalk(200002001);
+            await DoAra(200002002);
+            await DoEnm(200002003, 1, 200002003);
+            await PostAoAsync<ShopBuyResponse>(http, baseUrlA, "/aoserver/nat/api/home/shop/com/Buy", ses, new ShopComBuyRequest { DF = 102, SELLID = 102 });
+            await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 200002013 });
+            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 40030012 });
+            await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 200002014 });
+
+            // Reach >= 20 total kills for Degree 63 step 2
+            while (true)
+            {
+                var curTitles = await PostAoAsync<MissionTitleResponse>(http, baseUrlA, "/aoserver/nat/api/com/mission/Title", ses);
+                if ((curTitles.API?.FirstOrDefault(d => d.DF == 63)?.CNT ?? 0) >= 20) break;
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "k63", DF = 1 });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 12001 });
+                await PostAoAsync<BattleFinishResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                    new BattleFinishRequest { BT = 12001, KD = [.. bs.API!.ENM.Select(e => new BattleKillEnemyRequest { NO = e.NO })] });
+            }
+
+            var sumCh3Open = await PostAoAsync<QuestSummaryResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Summary", ses);
+            var titlesCh3 = await PostAoAsync<MissionTitleResponse>(http, baseUrlA, "/aoserver/nat/api/com/mission/Title", ses);
+            var deg63Ch3 = titlesCh3.API?.FirstOrDefault(d => d.DF == 63);
+            var deg2003Ch3 = titlesCh3.API?.FirstOrDefault(d => d.DF == 2003);
+            Check("5A Degree 2003 + Degree 63 Lv2 unlock Ch.3 Main 100003001 while Ch.4 remains hidden",
+                deg63Ch3 is { CNT: >= 20, NOW: >= 2 }
+                && deg2003Ch3 is { CMP: 100 }
+                && sumCh3Open.API?.LIST.FirstOrDefault(q => q.DF == 100003001)?.STT == 2
+                && sumCh3Open.API?.LIST.FirstOrDefault(q => q.DF == 100004001) is null,
+                $"deg63={deg63Ch3?.NOW}/{deg63Ch3?.CNT}, deg2003={deg2003Ch3?.CMP}, ch3={sumCh3Open.API?.LIST.FirstOrDefault(q => q.DF == 100003001)?.STT}");
+
+            // Complete Ch.3 Main (100003001..004): 100003003 drops 10050003 -> craft 10930001 -> deliver 100003004
+            await DoTalk(100003001);
+            await DoAra(100003002);
+            var fin1003 = await DoEnm(100003003, 1, 100003003);
+            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10930001 });
+            await DoDeliver(100003004);
+
+            // Ch.3 Side (200003001..003) unlocks Area 10 (妖精郷) & Gate 14 + Flag 200003003
+            await DoTalk(200003001);
+            await DoAra(200003002);
+            var ach3003 = await DoAra(200003003);
+            var flagArea10 = await PostAoAsync<FlagInfoResponse>(http, baseUrlA, "/aoserver/nat/api/com/flag/Info", ses, new FlagInfoRequest { DF = [200003003] });
+            Check("5A Ch.3 Main 100003003 drops 10050003 & Side 200003003 unlocks Area 10 (REG=10, GT=14, Flag=1)",
+                (fin1003.INV_ADD?.RCK?.Any(i => i.DF == 10050003) ?? false)
+                && (ach3003.Resp.REG?.LIST?.Any(a => a.DF == 10) ?? false)
+                && (ach3003.Resp.GT?.LIST?.Any(g => g.DF == 14) ?? false)
+                && flagArea10.API?.flags.FirstOrDefault(f => f.flag_df == 200003003)?.flag_vl == 1,
+                $"has1005={fin1003.INV_ADD?.RCK?.Any(i => i.DF == 10050003)}, reg10={ach3003.Resp.REG?.LIST?.Any(a => a.DF == 10)}, gt14={ach3003.Resp.GT?.LIST?.Any(g => g.DF == 14)}");
+
+            // Enter Area 10 妖精郷: Field spots, gather, battle, and Ch.3 Side 200003004..006
+            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "area10", DF = 10 });
+            var fld10 = await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 10 });
+            var spot10No = fld10.API!.SPT[0].NO;
+            var pick10 = await PostAoAsync<SpotPickResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = spot10No, US = 0 });
+            var enm10Spot = fld10.API!.ENS.First(e => e.DF < 200000000);
+            var bs10 = await PostAoAsync<BattleStartResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = enm10Spot.NO });
+            var bf10 = await PostAoAsync<BattleFinishResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                new BattleFinishRequest { BT = enm10Spot.NO, KD = [.. bs10.API!.ENM.Select(e => new BattleKillEnemyRequest { NO = e.NO })] });
+            await DoAra(200003004);
+            await DoEnm(200003005, 10, 200003005);
+            await DoAra(200003006);
+
+            var sumPostCh3 = await PostAoAsync<QuestSummaryResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Summary", ses);
+            var titlesPostCh3 = await PostAoAsync<MissionTitleResponse>(http, baseUrlA, "/aoserver/nat/api/com/mission/Title", ses);
+            var deg2004 = titlesPostCh3.API?.FirstOrDefault(d => d.DF == 2004);
+            var deg1 = titlesPostCh3.API?.FirstOrDefault(d => d.DF == 1);
+            var deg51 = titlesPostCh3.API?.FirstOrDefault(d => d.DF == 51);
+            Check("5A Area 10 gather+battle+200003005 succeed; Ch.4 stays locked with Degrees 2004/1/51 tracked",
+                fld10.ERR == 0 && fld10.API.SPT.Length > 0 && fld10.API.ENS.Length > 0
+                && (pick10.INV_ADD?.RCK?.Count ?? 0) > 0
+                && bf10.ERR == 0 && bf10.API?.EXP > 0
+                && sumPostCh3.API?.LIST.FirstOrDefault(q => q.DF == 100004001) is null
+                && deg2004 is { CNT: >= 6, CMP: 100 }
+                && deg1 is not null && deg51 is { CNT: >= 1 }
+                && ctxA.CatchAllCount == 0,
+                $"spt={fld10.API.SPT.Length}, ens={fld10.API.ENS.Length}, p10={pick10.INV_ADD?.RCK?.Count}, exp10={bf10.API?.EXP}, deg2004={deg2004?.CMP}, deg51={deg51?.CNT}");
+        }
+        finally
+        {
+            await appA.StopAsync();
+            SqliteConnection.ClearAllPools();
+        }
+
+        // Phase 5B: Prepare Lv>=10 party (Hero + Sorel), clean Presents & reset DailyMission counters -> test DailyMission 0->5/5 + Treasure Hunt 6 APIs
+        var dbPrep = new PlayerDatabase(p5Db);
+        var stateJson = dbPrep.GetStateJson(playerId)!;
+        var st = JsonSerializer.Deserialize<PlayerGameState>(stateJson)!;
+        st.DailyMission.ProgressByNo.Clear();
+        st.DailyMission.ResetDayKey = string.Empty;
+        st.Presents.Clear();
+        foreach (var m in st.Party.MMB ?? [])
+        {
+            m.EXP = Math.Max(m.EXP, 950);
+            StarterStateBuilder.SyncLevelFromExp(m);
+        }
+        foreach (var w in st.Wealth.LIST ?? [])
+        {
+            if (w.DF is 1 or 2) w.CHG.GVN = Math.Max(w.CHG.GVN, 50000);
+        }
+        dbPrep.SaveStateJson(playerId, JsonSerializer.Serialize(st));
+        SqliteConnection.ClearAllPools();
+
+        var (appB, ctxB, baseUrlB, _) = await StartTestServerAsync(p5Db, deleteExisting: false);
+        try
+        {
+            var dailyInit = await PostAoAsync<MissionDailyResponse>(http, baseUrlB, "/aoserver/nat/api/com/mission/Daily", ses);
+            var initLst = dailyInit.API?.LST ?? [];
+            var dlnValid = initLst.Count == 6 && initLst.All(m => DateTime.TryParse(m.DLN, out _));
+            Check("5B Daily Mission returns 6 JST-day missions (NO=0..5) starting at 0 with valid DLN",
+                dailyInit.ERR == 0 && dailyInit.API?.DF is >= 1 and <= 7
+                && initLst.Count == 6 && dlnValid
+                && initLst.All(m => m.NOW == 0 && m.GVN == 0),
+                $"DF={dailyInit.API?.DF}, count={initLst.Count}, dln={initLst.FirstOrDefault()?.DLN}");
+
+            var todayRules = GameConfigStore.Default.Current.DailyMissionCatalog
+                .Where(r => r.Enabled && r.DayOfWeekDf == dailyInit.API!.DF && r.MissionNo > 0)
+                .OrderBy(r => r.MissionNo)
+                .ToList();
+
+            foreach (var r in todayRules)
+            {
+                var snapNow = await PostAoAsync<MissionDailyResponse>(http, baseUrlB, "/aoserver/nat/api/com/mission/Daily", ses);
+                if (snapNow.API?.LST?.FirstOrDefault(m => m.NO == r.MissionNo)?.GVN == 1) continue;
+
+                switch (r.MetricKind)
+                {
+                    case AoDailyMissionMetricKind.EnemyKill:
+                    case AoDailyMissionMetricKind.BattleWin:
+                    case AoDailyMissionMetricKind.BattleSkillUseWin:
+                    {
+                        var rounds = r.MetricKind == AoDailyMissionMetricKind.BattleSkillUseWin ? 1 : r.Border;
+                        for (var i = 0; i < rounds; i++)
+                        {
+                            var checkCur = await PostAoAsync<MissionDailyResponse>(http, baseUrlB, "/aoserver/nat/api/com/mission/Daily", ses);
+                            if (checkCur.API?.LST?.FirstOrDefault(m => m.NO == r.MissionNo)?.GVN == 1) break;
+                            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlB, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = $"dm_b{i}", DF = 1 });
+                            await PostAoAsync<FieldEnterResponse>(http, baseUrlB, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+                            var bs = await PostAoAsync<BattleStartResponse>(http, baseUrlB, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 12001 });
+                            await PostAoAsync<BattleFinishResponse>(http, baseUrlB, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                                new BattleFinishRequest
+                                {
+                                    BT = 12001,
+                                    SKL_ACT_CNT = r.MetricKind == AoDailyMissionMetricKind.BattleSkillUseWin ? r.Border : 1,
+                                    KD = [.. bs.API!.ENM.Select(e => new BattleKillEnemyRequest { NO = e.NO })]
+                                });
+                        }
+                        break;
+                    }
+                    case AoDailyMissionMetricKind.Gather:
+                        await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlB, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "dm_g", DF = 1 });
+                        await PostAoAsync<FieldEnterResponse>(http, baseUrlB, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<SpotPickResponse>(http, baseUrlB, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = 11001, US = 0 });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.AlchemyCraft:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlB, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10490001 });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.CraftAttackItem:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlB, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10350001 });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.CraftFoodItem:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlB, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 10340001 });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.EquipEnhance:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<ForgeResultResponse>(http, baseUrlB, "/aoserver/nat/api/home/forge/Enforce", ses, new ForgeEnforceRequest { TAR = 22, EXP = [] });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.DeliveryQuestClear:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<ShopBuyResponse>(http, baseUrlB, "/aoserver/nat/api/home/shop/com/Buy", ses, new ShopComBuyRequest { DF = 201, SELLID = 201 });
+                            await PostAoAsync<QuestStartResponse>(http, baseUrlB, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 300001001 });
+                            await PostAoAsync<QuestDeliverResponse>(http, baseUrlB, "/aoserver/nat/api/home/quest2/Deliver", ses, new QuestDeliverRequest { DF = 300001001, DLV = [] });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.TreasureHuntStart:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
+                                new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1 } });
+                            await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 1 });
+                        }
+                        break;
+                    case AoDailyMissionMetricKind.GachaDraw:
+                        for (var i = 0; i < r.Border; i++)
+                        {
+                            await PostAoAsync<ShopGachaLotResponse>(http, baseUrlB, "/aoserver/nat/api/home/shop/gacha/Lot", ses);
+                        }
+                        break;
+                }
+            }
+
+            var dailyAfter = await PostAoAsync<MissionDailyResponse>(http, baseUrlB, "/aoserver/nat/api/com/mission/Daily", ses);
+            var pntAfterDaily = await PostAoAsync<ResponseDataCommon>(http, baseUrlB, "/aoserver/nat/api/home/present/Summary", ses);
+            var dmList = dailyAfter.API?.LST ?? [];
+            var allCompleteRow = dmList.FirstOrDefault(m => m.NO == 0);
+            var dailyPresents = pntAfterDaily.PNT?.LIST ?? [];
+            var hasTicketPresent = dailyPresents
+                .Any(p => (p.WTH ?? []).Any(w => w.DF == 55 && w.CNT >= 1));
+            var presentOgInvariantsOk = dailyPresents.Count > 0 && dailyPresents.All(p =>
+                (p.CHR is null || p.CHR.Length > 0)
+                && (p.ITEM is null || p.ITEM.Length > 0)
+                && (p.WTH is null || p.WTH.Length > 0)
+                && DateTime.TryParse(p.SND, out _)
+                && DateTime.TryParse(p.EPR, out _)
+                && ((p.ITEM is not null ? 1 : 0) + (p.WTH is not null ? 1 : 0) + (p.CHR is not null ? 1 : 0) == 1));
+            Check("5B Daily Mission Presents never contain non-null empty arrays, split ITEM/WTH 1:1, & carry valid dates",
+                presentOgInvariantsOk,
+                $"presents={dailyPresents.Count}");
+
+            var recvPnt = await PostAoAsync<PresentReceiveResponse>(http, baseUrlB, "/aoserver/nat/api/home/present/Receive", ses, new PresentReceiveRequest { LIST = [] });
+            var ticketAfterRecv = (recvPnt.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.GVN ?? 0)
+                + (recvPnt.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.PRC ?? 0);
+
+            Check("5B Daily Mission 5/5 reaches GVN=1, triggers NO=0 Complete All & auto-delivers DF=55 Instant Ticket to Presents",
+                dmList.Count == 6
+                && dmList.All(m => m.NOW == m.BDR && m.GVN == 1)
+                && allCompleteRow is { NOW: 5, BDR: 5, GVN: 1 }
+                && (pntAfterDaily.PNT?.CNT ?? 0) >= 6
+                && hasTicketPresent
+                && ticketAfterRecv >= 1,
+                $"allDone={dmList.Count(m => m.GVN == 1)}/6, presents={pntAfterDaily.PNT?.CNT}, tickets55={ticketAfterRecv}");
+
+            // Phase 5C: Full 6-endpoint Treasure Hunt cycle (using earned DF=55 ticket)
+            var hStatus0 = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
+            var hSummary = await PostAoAsync<HuntSummaryResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Summary", ses);
+            var hRec1 = await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
+                new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1 } });
+            var hChoose1 = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/MemberChoose", ses,
+                new HuntMemberChooseRequest { HUNTID = 101, HFM = hRec1.API!.HUNT.HFM });
+
+            var ticketsBeforeStart = ticketAfterRecv;
+            var hStartImm = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 55 });
+            var ticketsAfterStart = (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.GVN ?? 0)
+                + (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.PRC ?? 0);
+
+            await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
+                new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 2 } });
+            var hStartWait = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 2, RTN = 0, WTHDF = 0 });
+            var hStatusRunning = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
+            var hRetire = await PostAoAsync<HuntResultResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Result", ses,
+                new HuntResultRequest { FID = 2, RTN = 2, WTHDF = 0 });
+            var hStatusFinal = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
+
+            var sumIds = (hSummary.API?.SUMMARY ?? []).Select(h => h.HUNTID).ToHashSet();
+            Check("5C Treasure Hunt 6 APIs: 3 non-null slots, 9 OG routes (no 1001..1010), JCND/HRT, Immediate w/ DF=55, Running->Retire->Idle",
+                hStatus0.ERR == 0 && (hStatus0.API?.STS.Count ?? 0) == 3
+                && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0)
+                && (hSummary.API?.SUMMARY.Count ?? 0) == 9
+                && !sumIds.Contains(1001) && sumIds.Contains(101) && sumIds.Contains(303)
+                && (hChoose1.API?.HUNT.JCND.Any(c => c.ESS == 1 && c.ACVBNS == 1) ?? false)
+                && hChoose1.API?.HUNT.HRT.Sum(x => x.RATE) == 10000
+                && hStartImm.ERR == 0 && hStartImm.API?.RSLT is { SCS: >= 1 and <= 3 }
+                && (hStartImm.API.RSLT.RWD.ITM.Count > 0) && (hStartImm.API.RSLT.PT.Count >= 2)
+                && ticketsAfterStart == ticketsBeforeStart - 1
+                && hStartWait.ERR == 0 && hStartWait.API?.HUNT.STS == 1 && hStartWait.API.HUNT.LEFTTM > 0 && !string.IsNullOrEmpty(hStartWait.API.HUNT.CMPDT)
+                && hStatusRunning.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 1
+                && hRetire.ERR == 0
+                && hStatusFinal.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 0
+                && ctxB.CatchAllCount == 0,
+                $"routes={hSummary.API?.SUMMARY.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, t55={ticketsBeforeStart}->{ticketsAfterStart}, catchAll={ctxB.CatchAllCount}");
+        }
+        finally
+        {
+            await appB.StopAsync();
+            SqliteConnection.ClearAllPools();
+            if (File.Exists(p5Db)) File.Delete(p5Db);
+        }
+    }
+
+    private readonly record struct QuestAchieveResponseWrapper(ResponseDataCommon Resp);
 }

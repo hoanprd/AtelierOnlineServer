@@ -2407,7 +2407,7 @@ def build_fsb5_pcm16_from_m4a(
 
 
 def _collect_ch12_quest_adv_folders(master_quest_json: Path) -> set[str]:
-    """Return lowercase ADV folder names used by Ch.1-2 Main/Side and starter Chara (1,3,4,5) quests."""
+    """Return lowercase ADV folder names used by Ch.1-3 Main/Side and starter Chara (1,3,4,5) quests."""
     folders: set[str] = {
         "sq_03_010", "sq_03_020", "sq_03_025", "sq_03_030", "sq_03_040",
         "sq_04_010", "sq_04_020", "sq_04_030", "sq_04_035", "sq_04_040",
@@ -2415,6 +2415,8 @@ def _collect_ch12_quest_adv_folders(master_quest_json: Path) -> set[str]:
         "sq_06_010", "sq_06_020", "sq_06_030",
         "sq_07_010", "sq_07_020",
         "sq_08_010", "sq_08_020", "sq_08_030",
+        "sq_09_010",
+        "sq_10_010", "sq_10_020", "sq_10_030",
     }
     if not master_quest_json.exists():
         return folders
@@ -2425,7 +2427,7 @@ def _collect_ch12_quest_adv_folders(master_quest_json: Path) -> set[str]:
             cat = q.get("CATEG")
             ch = q.get("CHAPTER")
             chara = q.get("CHARA")
-            if (cat in (1, 2) and ch in (1, 2)) or (cat == 5 and chara in (1, 3, 4, 5)):
+            if (cat in (1, 2) and ch in (1, 2, 3)) or (cat == 5 and chara in (1, 3, 4, 5)):
                 for npc in q.get("NPC_FD") or []:
                     adv = (npc.get("ADV") or "").strip()
                     if adv:
@@ -2443,7 +2445,7 @@ def build_adv_voice_bundles(
     manifest: dict[str, dict],
     master_quest_json: Path = DEFAULT_MASTER_QUEST_JSON,
 ) -> tuple[int, int]:
-    """Build real PCM16 AudioClip bundles from JP .m4a voices for Tutorial & Ch.1-2 Main/Side/Chara ADV entries."""
+    """Build real PCM16 AudioClip bundles from JP .m4a voices for Tutorial & Ch.1-3 Main/Side/Chara ADV entries."""
     tpl_path = cache_dir / md5_hex("Sound/Vo/ADV/MQ_28_040/hero_m_229.dat")
     if not tpl_path.exists():
         raise FileNotFoundError(f"Missing ADV voice template bundle: {tpl_path}")
@@ -2462,7 +2464,7 @@ def build_adv_voice_bundles(
             continue
         folder_low = parts[3].lower()
         if not (
-            folder_low.startswith(("mq_01_", "mq_02_"))
+            folder_low.startswith(("mq_01_", "mq_02_", "mq_03_"))
             or folder_low in ch12_adv_folders
             or not folder_low.startswith(("mq_", "cq_", "ev_", "lg_", "sq_", "sub_", "b_"))
         ):
