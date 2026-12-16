@@ -405,6 +405,13 @@ public sealed class GameConfigStore : IDisposable
 
             ContainerSize = Int("ContainerSize", d.ContainerSize),
             RucksackSize = Int("RucksackSize", d.RucksackSize),
+            RuckExpandStep = Int("RuckExpandStep", d.RuckExpandStep),
+            RuckExpandCostCole = Int("RuckExpandCostCole", d.RuckExpandCostCole),
+            RuckExpandMaxCount = Int("RuckExpandMaxCount", d.RuckExpandMaxCount),
+            ContainerExpandStep = Int("ContainerExpandStep", d.ContainerExpandStep),
+            ContainerExpandCostCole = Int("ContainerExpandCostCole", d.ContainerExpandCostCole),
+            ContainerExpandMaxCount = Int("ContainerExpandMaxCount", d.ContainerExpandMaxCount),
+            ContainerAutoMoveMinChapter = Int("ContainerAutoMoveMinChapter", d.ContainerAutoMoveMinChapter),
             ManualItemSlotLimit = Int("ManualItemSlotLimit", d.ManualItemSlotLimit),
             EquipFavMax = Int("EquipFavMax", d.EquipFavMax),
             SubEquipBaseSlots = Int("SubEquipBaseSlots", d.SubEquipBaseSlots),
@@ -576,7 +583,8 @@ public sealed class GameConfigStore : IDisposable
             r.GetBool("ForceSolo"),
             r.GetIntArray("CompanionMixDFs"),
             r.GetString("TimeMask12"),
-            r.GetBool("Disabled"))).ToList();
+            r.GetBool("Disabled"),
+            r.HasColumn("OverrideEnemyDF") ? r.GetInt("OverrideEnemyDF", 0) : 0)).ToList();
     }
 
     private static List<StarterInventoryRow> LoadStarterInventory(string path, ref int tableCount)
@@ -966,7 +974,9 @@ public sealed class GameConfigStore : IDisposable
                 r.GetInt("GuaranteedDropItemDF"),
                 r.GetInt("GuaranteedDropQty", 50),
                 r.GetInt("GuaranteedDropCount"),
-                r.GetBool("OnlyOnlineInOG")))
+                r.GetBool("OnlyOnlineInOG"),
+                r.HasColumn("Level") ? Math.Max(1, r.GetInt("Level", 1)) : 1,
+                r.HasColumn("WaveCount") ? Math.Max(1, r.GetInt("WaveCount", 1)) : 1))
             .Where(x => x.QuestDf > 0 || x.EnemyDf > 0)
             .ToList();
     }

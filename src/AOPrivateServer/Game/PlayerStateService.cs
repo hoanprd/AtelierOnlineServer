@@ -61,6 +61,8 @@ public sealed class PlayerGameState
     public Dictionary<int, int> UnlockedFlags { get; set; } = new();
     public HashSet<int> ObtainedItemDfs { get; set; } = [];
     public HashSet<string> AppliedMigrations { get; set; } = [];
+    public int RuckExpandCount { get; set; }
+    public int ContainerExpandCount { get; set; }
     public PlayerQuestStats Stats { get; set; } = new();
     public DailyMissionState DailyMission { get; set; } = new();
     public List<TreasureSlotState> TreasureSlots { get; set; } = [];
@@ -652,7 +654,13 @@ public sealed partial class PlayerStateService
         QTEXP = item.QTEXP
     };
 
-    private void SyncInventoryCounts(InventoryListData inv)
+    private int GetEffectiveContainerSize(PlayerGameState s) =>
+        Config.Global.ContainerSize + Math.Max(0, s.ContainerExpandCount) * Math.Max(0, Config.Global.ContainerExpandStep);
+
+    private int GetEffectiveRucksackSize(PlayerGameState s) =>
+        Config.Global.RucksackSize + Math.Max(0, s.RuckExpandCount) * Math.Max(0, Config.Global.RuckExpandStep);
+
+    private void SyncInventoryCounts(InventoryListData inv, PlayerGameState? state = null)
     {
         var g = Config.Global;
         inv.CON ??= [];
@@ -661,9 +669,13 @@ public sealed partial class PlayerStateService
         inv.CD_EQU ??= [];
         inv.INFO ??= new InventoryListInfoData();
         inv.INFO.CON.CNT = inv.CON.Count;
-        inv.INFO.CON.SZ = Math.Max(g.ContainerSize, inv.INFO.CON.SZ);
+        inv.INFO.CON.SZ = state is not null
+            ? GetEffectiveContainerSize(state)
+            : Math.Max(g.ContainerSize, inv.INFO.CON.SZ);
         inv.INFO.RCK.CNT = inv.RCK.Count;
-        inv.INFO.RCK.SZ = Math.Max(g.RucksackSize, inv.INFO.RCK.SZ);
+        inv.INFO.RCK.SZ = state is not null
+            ? GetEffectiveRucksackSize(state)
+            : Math.Max(g.RucksackSize, inv.INFO.RCK.SZ);
     }
 
     private InventoryListData MakeInvAdd(params InventoryInfoData[] addedRck)
@@ -796,7 +808,7 @@ public sealed partial class PlayerStateService
     {
         if (_states.TryGetValue(acc.Id, out var cached))
         {
-            SyncInventoryCounts(cached.Inventory);
+            SyncInventoryCounts(cached.Inventory, cached);
             return cached;
         }
 
@@ -809,7 +821,7 @@ public sealed partial class PlayerStateService
                 if (loaded is not null && loaded.Party.MMB is { Count: > 0 })
                 {
                     var presentPatched = NormalizePresentsLocked(loaded);
-                    SyncInventoryCounts(loaded.Inventory);
+                    SyncInventoryCounts(loaded.Inventory, loaded);
                     loaded.SubEquips ??= new();
                     loaded.EquipFavCd ??= [];
                     loaded.EquipFavSub ??= [];
@@ -924,6 +936,11 @@ public sealed partial class PlayerStateService
                     {
                         equipOrExpPatched = true;
                     }
+                    if (!loaded.AppliedMigrations.Contains("equip_rck_to_equ_v1") || HasEquipInventoryMismatchLocked(loaded))
+                    {
+                        loaded.AppliedMigrations.Add("equip_rck_to_equ_v1");
+                        equipOrExpPatched = true;
+                    }
                     if (equipOrExpPatched)
                     {
                         SyncEquipOwnershipLocked(loaded);
@@ -969,7 +986,7 @@ public sealed partial class PlayerStateService
 
     private void SaveLocked(long playerId, PlayerGameState state)
     {
-        SyncInventoryCounts(state.Inventory);
+        SyncInventoryCounts(state.Inventory, state);
         SyncMemberRolesLocked(state);
         var json = JsonSerializer.Serialize(state, JsonOpts);
         _db.SaveStateJson(playerId, json);
@@ -1047,6 +1064,72 @@ public sealed partial class PlayerStateService
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
                 new QuestSummaryData { LIST = [.. s.Quests] }
+            );
+        }
+    }
+
+    private int GetHighestClearedMainChapterLocked(PlayerGameState s)
+    {
+        var catalog = GetMasterQuestCatalog();
+        return catalog.AllQuests
+            .Where(q => q.Categ == (int)AoQuestCategory.Main && !q.Invisible && q.Chapter > 0)
+            .GroupBy(q => q.Chapter)
+            .Where(grp => grp.All(q => s.ClearedQuestDfs.Contains(q.Df)))
+            .Select(grp => grp.Key)
+            .DefaultIfEmpty(0)
+            .Max();
+    }
+
+    public (PartyInfoData Party, InventoryListData Inventory, WealthListData Wealth, UnlockGateListData Gates, UnlockAreaListData Areas, AlchemyUserInfoData Alchemy, PresentListData Presents, QuestSummaryData Quests, int MovedMaterialCount)
+        EnterHome(PlayerAccount acc)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var countBefore = s.Quests.Count;
+            var presentFixed = NormalizePresentsLocked(s);
+            var changed = ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore || presentFixed;
+
+            var movedCount = 0;
+            var returningFromField = _playerCurrentArea.TryRemove(acc.Id, out var prevArea) && prevArea > 0 && prevArea != 99;
+            var minCh = Config.Global.ContainerAutoMoveMinChapter;
+            if (returningFromField && minCh >= 0 && GetHighestClearedMainChapterLocked(s) >= minCh)
+            {
+                s.Inventory.RCK ??= [];
+                s.Inventory.CON ??= [];
+                var conCap = GetEffectiveContainerSize(s);
+                for (var i = 0; i < s.Inventory.RCK.Count && s.Inventory.CON.Count < conCap;)
+                {
+                    var it = s.Inventory.RCK[i];
+                    if (it.CATEG == (int)AoItemCategory.Material && it.HLD == 0 && it.EC == 0)
+                    {
+                        s.Inventory.RCK.RemoveAt(i);
+                        it.PLC = (int)AoInventoryPlace.Container;
+                        it.NEW = 0;
+                        s.Inventory.CON.Add(it);
+                        movedCount++;
+                        continue;
+                    }
+                    i++;
+                }
+                if (movedCount > 0)
+                {
+                    SyncInventoryCounts(s.Inventory, s);
+                    changed = true;
+                }
+            }
+
+            if (changed) SaveLocked(acc.Id, s);
+            return (
+                s.Party,
+                s.Inventory,
+                s.Wealth,
+                s.Gates,
+                s.Areas,
+                s.Alchemy,
+                new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
+                new QuestSummaryData { LIST = [.. s.Quests] },
+                movedCount
             );
         }
     }

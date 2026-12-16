@@ -429,6 +429,27 @@ public class GateInfoResponse : ResponseData<GateOpenInfoData>
 {
 }
 
+[MessagePackObject]
+public class StrageExpandDetailData
+{
+    [Key(0)] public int CNT { get; set; }
+    [Key(1)] public int MAX { get; set; }
+    [Key(2)] public int NOW { get; set; }
+    [Key(3)] public int NEXT { get; set; }
+    [Key(4)] public int PRC { get; set; }
+}
+
+[MessagePackObject]
+public class StrageExpandInfoData
+{
+    [Key(0)] public StrageExpandDetailData ENL { get; set; } = new();
+}
+
+[MessagePackObject]
+public class StrageExpandResponse : ResponseData<StrageExpandInfoData>
+{
+}
+
 #endregion
 
 #region Battle Start & Finish

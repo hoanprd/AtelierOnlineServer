@@ -1,3 +1,4 @@
+using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
 
@@ -359,6 +360,49 @@ public static class FieldAndDungeonEndpoints
         app.MapPost("/aoserver/nat/api/com/inventory/Unhold", (HttpRequest req) => HandleInventoryHold(req, false));
         app.MapPost("/aoserver/nat/api/com/inventory/Enlarge", HandleInventorySummary);
 
+        async Task<IResult> HandleStorageShow(HttpRequest req, AoStorageKind kind)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var detail = stateSvc.GetStorageExpandStatus(account, kind);
+            ctx.Log($"    [RESP] StorageShow ({kind}) -> CNT={detail.CNT}/{detail.MAX}, NOW={detail.NOW}, NEXT={detail.NEXT}, PRC={detail.PRC}");
+            return AoEndpointContext.MsgPackResult(new StrageExpandResponse
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                API = new StrageExpandInfoData { ENL = detail }
+            });
+        }
+        app.MapPost("/aoserver/nat/api/com/ruck/Show", (HttpRequest req) => HandleStorageShow(req, AoStorageKind.Rucksack));
+        app.MapPost("/aoserver/nat/api/com/container/Show", (HttpRequest req) => HandleStorageShow(req, AoStorageKind.Container));
+
+        async Task<IResult> HandleStorageEnlarge(HttpRequest req, AoStorageKind kind)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (err, pop, detail, wth, inv) = stateSvc.EnlargeStorage(account, kind);
+            ctx.Log($"    [RESP] StorageEnlarge ({kind}) -> ERR={err}, CNT={detail.CNT}/{detail.MAX}, NOW={detail.NOW}");
+            return AoEndpointContext.MsgPackResult(new StrageExpandResponse
+            {
+                ERR = err,
+                POP = pop,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                WTH = wth,
+                INV = inv,
+                API = new StrageExpandInfoData { ENL = detail }
+            });
+        }
+        app.MapPost("/aoserver/nat/api/com/ruck/Enlarge", (HttpRequest req) => HandleStorageEnlarge(req, AoStorageKind.Rucksack));
+        app.MapPost("/aoserver/nat/api/com/container/Enlarge", (HttpRequest req) => HandleStorageEnlarge(req, AoStorageKind.Container));
+
         async Task<IResult> HandleInventoryMove(HttpRequest req, bool toRucksack)
         {
             ctx.Log($"\n[API] POST {req.Path}");
@@ -410,7 +454,7 @@ public static class FieldAndDungeonEndpoints
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var info = stateSvc.GetGateInfo(account);
+            var (info, inv) = stateSvc.GetGateInfoWithInventory(account);
             return AoEndpointContext.MsgPackResult(new GateInfoResponse
             {
                 ERR = 0,
@@ -418,6 +462,7 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 GT = info.GT,
+                INV = inv,
                 API = info
             });
         }

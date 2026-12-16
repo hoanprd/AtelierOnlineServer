@@ -11,7 +11,7 @@ Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như S
 ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
 ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
 ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
-ItemCategory,16,FoodItem,"Vật phẩm món ăn / 料理 chế tác trong Atelier"
+ItemCategory,16,FoodItem,Vật phẩm món ăn / 料理 chế tác trong Atelier
 ItemCategory,20,WeaponRight,Vũ khí tay phải (Trang bị)
 ItemCategory,21,ShieldLeft,Khiên / tay trái (Trang bị)
 ItemCategory,31,Head,Mũ / nón (Trang bị)
@@ -162,3 +162,5 @@ HuntSuccessTier,0,None,Thất bại / Rút lui
 HuntSuccessTier,1,Success,Thành công thường (RWD)
 HuntSuccessTier,2,GreatSuccess,Đại thành công (Rate * BNS)
 HuntSuccessTier,3,SuperSuccess,Siêu đại thành công (Super Rate)
+StorageKind,1,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (com/ruck/Show & com/ruck/Enlarge)
+StorageKind,2,Container,Kho chứa đồ tại Học viện mở sau Chương 5 (com/container/Show & com/container/Enlarge)

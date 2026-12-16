@@ -290,15 +290,21 @@ public sealed partial class PlayerStateService
             var starterPuniQuestActive = s.Quests.Any(q => q.DF == 300001003 && q.STT == 3);
             GetEnemyLookup().ByDf.TryGetValue(leadDf, out var leadMaster);
 
+            var questSpawn = !isDungeon ? ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf) : null;
             var zone = !isDungeon ? FindMatchingEnemyZone(areaId, battleSpotNo, leadDf) : null;
             var forceSolo = areaId == 99
-                || (leadMaster is not null && (leadMaster.IsBoss || leadMaster.Size >= 2))
+                || (questSpawn is { WaveCount: <= 1 })
+                || (questSpawn is null && leadMaster is not null && (leadMaster.IsBoss || leadMaster.Size >= 2))
                 || leadDf == 3112
                 || (zone is not null && zone.ForceSolo)
                 || (areaId == 1 && battleSpotNo == 12001 && (heroLv <= 1 || starterPuniQuestActive));
 
             int waveCount;
-            if (forceSolo)
+            if (questSpawn is { WaveCount: > 1 })
+            {
+                waveCount = questSpawn.WaveCount;
+            }
+            else if (forceSolo)
             {
                 waveCount = 1;
             }
@@ -315,7 +321,7 @@ public sealed partial class PlayerStateService
             for (var i = 0; i < waveCount; i++)
             {
                 var eDf = i == 0 ? leadDf : RollCompanionEnemyDf(leadDf, areaId);
-                var eLv = i == 0 ? leadLv : Math.Clamp(leadLv + Random.Shared.Next(-1, 1), 1, 20);
+                var eLv = i == 0 ? leadLv : Math.Clamp(leadLv + Random.Shared.Next(-1, 1), 1, 99);
                 GetEnemyLookup().ByDf.TryGetValue(eDf, out var eMaster);
                 var dr = RollChestTier(areaId, eDf, eMaster);
                 waveEnemies.Add(new ActiveBattleEnemy(i + 1, eDf, eLv, dr));

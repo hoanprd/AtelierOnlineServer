@@ -357,7 +357,7 @@ public static class AuthAndHomeEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (pty, inv, wth, gt, reg, alc, pnt, qst) = stateSvc.GetHomeSnapshot(account);
+            var (pty, inv, wth, gt, reg, alc, pnt, qst, mvd) = stateSvc.EnterHome(account);
             var dms = stateSvc.BuildDailyMission(account);
             var cfg = ctx.ConfigStore.Current;
             var g = cfg.Global;
@@ -383,7 +383,7 @@ public static class AuthAndHomeEndpoints
                 {
                     MIN = [],
                     PNT = new HomePresentInfo { CNT = pnt.CNT },
-                    MVD = 0,
+                    MVD = mvd,
                     EXP_COEF = new FormulaData { G = g.HomeExpCoefG, M = g.HomeExpCoefM, R = g.HomeExpCoefR, B = g.HomeExpCoefB },
                     LV_LIMIT = new HomeLevelLimit { MIN_LV = g.HomeLvLimitMin, MAX_LV = g.HomeLvLimitMax },
                     LOGIN_BONUS = new LoginBonusResponseData { loginBonusList = [] },

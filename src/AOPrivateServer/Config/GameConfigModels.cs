@@ -27,6 +27,13 @@ public sealed record GlobalConfigValues
 
     public int ContainerSize { get; init; } = 500;
     public int RucksackSize { get; init; } = 100;
+    public int RuckExpandStep { get; init; } = 50;
+    public int RuckExpandCostCole { get; init; } = 10;
+    public int RuckExpandMaxCount { get; init; } = 28;
+    public int ContainerExpandStep { get; init; } = 100;
+    public int ContainerExpandCostCole { get; init; } = 100;
+    public int ContainerExpandMaxCount { get; init; } = 25;
+    public int ContainerAutoMoveMinChapter { get; init; } = 5;
     public int ManualItemSlotLimit { get; init; } = 2;
     public int EquipFavMax { get; init; } = 10;
     public int SubEquipBaseSlots { get; init; } = 5;
@@ -155,7 +162,8 @@ public sealed record FieldEnemyZoneRow(
     bool ForceSolo,
     int[] CompanionMixDfs,
     string TimeMask12,
-    bool Disabled);
+    bool Disabled,
+    int OverrideEnemyDf = 0);
 
 public sealed record StarterInventoryRow(
     AoInventoryPlace Place,
@@ -338,7 +346,9 @@ public sealed record QuestEnemySpawnRow(
     int GuaranteedDropItemDf,
     int GuaranteedDropQty,
     int GuaranteedDropCount,
-    bool OnlyOnlineInOg);
+    bool OnlyOnlineInOg,
+    int Level = 1,
+    int WaveCount = 1);
 
 public sealed record SideQuestPrerequisiteRow(
     int QuestDf,

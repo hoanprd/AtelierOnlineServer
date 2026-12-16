@@ -496,15 +496,14 @@ public sealed partial class PlayerStateService
 
     private InventoryListData BuildGrowFilteredInventoryLocked(PlayerGameState s, Func<InventoryInfoData, bool> predicate)
     {
-        var g = Config.Global;
         var con = (s.Inventory.CON ?? []).Where(predicate).Select(it => CloneWithNewFlag(it, 0)).ToList();
         var rck = (s.Inventory.RCK ?? []).Where(predicate).Select(it => CloneWithNewFlag(it, 0)).ToList();
         return new InventoryListData
         {
             INFO = new InventoryListInfoData
             {
-                CON = new InventoryListHaveData { CNT = con.Count, SZ = Math.Max(g.ContainerSize, s.Inventory.INFO?.CON?.SZ ?? g.ContainerSize) },
-                RCK = new InventoryListHaveData { CNT = rck.Count, SZ = Math.Max(g.RucksackSize, s.Inventory.INFO?.RCK?.SZ ?? g.RucksackSize) }
+                CON = new InventoryListHaveData { CNT = con.Count, SZ = GetEffectiveContainerSize(s) },
+                RCK = new InventoryListHaveData { CNT = rck.Count, SZ = GetEffectiveRucksackSize(s) }
             },
             CON = con,
             RCK = rck,

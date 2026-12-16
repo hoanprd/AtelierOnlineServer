@@ -191,13 +191,8 @@ public sealed partial class PlayerStateService
     }
 
 
-    private void SyncEquipOwnershipLocked(PlayerGameState s)
+    private static Dictionary<long, int> BuildEquippedOwnerMapLocked(PlayerGameState s)
     {
-        s.Inventory.CON ??= [];
-        s.Inventory.RCK ??= [];
-        s.Inventory.EQU ??= [];
-        s.Inventory.CD_EQU ??= [];
-
         var ownerByItemId = new Dictionary<long, int>();
         foreach (var mmb in s.Party.MMB ?? [])
         {
@@ -223,35 +218,96 @@ public sealed partial class PlayerStateService
                 }
             }
         }
+        return ownerByItemId;
+    }
 
-        // Promote equipped items from Container (CON) into EQU so client InventoryList.All includes them
-        var promoted = new List<InventoryInfoData>();
-        for (var i = s.Inventory.CON.Count - 1; i >= 0; i--)
+    private static bool HasEquipInventoryMismatchLocked(PlayerGameState s)
+    {
+        var ownerByItemId = BuildEquippedOwnerMapLocked(s);
+        foreach (var it in (s.Inventory.CON ?? []).Concat(s.Inventory.RCK ?? []).Concat(s.Inventory.CD_EQU ?? []))
         {
-            var it = s.Inventory.CON[i];
+            if (ownerByItemId.ContainsKey(it.ID)) return true;
+        }
+        foreach (var it in s.Inventory.EQU ?? [])
+        {
+            if (!ownerByItemId.TryGetValue(it.ID, out var ec) || it.EC != ec || it.PLC != 3) return true;
+        }
+        return false;
+    }
+
+    private void SyncEquipOwnershipLocked(PlayerGameState s)
+    {
+        s.Inventory.CON ??= [];
+        s.Inventory.RCK ??= [];
+        s.Inventory.EQU ??= [];
+        s.Inventory.CD_EQU ??= [];
+
+        var ownerByItemId = BuildEquippedOwnerMapLocked(s);
+        var nextEqu = new List<InventoryInfoData>();
+        var seenEquIds = new HashSet<long>();
+        var demotedToRck = new List<InventoryInfoData>();
+
+        foreach (var it in s.Inventory.EQU)
+        {
             if (ownerByItemId.TryGetValue(it.ID, out var ec))
             {
-                it.EC = ec;
-                it.PLC = 3;
-                s.Inventory.CON.RemoveAt(i);
-                promoted.Add(it);
+                if (seenEquIds.Add(it.ID))
+                {
+                    it.EC = ec;
+                    it.PLC = 3;
+                    nextEqu.Add(it);
+                }
             }
             else
             {
                 it.EC = 0;
+                it.PLC = 2;
+                demotedToRck.Add(it);
             }
         }
-        if (promoted.Count > 0)
+
+        // Promote equipped items from Container (CON), Rucksack (RCK), and CD_EQU into EQU so client GameUtil.GetSkillList finds them
+        void PromoteFrom(List<InventoryInfoData> list, int nonEquipPlc)
         {
-            promoted.Reverse();
-            s.Inventory.EQU.AddRange(promoted);
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                var it = list[i];
+                if (ownerByItemId.TryGetValue(it.ID, out var ec))
+                {
+                    list.RemoveAt(i);
+                    if (seenEquIds.Add(it.ID))
+                    {
+                        it.EC = ec;
+                        it.PLC = 3;
+                        nextEqu.Add(it);
+                    }
+                }
+                else
+                {
+                    it.EC = 0;
+                    it.PLC = nonEquipPlc;
+                }
+            }
         }
 
-        foreach (var it in s.Inventory.EQU.Concat(s.Inventory.RCK))
+        PromoteFrom(s.Inventory.CON, 1);
+        PromoteFrom(s.Inventory.RCK, 2);
+        PromoteFrom(s.Inventory.CD_EQU, 3);
+
+        var existingNonEquIds = s.Inventory.CON.Select(x => x.ID)
+            .Concat(s.Inventory.RCK.Select(x => x.ID))
+            .Concat(seenEquIds)
+            .ToHashSet();
+        foreach (var it in demotedToRck)
         {
-            it.EC = ownerByItemId.TryGetValue(it.ID, out var ec) ? ec : 0;
+            if (existingNonEquIds.Add(it.ID))
+            {
+                s.Inventory.RCK.Add(it);
+            }
         }
-        SyncInventoryCounts(s.Inventory);
+
+        s.Inventory.EQU = nextEqu;
+        SyncInventoryCounts(s.Inventory, s);
     }
 
     private InventoryListData BuildFilteredEquipInventoryLocked(
@@ -260,7 +316,6 @@ public sealed partial class PlayerStateService
         int charaDf,
         int categFilter)
     {
-        var g = Config.Global;
         bool Matches(InventoryInfoData it) =>
             IsEquipCategory(it.CATEG)
             && (categFilter <= 0 || it.CATEG == categFilter)
@@ -274,12 +329,12 @@ public sealed partial class PlayerStateService
                 CON = new InventoryListHaveData
                 {
                     CNT = s.Inventory.INFO?.CON?.CNT ?? s.Inventory.CON?.Count ?? 0,
-                    SZ = Math.Max(g.ContainerSize, s.Inventory.INFO?.CON?.SZ ?? g.ContainerSize)
+                    SZ = GetEffectiveContainerSize(s)
                 },
                 RCK = new InventoryListHaveData
                 {
                     CNT = s.Inventory.INFO?.RCK?.CNT ?? s.Inventory.RCK?.Count ?? 0,
-                    SZ = Math.Max(g.RucksackSize, s.Inventory.INFO?.RCK?.SZ ?? g.RucksackSize)
+                    SZ = GetEffectiveRucksackSize(s)
                 }
             },
             CON = (s.Inventory.CON ?? []).Where(Matches).ToList(),

@@ -293,3 +293,9 @@ public enum AoHuntSuccessTier
     GreatSuccess = 2,
     SuperSuccess = 3
 }
+
+public enum AoStorageKind
+{
+    Rucksack = 1,
+    Container = 2
+}

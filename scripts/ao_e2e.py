@@ -18,7 +18,9 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -151,6 +153,39 @@ def cmd_checkpoints(args: argparse.Namespace) -> int:
     return res.returncode
 
 
+def _get_playerprefs_remote_path(cfg: dict) -> str:
+    pkg = cfg["PackageName"]
+    return f"/data/data/{pkg}/shared_prefs/{pkg}.v2.playerprefs.xml"
+
+
+def _pull_playerprefs(cfg: dict, dest: Path) -> bool:
+    remote = _get_playerprefs_remote_path(cfg)
+    for cmd_str in (f"su 0 cat '{remote}'", f"cat '{remote}'"):
+        res = _adb_cmd(cfg, "shell", cmd_str, capture=True)
+        if res.returncode == 0 and res.stdout.lstrip().startswith(b"<?xml"):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(res.stdout)
+            return True
+    return False
+
+
+def _push_playerprefs(cfg: dict, src: Path) -> bool:
+    if not src.exists():
+        return False
+    remote = _get_playerprefs_remote_path(cfg)
+    tmp_remote = "/data/local/tmp/_ao_pp_restore.xml"
+    push_res = _adb_cmd(cfg, "push", str(src), tmp_remote, capture=True)
+    if push_res.returncode != 0:
+        return False
+    # Overwrite in-place so existing uid/gid/selinux context on shared_prefs XML are preserved
+    cmd_str = f"su 0 sh -c \"cat '{tmp_remote}' > '{remote}' && rm -f '{tmp_remote}'\""
+    sh_res = _adb_cmd(cfg, "shell", cmd_str, capture=True)
+    if sh_res.returncode != 0:
+        cmd_fallback = f"sh -c \"cat '{tmp_remote}' > '{remote}' && rm -f '{tmp_remote}'\""
+        sh_res = _adb_cmd(cfg, "shell", cmd_fallback, capture=True)
+    return sh_res.returncode == 0
+
+
 def _resolve_checkpoint(cp_arg: str | None) -> Path | None:
     if not cp_arg:
         return None
@@ -218,6 +253,14 @@ def cmd_start(args: argparse.Namespace) -> int:
     # ADB bridge setup
     ensure_adb(cfg)
     _adb_cmd(cfg, "shell", "am", "force-stop", cfg["PackageName"])
+    bak_pp = log_dir / "playerprefs.pre_e2e.xml"
+    if cp_path is not None and not bak_pp.exists():
+        if _pull_playerprefs(cfg, bak_pp):
+            print(f"[E2E] Backed up PlayerPrefs -> {bak_pp}")
+        else:
+            print("[E2E] Note: could not back up Android PlayerPrefs (absent or permission denied).", file=sys.stderr)
+    if getattr(args, "reset_area_title", None) is not None:
+        cmd_reset_area_title(argparse.Namespace(area=args.reset_area_title, log_dir=str(log_dir)))
     rev = _adb_cmd(cfg, "reverse", f"tcp:{port}", f"tcp:{port}", capture=True)
     fwd = _adb_cmd(cfg, "forward", f"tcp:{frida_port}", f"tcp:{frida_port}", capture=True)
     if rev.returncode != 0 or fwd.returncode != 0:
@@ -278,6 +321,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         "checkpoint": str(cp_path) if cp_path else None,
         "active_db": str(active_db),
         "backup_db": str(bak_db) if bak_db.exists() else None,
+        "backup_playerprefs": str(bak_pp) if bak_pp.exists() else None,
         "server_pid": server_proc.pid,
         "logcat_pid": logcat_proc.pid,
         "frida_pid": frida_proc.pid,
@@ -297,6 +341,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
     pid_file = log_dir / "e2e_pids.json"
     active_db = get_active_db_path(cfg)
     bak_db = log_dir / "ao_private.db.pre_e2e.bak"
+    bak_pp = log_dir / "playerprefs.pre_e2e.xml"
 
     if pid_file.exists():
         try:
@@ -306,6 +351,8 @@ def cmd_stop(args: argparse.Namespace) -> int:
                     _kill_pid_tree(int(state[key]))
             if state.get("backup_db"):
                 bak_db = Path(state["backup_db"])
+            if state.get("backup_playerprefs"):
+                bak_pp = Path(state["backup_playerprefs"])
             if state.get("active_db"):
                 active_db = Path(state["active_db"])
         except Exception:
@@ -328,6 +375,12 @@ def cmd_stop(args: argparse.Namespace) -> int:
             print(f"[E2E] Restored original active DB -> {active_db}")
         else:
             print("[E2E] Note: no .pre_e2e.bak DB backup present to restore.")
+        if bak_pp.exists():
+            if _push_playerprefs(cfg, bak_pp):
+                bak_pp.unlink()
+                print("[E2E] Restored original Android PlayerPrefs.")
+            else:
+                print("[E2E] Warning: failed to restore Android PlayerPrefs.", file=sys.stderr)
 
     subprocess.run([cfg["AdbExePath"], "kill-server"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     print("[E2E] Stopped cleanly (processes killed, app force-stopped, adb kill-server).")
@@ -723,6 +776,57 @@ def cmd_run(args: argparse.Namespace) -> int:
     return overall_rc
 
 
+def cmd_reset_area_title(args: argparse.Namespace) -> int:
+    cfg = load_settings()
+    ensure_adb(cfg)
+    _adb_cmd(cfg, "shell", "am", "force-stop", cfg["PackageName"])
+    work_dir = Path(args.log_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    tmp_xml = work_dir / "_pp_edit_tmp.xml"
+    if not _pull_playerprefs(cfg, tmp_xml):
+        print("[E2E] Could not pull PlayerPrefs XML from emulator.", file=sys.stderr)
+        return 1
+
+    raw_xml = tmp_xml.read_text(encoding="utf-8")
+    tree = ET.fromstring(raw_xml)
+    target_str = str(args.area)
+    found_el = None
+    for child in tree:
+        if child.tag == "string" and child.attrib.get("name") == "ViArea":
+            found_el = child
+            break
+
+    if found_el is None or not (found_el.text or "").strip():
+        print(f"[E2E] ViArea is empty/absent; area {target_str} title already unseen.")
+        tmp_xml.unlink(missing_ok=True)
+        return 0
+
+    decoded = urllib.parse.unquote(found_el.text.strip())
+    tokens = [t.strip() for t in decoded.split(",") if t.strip()]
+    if target_str not in tokens:
+        print(f"[E2E] Area {target_str} not present in ViArea='{decoded}'. Nothing to change.")
+        tmp_xml.unlink(missing_ok=True)
+        return 0
+
+    remaining = [t for t in tokens if t != target_str]
+    new_raw = urllib.parse.quote(",".join(remaining), safe="")
+    old_quoted = found_el.text
+    updated_xml = re.sub(
+        r'(<string\s+name="ViArea"\s*>)([^<]*)(</string>)',
+        rf"\g<1>{new_raw}\g<3>",
+        raw_xml,
+        count=1,
+    )
+    tmp_xml.write_text(updated_xml, encoding="utf-8")
+    ok = _push_playerprefs(cfg, tmp_xml)
+    tmp_xml.unlink(missing_ok=True)
+    if not ok:
+        print("[E2E] Failed to write updated PlayerPrefs back to emulator.", file=sys.stderr)
+        return 1
+    print(f"[E2E] Updated ViArea: '{old_quoted}' ('{decoded}') -> '{new_raw}' ('{','.join(remaining)}')")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="AOPrivateServer Unified Tier-2 MuMu E2E Runner")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -735,6 +839,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
     p_st.add_argument("--port", type=int, default=None)
     p_st.add_argument("--build", action="store_true", help="Rebuild AOPrivateServer before starting")
+    p_st.add_argument("--reset-area-title", type=int, default=None, help="Optionally clear seen ViArea title flag for an AreaID right after backing up PlayerPrefs")
 
     p_sp = sub.add_parser("stop", help="Kill Server + Frida + Logcat, force-stop APK, optionally restore DB")
     p_sp.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
@@ -776,6 +881,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--build", action="store_true")
     p_run.add_argument("--keep-open", action="store_true")
 
+    p_rat = sub.add_parser("reset-area-title", help="Remove an area ID from Android PlayerPrefs ViArea so its splash art replays")
+    p_rat.add_argument("--area", type=int, required=True, help="AreaID to clear (e.g. 10 for Fairy Land)")
+    p_rat.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
+
     return p
 
 
@@ -807,6 +916,8 @@ def main() -> int:
         return run_audit(Path(args.log_dir))
     if args.cmd == "run":
         return cmd_run(args)
+    if args.cmd == "reset-area-title":
+        return cmd_reset_area_title(args)
     return 1
 
 

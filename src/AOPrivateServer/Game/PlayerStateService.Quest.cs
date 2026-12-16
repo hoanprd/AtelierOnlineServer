@@ -504,13 +504,12 @@ public sealed partial class PlayerStateService
 
             var rck = (s.Inventory.RCK ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
             var con = (s.Inventory.CON ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
-            var g = Config.Global;
             return new InventoryListData
             {
                 INFO = new InventoryListInfoData
                 {
-                    CON = new InventoryListHaveData { CNT = con.Count, SZ = Math.Max(g.ContainerSize, s.Inventory.INFO?.CON?.SZ ?? g.ContainerSize) },
-                    RCK = new InventoryListHaveData { CNT = rck.Count, SZ = Math.Max(g.RucksackSize, s.Inventory.INFO?.RCK?.SZ ?? g.RucksackSize) }
+                    CON = new InventoryListHaveData { CNT = con.Count, SZ = GetEffectiveContainerSize(s) },
+                    RCK = new InventoryListHaveData { CNT = rck.Count, SZ = GetEffectiveRucksackSize(s) }
                 },
                 CON = con,
                 RCK = rck,
@@ -923,13 +922,6 @@ public sealed partial class PlayerStateService
         {
             areas.Add(new UnlockAreaInfoData { DF = 10 });
             s.Areas.LIST = [.. areas];
-        }
-
-        var gates = (s.Gates.LIST ?? []).ToList();
-        if (!gates.Any(g => g.DF == 14))
-        {
-            gates.Add(new UnlockGateData { DF = 14, NA = "妖精郷" });
-            s.Gates.LIST = [.. gates];
         }
     }
 

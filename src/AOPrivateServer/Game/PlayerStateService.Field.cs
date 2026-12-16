@@ -146,6 +146,7 @@ public sealed partial class PlayerStateService
                 {
                     if (!activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
                     if (ensList.Any(x => x.NO == t.NO)) continue;
+                    var lv = ResolveQuestEnemyLevel(key, t.NO, t.DF, t.LV.ToString());
                     ensList.Add(new EnemySpotData
                     {
                         NO = t.NO,
@@ -154,7 +155,7 @@ public sealed partial class PlayerStateService
                         OC_12 = t.OC_12, OC_14 = t.OC_14, OC_16 = t.OC_16, OC_18 = t.OC_18, OC_20 = t.OC_20, OC_22 = t.OC_22,
                         WEA_FIN = t.WEA_FIN, WEA_CLO = t.WEA_CLO, WEA_RAI = t.WEA_RAI, WEA_SNO = t.WEA_SNO, WEA_AFR = t.WEA_AFR,
                         DF = t.DF,
-                        LV = t.LV,
+                        LV = lv,
                         RP = t.RP,
                         KILL = fs is not null && fs.KilledEnemies.Contains(t.NO) ? 1 : 0
                     });
@@ -167,7 +168,7 @@ public sealed partial class PlayerStateService
                 if (!activeQuestDfs.Contains(sp.QuestDf) && !activeEnemyDfs.Contains(sp.EnemyDf)) continue;
                 var spotPos = sp.SpotPosId > 0 ? sp.SpotPosId : (sp.QuestDf > 0 ? sp.QuestDf : sp.EnemyDf);
                 if (spotPos <= 0 || ensList.Any(x => x.NO == spotPos)) continue;
-                var lv = ResolveFieldEnemyLevel(key, spotPos, sp.EnemyDf, null);
+                var lv = sp.Level > 0 ? Math.Clamp(sp.Level, 1, 99) : ResolveQuestEnemyLevel(key, spotPos, sp.EnemyDf, null);
                 ensList.Add(new EnemySpotData
                 {
                     NO = spotPos,
@@ -216,6 +217,31 @@ public sealed partial class PlayerStateService
             ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
     }
 
+    private QuestEnemySpawnRow? ResolveQuestEnemySpawn(int areaId, int spotNo, int enemyDf) =>
+        Config.QuestEnemySpawns.FirstOrDefault(sp =>
+            sp.AreaId == areaId && spotNo > 0 && (sp.SpotPosId == spotNo || sp.QuestDf == spotNo))
+        ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
+            sp.AreaId == areaId && sp.EnemyDf > 0 && sp.EnemyDf == enemyDf);
+
+    private int ResolveQuestEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
+    {
+        var sp = ResolveQuestEnemySpawn(areaId, spotNo, enemyDf);
+        if (sp is not null && sp.Level > 0)
+        {
+            return Math.Clamp(sp.Level, 1, 99);
+        }
+        var zone = FindMatchingEnemyZone(areaId, spotNo, enemyDf);
+        if (zone is not null && zone.Level > 0)
+        {
+            return Math.Clamp(zone.Level, 1, 99);
+        }
+        if (spotNo >= 100_000_000)
+        {
+            return Math.Clamp(GetAreaLevel(areaId), 1, 99);
+        }
+        return int.TryParse(fallbackLevelStr, out var lv) ? Math.Clamp(lv, 1, 99) : Math.Clamp(GetAreaLevel(areaId), 1, 99);
+    }
+
     private int ResolveFieldEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
     {
         var zones = Config.FieldEnemyZones
@@ -224,9 +250,9 @@ public sealed partial class PlayerStateService
         var exact = zones.FirstOrDefault(z => z.EnemyDf == enemyDf) ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
         if (exact is not null)
         {
-            return exact.Level;
+            return Math.Clamp(exact.Level, 1, 99);
         }
-        return int.TryParse(fallbackLevelStr, out var lv) ? Math.Clamp(lv, 1, 20) : 2;
+        return int.TryParse(fallbackLevelStr, out var lv) ? Math.Clamp(lv, 1, 99) : 2;
     }
 
     private int[] ResolveTimeMaskArray(int areaId, int spotNo, int enemyDf, string timeBitsStr)
@@ -397,9 +423,25 @@ public sealed partial class PlayerStateService
                     var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
                     var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
                     var df = ResolveEnemyDf(pos, eKind, sub);
+                    if (!isQuestOnly)
+                    {
+                        var ovZone = Config.FieldEnemyZones
+                            .Where(z => z.AreaId == areaId && !z.Disabled && z.OverrideEnemyDf > 0
+                                && pos >= z.SpotNoMin && pos <= z.SpotNoMax
+                                && (z.EnemyDf == 0 || z.EnemyDf == df))
+                            .OrderByDescending(z => z.EnemyDf == df ? 1 : 0)
+                            .ThenBy(z => z.SpotNoMax - z.SpotNoMin)
+                            .FirstOrDefault();
+                        if (ovZone is not null)
+                        {
+                            df = ovZone.OverrideEnemyDf;
+                        }
+                    }
                     if (disabledEnemies.Contains(df)) break;
 
-                    var lv = ResolveFieldEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null);
+                    var lv = isQuestOnly
+                        ? ResolveQuestEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null)
+                        : ResolveFieldEnemyLevel(areaId, pos, df, segs.Length > 5 ? segs[5] : null);
                     var oc = ResolveTimeMaskArray(areaId, pos, df, segs.Length > 3 ? segs[3] : string.Empty);
                     var wea = ResolveWeatherMaskArray(segs.Length > 4 ? segs[4] : string.Empty);
                     var spotObj = new EnemySpotData
@@ -984,9 +1026,9 @@ public sealed partial class PlayerStateService
             if (itemIds.Length > 0)
             {
                 var set = itemIds.ToHashSet();
-                s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID));
-                s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID));
-                s.Inventory.EQU?.RemoveAll(x => set.Contains(x.ID));
+                s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0);
+                s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0);
+                SyncInventoryCounts(s.Inventory, s);
             }
             SaveLocked(acc.Id, s);
             return s.Inventory;
@@ -1060,6 +1102,101 @@ public sealed partial class PlayerStateService
         }
     }
 
+    public (GateOpenInfoData Info, InventoryListData Inv) GetGateInfoWithInventory(PlayerAccount acc)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            SyncInventoryCounts(s.Inventory, s);
+            return (
+                new GateOpenInfoData
+                {
+                    GT = s.Gates,
+                    UNM = 0
+                },
+                s.Inventory);
+        }
+    }
+
+    private StrageExpandDetailData BuildStorageExpandDetailLocked(PlayerGameState s, AoStorageKind kind)
+    {
+        var g = Config.Global;
+        var isRuck = kind == AoStorageKind.Rucksack;
+        var baseSz = isRuck ? g.RucksackSize : g.ContainerSize;
+        var step = Math.Max(1, isRuck ? g.RuckExpandStep : g.ContainerExpandStep);
+        var max = Math.Max(0, isRuck ? g.RuckExpandMaxCount : g.ContainerExpandMaxCount);
+        var cost = Math.Max(0, isRuck ? g.RuckExpandCostCole : g.ContainerExpandCostCole);
+        var cnt = Math.Clamp(isRuck ? s.RuckExpandCount : s.ContainerExpandCount, 0, max);
+        var now = baseSz + cnt * step;
+        var next = cnt < max ? now + step : now;
+        var prc = cnt < max ? cost : 0;
+        return new StrageExpandDetailData
+        {
+            CNT = cnt,
+            MAX = max,
+            NOW = now,
+            NEXT = next,
+            PRC = prc
+        };
+    }
+
+    public StrageExpandDetailData GetStorageExpandStatus(PlayerAccount acc, AoStorageKind kind)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            return BuildStorageExpandDetailLocked(s, kind);
+        }
+    }
+
+    public (int Err, List<PopupInfoData>? Pop, StrageExpandDetailData Enl, WealthListData Wealth, InventoryListData Inv)
+        EnlargeStorage(PlayerAccount acc, AoStorageKind kind)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var detail = BuildStorageExpandDetailLocked(s, kind);
+            var label = kind == AoStorageKind.Rucksack ? "リュック" : "コンテナ";
+            if (detail.CNT >= detail.MAX)
+            {
+                return (
+                    1,
+                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = $"{label}の拡張上限に達しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    detail,
+                    s.Wealth,
+                    s.Inventory);
+            }
+
+            if (detail.PRC > 0 && GetWealthAmountLocked(s, (int)AoWealthType.Cole) < detail.PRC)
+            {
+                return (
+                    1,
+                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = "コールが不足しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    detail,
+                    s.Wealth,
+                    s.Inventory);
+            }
+
+            if (detail.PRC > 0)
+            {
+                TrySpendWealthLocked(s, (int)AoWealthType.Cole, detail.PRC);
+            }
+            if (kind == AoStorageKind.Rucksack)
+            {
+                s.RuckExpandCount = detail.CNT + 1;
+            }
+            else
+            {
+                s.ContainerExpandCount = detail.CNT + 1;
+            }
+
+            SyncInventoryCounts(s.Inventory, s);
+            var updatedDetail = BuildStorageExpandDetailLocked(s, kind);
+            SaveLocked(acc.Id, s);
+            return (0, null, updatedDetail, s.Wealth, s.Inventory);
+        }
+    }
+
     public UnlockGateListData StampGate(PlayerAccount acc, int gateId)
     {
         lock (_lock)
@@ -1106,13 +1243,14 @@ public sealed partial class PlayerStateService
                 var set = itemIds.ToHashSet();
                 var src = toRucksack ? s.Inventory.CON : s.Inventory.RCK;
                 var dst = toRucksack ? s.Inventory.RCK : s.Inventory.CON;
-                var moving = src.Where(x => set.Contains(x.ID)).ToList();
+                var moving = src.Where(x => set.Contains(x.ID) && x.EC == 0).ToList();
                 foreach (var it in moving)
                 {
                     src.Remove(it);
                     it.PLC = toRucksack ? 2 : 1;
                     dst.Add(it);
                 }
+                SyncInventoryCounts(s.Inventory, s);
                 SaveLocked(acc.Id, s);
             }
             return s.Inventory;
@@ -1128,9 +1266,10 @@ public sealed partial class PlayerStateService
             {
                 var set = itemIds.ToHashSet();
                 var removed = 0;
-                removed += s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID)) ?? 0;
-                removed += s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID)) ?? 0;
+                removed += s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0) ?? 0;
+                removed += s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0) ?? 0;
                 if (removed > 0) AddWealthLocked(s, df: 1, delta: Config.Global.DisposeColePerItem * removed);
+                SyncInventoryCounts(s.Inventory, s);
                 SaveLocked(acc.Id, s);
             }
             return (s.Inventory, s.Wealth);
