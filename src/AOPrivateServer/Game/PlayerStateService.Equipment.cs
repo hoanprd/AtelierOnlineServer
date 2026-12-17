@@ -605,6 +605,10 @@ public sealed partial class PlayerStateService
     private bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem)
     {
         if (!IsEquipCategory(invItem.CATEG)) return false;
+        if (invItem.QTYLM > Config.Global.DefaultQualityLimit && mmb.LV < Config.Global.LimitFloodMinEquipCharaLv)
+        {
+            return false;
+        }
         if (!GetItemMasterLookup().ByDf.TryGetValue(invItem.DF, out var master)) return true;
 
         var charaGen = mmb.GEN > 0 ? mmb.GEN : 2;

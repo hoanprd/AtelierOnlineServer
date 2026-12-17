@@ -219,6 +219,8 @@ public sealed class GameConfigStore : IDisposable
         var charGrowth = LoadCharacterGrowthConfig(TablePath("CharacterGrowthConfig.csv"), ref tables);
         var dailyMissions = LoadDailyMissionCatalog(TablePath("DailyMissionCatalog.csv"), ref tables);
         var treasureHunts = LoadTreasureHuntCatalog(TablePath("TreasureHuntCatalog.csv"), ref tables);
+        var equipQualityTiers = LoadEquipQualityTiers(TablePath("EquipQualityTier.csv"), ref tables);
+        var equipEnhanceFeeds = LoadEquipEnhanceFeeds(TablePath("EquipEnhanceFeed.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -262,6 +264,8 @@ public sealed class GameConfigStore : IDisposable
             SideQuestPrerequisites = sideQuestPrereqs,
             DailyMissionCatalog = dailyMissions,
             TreasureHuntCatalog = treasureHunts,
+            EquipQualityTiers = equipQualityTiers,
+            EquipEnhanceFeeds = equipEnhanceFeeds,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             AreaDetailOverrides = areaOv,
@@ -310,6 +314,8 @@ public sealed class GameConfigStore : IDisposable
                 SideQuestPrerequisites = snapshot.SideQuestPrerequisites,
                 DailyMissionCatalog = snapshot.DailyMissionCatalog,
                 TreasureHuntCatalog = snapshot.TreasureHuntCatalog,
+                EquipQualityTiers = snapshot.EquipQualityTiers,
+                EquipEnhanceFeeds = snapshot.EquipEnhanceFeeds,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
@@ -442,8 +448,23 @@ public sealed class GameConfigStore : IDisposable
             ForgeExpCoefM = Int("ForgeExpCoefM", d.ForgeExpCoefM),
             ForgeExpCoefR = Int("ForgeExpCoefR", d.ForgeExpCoefR),
             ForgeExpCoefB = Int("ForgeExpCoefB", d.ForgeExpCoefB),
+            QualityExpCoefG = Dbl("QualityExpCoefG", d.QualityExpCoefG),
+            QualityExpCoefM = Int("QualityExpCoefM", d.QualityExpCoefM),
+            QualityExpCoefR = Int("QualityExpCoefR", d.QualityExpCoefR),
+            QualityExpCoefB = Int("QualityExpCoefB", d.QualityExpCoefB),
+            ForgeEtherPerFeedLv = Int("ForgeEtherPerFeedLv", d.ForgeEtherPerFeedLv),
+            RespireEtherDivisor = Int("RespireEtherDivisor", d.RespireEtherDivisor),
+            RespireEtherBase = Int("RespireEtherBase", d.RespireEtherBase),
             OverwriteColeCost = Int("OverwriteColeCost", d.OverwriteColeCost),
+            OverwriteSpoonMultiplier = Int("OverwriteSpoonMultiplier", d.OverwriteSpoonMultiplier),
+            OverwriteEtherBase = Int("OverwriteEtherBase", d.OverwriteEtherBase),
+            OverwriteEtherPerPoint = Int("OverwriteEtherPerPoint", d.OverwriteEtherPerPoint),
             OverwriteEnabledTraits = IntArr("OverwriteEnabledTraits", d.OverwriteEnabledTraits),
+            LimitFloodCost = Int("LimitFloodCost", d.LimitFloodCost),
+            LimitFloodTargetQualityLimit = Int("LimitFloodTargetQualityLimit", d.LimitFloodTargetQualityLimit),
+            LimitFloodMinQty = Int("LimitFloodMinQty", d.LimitFloodMinQty),
+            LimitFloodMinLv = Int("LimitFloodMinLv", d.LimitFloodMinLv),
+            LimitFloodMinEquipCharaLv = Int("LimitFloodMinEquipCharaLv", d.LimitFloodMinEquipCharaLv),
 
             FairyPowderBonusLe79 = Int("FairyPowderBonusLe79", d.FairyPowderBonusLe79),
             FairyPowderBonusLe89 = Int("FairyPowderBonusLe89", d.FairyPowderBonusLe89),
@@ -1114,6 +1135,40 @@ public sealed class GameConfigStore : IDisposable
                 r.GetBool("Enabled", true)));
         }
         return list;
+    }
+
+    private static List<EquipQualityTierRow> LoadEquipQualityTiers(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new EquipQualityTierRow(
+                r.GetInt("Tier", 1),
+                r.GetInt("MinQty", 1),
+                r.GetInt("MaxQty", 29),
+                r.GetInt("StarCount", 1),
+                r.GetInt("EquipLvCap", 20),
+                r.GetInt("LvBreakIndex", 0),
+                r.GetBool("RequiresLimitFlood")))
+            .OrderBy(x => x.MinQty)
+            .ToList();
+    }
+
+    private static List<EquipEnhanceFeedRow> LoadEquipEnhanceFeeds(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new EquipEnhanceFeedRow(
+                r.GetEnum("FeedKind", AoEnhanceFeedKind.Equip),
+                r.GetEnum("ItemCateg", AoItemCategory.None),
+                r.GetInt("SizeTier", 0),
+                r.GetInt("BaseExp", 30),
+                r.GetInt("ExpPerLv", 15),
+                r.GetDouble("MatchBonusMultiplier", 1.0)))
+            .ToList();
     }
 
     private static TreasureHuntConditionSpec[] ParseHuntConditions(CsvRow row, string raw)

@@ -1,0 +1,15 @@
+﻿//,FeedKind,ItemCateg,SizeTier,BaseExp,ExpPerLv,MatchBonusMultiplier,Note
+Gõ // hoặc # để ẩn dòng,Loại phôi (AoEnhanceFeedKind: Equip=1/Oil=2),Loại vật phẩm (AoItemCategory: WeaponOil/ArmorOil/AccessoryOil/UniversalOil hoặc None/0 cho phôi trang bị),Bậc kích thước dầu (1=Tiểu/2=Trung/3=Đại; 0 cho phôi trang bị),EXP cơ bản mỗi phôi,EXP cộng thêm mỗi Lv của phôi,Hệ số nhân khi cùng loại/cùng món (vd x1.5 dầu đúng hệ hoặc x1.25 trang bị cùng loại/DF),Ghi chú tiếng Việt
+,Oil,WeaponOil,1,200,0,1.5,Dầu cường hóa vũ khí/khiên Tiểu (51xx0001)
+,Oil,WeaponOil,2,800,0,1.5,Dầu cường hóa vũ khí/khiên Trung (51xx0002)
+,Oil,WeaponOil,3,3000,0,1.5,Dầu cường hóa vũ khí/khiên Đại (51xx0003)
+,Oil,ArmorOil,1,200,0,1.5,Dầu cường hóa mũ/áo Tiểu (52xx0001)
+,Oil,ArmorOil,2,800,0,1.5,Dầu cường hóa mũ/áo Trung (52xx0002)
+,Oil,ArmorOil,3,3000,0,1.5,Dầu cường hóa mũ/áo Đại (52xx0003)
+,Oil,AccessoryOil,1,200,0,1.5,Dầu cường hóa phụ kiện Tiểu (53010001)
+,Oil,AccessoryOil,2,800,0,1.5,Dầu cường hóa phụ kiện Trung (53010002)
+,Oil,AccessoryOil,3,3000,0,1.5,Dầu cường hóa phụ kiện Đại (53010003)
+,Oil,UniversalOil,1,150,0,1.0,Dầu cường hóa vạn năng Tiểu (55010001)
+,Oil,UniversalOil,2,600,0,1.0,Dầu cường hóa vạn năng Trung (55010002)
+,Oil,UniversalOil,3,2400,0,1.0,Dầu cường hóa vạn năng Đại (55010003)
+,Equip,None,0,30,15,1.25,Trang bị làm phôi (BaseExp + Lv*ExpPerLv; x1.25 nếu cùng loại hoặc cùng DF)

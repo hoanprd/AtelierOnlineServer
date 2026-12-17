@@ -186,22 +186,26 @@ public static class StarterStateBuilder
         var expLv = BuildExpTable(100, snap);
         var eqs = new List<InventoryInfoData>();
 
-        InventoryInfoData MakeEq(long id, int df, int categ) => new()
+        InventoryInfoData MakeEq(long id, int df, int categ)
         {
-            ID = id,
-            DF = df,
-            CATEG = categ,
-            QTY = row.InitQty,
-            QTYLM = g.DefaultQualityLimit,
-            QUA = 1,
-            STT = new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 },
-            TRT = 0,
-            HLD = 0,
-            EC = row.CharaDf,
-            PLC = 3,
-            NEW = 0,
-            QTEXP = 81
-        };
+            var tier = PlayerStateService.ResolveEquipQualityTier(row.InitQty, g.DefaultQualityLimit, snap);
+            return new()
+            {
+                ID = id,
+                DF = df,
+                CATEG = categ,
+                QTY = row.InitQty,
+                QTYLM = g.DefaultQualityLimit,
+                QUA = 1,
+                STT = new InventoryStatusData { LV = 1, LVCAP = tier.LvCap, LVBRK = tier.LvBrk, EXP = 0 },
+                TRT = 0,
+                HLD = 0,
+                EC = row.CharaDf,
+                PLC = 3,
+                NEW = 0,
+                QTEXP = PlayerStateService.ComputeQualityExp(row.InitQty, snap)
+            };
+        }
 
         long hdId = 0, wrId = 0, bdId = 0;
         if (row.HeadDf > 0) { hdId = nextItemId(); eqs.Add(MakeEq(hdId, row.HeadDf, 31)); }
@@ -245,6 +249,7 @@ public static class StarterStateBuilder
         var g = snap.Global;
         var categInt = (int)row.Categ;
         var isEquip = categInt is >= 20 and <= 49;
+        var tier = isEquip ? PlayerStateService.ResolveEquipQualityTier(row.Qty, g.DefaultQualityLimit, snap) : (LvCap: 0, LvBrk: 0, StarCount: 1);
         return new InventoryInfoData
         {
             ID = row.SlotId,
@@ -254,14 +259,14 @@ public static class StarterStateBuilder
             QTYLM = g.DefaultQualityLimit,
             QUA = 1,
             STT = isEquip
-                ? new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 }
+                ? new InventoryStatusData { LV = 1, LVCAP = tier.LvCap, LVBRK = tier.LvBrk, EXP = 0 }
                 : new InventoryStatusData { LV = 0, LVCAP = 0, LVBRK = 0, EXP = 0 },
             TRT = 0,
             HLD = 0,
             EC = row.EquipCharaDf,
             PLC = plc,
             NEW = 0,
-            QTEXP = row.QtExp >= 0 ? row.QtExp : Math.Max(0, row.Qty * 100)
+            QTEXP = row.QtExp >= 0 ? row.QtExp : PlayerStateService.ComputeQualityExp(row.Qty, snap)
         };
     }
 

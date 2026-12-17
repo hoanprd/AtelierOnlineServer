@@ -132,6 +132,7 @@ public sealed partial class PlayerStateService
     private (Dictionary<int, ItemMasterData> ByDf, Dictionary<string, int> NameToDf)? _itemMasterLookupCache;
     private Dictionary<int, (int Gen, HashSet<int> WeaponGens)>? _charaWeaponLookupCache;
     private Dictionary<(int Family, int Lv), int>? _traitIdLookupCache;
+    private (Dictionary<int, (int SkillLv, int Rarity, int Category, bool IsEquipValid)> ById, int[] EquipValidIds)? _traitMetaCache;
     private Dictionary<int, string>? _gateNameLookupCache;
     private Dictionary<int, string>? _wealthNameLookupCache;
     private HashSet<int>? _knownWealthDfsCache;
@@ -184,6 +185,8 @@ public sealed partial class PlayerStateService
             _masterQuestCatalog = null;
             _masterRecipeCatalog = null;
             _charaMasterLookup = null;
+            _traitIdLookupCache = null;
+            _traitMetaCache = null;
         }
         _spawnTemplateCache.Clear();
         _questEnemyTemplateCache.Clear();
@@ -615,23 +618,25 @@ public sealed partial class PlayerStateService
     {
         var snap = Config;
         var g = snap.Global;
+        var qtyLimit = g.DefaultQualityLimit;
+        var tier = ResolveEquipQualityTier(qty, qtyLimit, snap);
         return new()
         {
             ID = id,
             DF = df,
             CATEG = categ,
             QTY = qty,
-            QTYLM = g.DefaultQualityLimit,
+            QTYLM = qtyLimit,
             QUA = ResolveFairyToolMaxUses(df, qty, snap),
             STT = IsEquipCategory(categ)
-                ? new InventoryStatusData { LV = 1, LVCAP = g.DefaultEquipLvCap, LVBRK = 0, EXP = 0 }
+                ? new InventoryStatusData { LV = 1, LVCAP = tier.LvCap, LVBRK = tier.LvBrk, EXP = 0 }
                 : new InventoryStatusData { LV = 0, LVCAP = 0, LVBRK = 0, EXP = 0 },
             TRT = trt,
             HLD = 0,
             EC = ec,
             PLC = plc,
             NEW = 0,
-            QTEXP = qtExp >= 0 ? qtExp : Math.Max(0, qty * 100)
+            QTEXP = qtExp >= 0 ? qtExp : ComputeQualityExp(qty, snap)
         };
     }
 
@@ -738,6 +743,7 @@ public sealed partial class PlayerStateService
         SyncAlchemyRecipesLocked(starter);
         ReconcileQuestsAndDegreesLocked(starter);
         starter.AppliedMigrations.Add("companion_rookie_v1");
+        starter.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
         return starter;
     }
 
@@ -930,6 +936,35 @@ public sealed partial class PlayerStateService
                             }
                         }
                         loaded.AppliedMigrations.Add("companion_rookie_v1");
+                        equipOrExpPatched = true;
+                    }
+                    if (!loaded.AppliedMigrations.Contains("enhance_qtexp_lvcap_v1"))
+                    {
+                        foreach (var it in (loaded.Inventory.CON ?? [])
+                            .Concat(loaded.Inventory.RCK ?? [])
+                            .Concat(loaded.Inventory.EQU ?? [])
+                            .Concat(loaded.Inventory.CD_EQU ?? []))
+                        {
+                            if (it.QTYLM <= 0) it.QTYLM = snap.Global.DefaultQualityLimit;
+                            var minQtExp = ComputeQualityExp(it.QTY, snap);
+                            var nextQtExp = it.QTY < it.QTYLM ? ComputeQualityExp(it.QTY + 1, snap) : minQtExp;
+                            if (it.QTEXP < minQtExp
+                                || (it.QTY < it.QTYLM && it.QTEXP >= nextQtExp)
+                                || (it.QTY > 0 && it.QTEXP == it.QTY * 100 && it.QTEXP != minQtExp))
+                            {
+                                it.QTEXP = minQtExp;
+                            }
+                            if (IsEquipCategory(it.CATEG))
+                            {
+                                it.STT ??= new InventoryStatusData { LV = 1 };
+                                it.STT.LV = Math.Max(1, it.STT.LV);
+                                var (lvCap, lvBrk, _) = ResolveEquipQualityTier(it.QTY, it.QTYLM, snap);
+                                it.STT.LVCAP = Math.Max(lvCap, it.STT.LV);
+                                it.STT.LVBRK = Math.Max(it.STT.LVBRK, lvBrk);
+                                it.STT.EXP = Math.Max(it.STT.EXP, GetEquipLevelMinExp(it.STT.LV, snap));
+                            }
+                        }
+                        loaded.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
                         equipOrExpPatched = true;
                     }
                     if (EnsureAllMembersBlazeArtsLocked(loaded))

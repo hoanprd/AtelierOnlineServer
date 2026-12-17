@@ -28,7 +28,7 @@ Inventory,EquipFavMax,Số bộ trang bị yêu thích tối đa lưu mỗi nhâ
 Inventory,SubEquipBaseSlots,Số ô trang bị phụ (SubEquip) nền tảng ở Grade chuẩn,5
 Inventory,SubEquipBaseGrade,Grade nền tảng tương ứng với SubEquipBaseSlots (từ grade > mốc này mỗi bậc +1 ô),2
 Inventory,DefaultQualityLimit,Giới hạn phẩm chất mặc định (QTYLM = 100),100
-Inventory,DefaultEquipLvCap,Giới hạn cấp cường hóa trang bị mặc định khi mới tạo (LVCAP = 10),10
+Inventory,DefaultEquipLvCap,Giới hạn cấp cường hóa trang bị mặc định bậc ☆1 OG (LVCAP = 20; tự đồng bộ theo EquipQualityTier.csv),20
 Inventory,DisposeColePerItem,Số Cole (DF=1) nhận được khi vứt/bán hủy 1 vật phẩm,20
 Social,MaxFriends,Giới hạn số bạn bè tối đa (FriendLimit.FRND),50
 Social,MaxIgnore,Giới hạn danh sách chặn tối đa (FriendLimit.IGNR),50
@@ -51,8 +51,23 @@ Forge,ForgeExpCoefG,Hệ số đường cong EXP cường hóa (G),3.0
 Forge,ForgeExpCoefM,Hệ số đường cong EXP cường hóa (M),20000
 Forge,ForgeExpCoefR,Hệ số đường cong EXP cường hóa (R),60
 Forge,ForgeExpCoefB,Hệ số đường cong EXP cường hóa (B),10
-Forge,OverwriteColeCost,Phí Cole (DF=1) khi chuyển Trait (Overwrite Trait),100
-Forge,OverwriteEnabledTraits,Danh sách Trait ID cho phép hiển thị ở OverwritePickTrait (ngăn cách bởi |),300102
+Forge,QualityExpCoefG,Hệ số đường cong EXP phẩm chất OG (G = 6.5 dùng chung Forge & Respire),6.5
+Forge,QualityExpCoefM,Hệ số đường cong EXP phẩm chất OG (M = 2500000 tại QTY=100),2500000
+Forge,QualityExpCoefR,Hệ số đường cong EXP phẩm chất OG (R = 100),100
+Forge,QualityExpCoefB,Hệ số đường cong EXP phẩm chất OG (B = 10),10
+Forge,ForgeEtherPerFeedLv,Phí Ether (DF=2) cho mỗi cấp của phôi trong 装備強化 (Clamp(LV.1..100) * giá trị này),100
+Forge,RespireEtherDivisor,Mẫu số tính phí Ether (DF=2) trong 材料強化: (Tổng QTEXP cộng thêm / RespireEtherDivisor) + RespireEtherBase,16
+Forge,RespireEtherBase,Phí Ether (DF=2) nền cộng thêm trong 材料強化 (mặc định OG = 100),100
+Forge,OverwriteColeCost,Phí Cole (DF=1) cũ (không dùng nếu trừ Ether/Spoon theo OG),100
+Forge,OverwriteSpoonMultiplier,Hệ số nhân chi phí Muỗng Tiên (DF=4) khi chuyển Trait: skillLV * rarity * hệ số này (chuẩn OG = 2),2
+Forge,OverwriteEtherBase,Phí Ether (DF=2) nền cộng thêm khi chuyển Trait (chuẩn OG = 0),0
+Forge,OverwriteEtherPerPoint,Phí Ether (DF=2) theo mỗi điểm (skillLV * rarity) khi chuyển Trait (chuẩn OG = 500),500
+Forge,OverwriteEnabledTraits,Danh sách Trait ID dự phòng khi thiếu skill.json (ngăn cách bởi |),300102
+Forge,LimitFloodCost,Số lượng リミットフラッド (Wealth DF=86) tiêu hao cho 1 lần 品質上限突破 (chuẩn OG = 1),1
+Forge,LimitFloodTargetQualityLimit,Giới hạn phẩm chất (QTYLM) mới sau khi 品質上限突破 (chuẩn OG = 120),120
+Forge,LimitFloodMinQty,Phẩm chất (QTY) tối thiểu để mở khóa 品質上限突破 (chuẩn OG = 100),100
+Forge,LimitFloodMinLv,Cấp độ trang bị (STT.LV) tối thiểu để mở khóa 品質上限突破 (chuẩn OG = 60),60
+Forge,LimitFloodMinEquipCharaLv,Cấp nhân vật tối thiểu mới được mặc trang bị đã 品質上限突破 QTYLM > 100 (chuẩn OG = 50),50
 Gather,FairyPowderBonusLe79,Bột tiên cộng phẩm chất khi phẩm gốc <= 79,15
 Gather,FairyPowderBonusLe89,Bột tiên cộng phẩm chất khi phẩm gốc 80..89,10
 Gather,FairyPowderBonusLe99,Bột tiên cộng phẩm chất khi phẩm gốc 90..99,5

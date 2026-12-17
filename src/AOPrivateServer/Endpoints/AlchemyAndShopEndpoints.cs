@@ -214,21 +214,22 @@ public static class AlchemyAndShopEndpoints
         app.MapPost("/aoserver/nat/api/home/alchemy/PickTrait", HandleAlchemyPickTrait);
         app.MapPost("/aoserver/nat/api/explore/field/alchemy/PickTrait", HandleAlchemyPickTrait);
 
-        // 17) Forge / Composite (Main09_Composite)
+        // 17) Forge / Composite (Main09_Composite + Equipment Enhancement)
         async Task<IResult> HandleForgeSummary(HttpRequest req)
         {
             ctx.Log($"\n[API] POST {req.Path}");
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (inv, wth) = stateSvc.GetForgeSummary(account);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                INV = stateSvc.GetInventory(account),
-                WTH = stateSvc.GetWealth(account)
+                INV = inv,
+                WTH = wth
             });
         }
         app.MapPost("/aoserver/nat/api/home/forge/Summary", HandleForgeSummary);
@@ -261,13 +262,14 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ForgeEnforceRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, parsed);
+            var (err, pop, res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, parsed);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
-            ctx.Log($"    [RESP] ForgeEnforce (TAR={parsed?.TAR}, TUTO={parsed?.TUTO?.DF}) -> NewLv={res.INFO.AF.LV}");
+            ctx.Log($"    [RESP] ForgeEnforce (TAR={parsed?.TAR}, FEEDS={parsed?.EXP?.Length ?? 0}, ERR={err}) -> Lv={res?.INFO.AF.LV}, QTY={res?.INFO.AF.QTY}, Ether={res?.INFO.MN}");
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
@@ -282,11 +284,50 @@ public static class AlchemyAndShopEndpoints
         app.MapPost("/aoserver/nat/api/home/forge/Enforce", HandleForgeEnforce);
         app.MapPost("/aoserver/nat/api/explore/field/forge/Enforce", HandleForgeEnforce);
 
-        // 17b) Quality Enforce, Alchemy Overwrite & Respire Fusion
-        app.MapPost("/aoserver/nat/api/home/forge/QualitySummary", HandleForgeSummary);
-        app.MapPost("/aoserver/nat/api/explore/field/forge/QualitySummary", HandleForgeSummary);
-        app.MapPost("/aoserver/nat/api/home/forge/QualityInfo", HandleForgeInfo);
-        app.MapPost("/aoserver/nat/api/explore/field/forge/QualityInfo", HandleForgeInfo);
+        // 17b) Quality Limit Break (/forge/quality/*), Trait Overwrite (/alchemy/overwrite/*), & Material Enhance (/respire/*)
+        async Task<IResult> HandleForgeQualitySummary(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (inv, wth) = stateSvc.GetForgeQualitySummary(account);
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                INV = inv,
+                WTH = wth
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/forge/quality/Summary", HandleForgeQualitySummary);
+        app.MapPost("/aoserver/nat/api/explore/field/forge/quality/Summary", HandleForgeQualitySummary);
+        app.MapPost("/aoserver/nat/api/home/forge/QualitySummary", HandleForgeQualitySummary);
+        app.MapPost("/aoserver/nat/api/explore/field/forge/QualitySummary", HandleForgeQualitySummary);
+
+        async Task<IResult> HandleForgeQualityInfo(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<InventoryIdRequest>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var info = stateSvc.GetForgeQualityInfo(account, parsed?.ID ?? 0);
+            return AoEndpointContext.MsgPackResult(new ForgeInfoResponse
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                API = info
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/forge/quality/Info", HandleForgeQualityInfo);
+        app.MapPost("/aoserver/nat/api/explore/field/forge/quality/Info", HandleForgeQualityInfo);
+        app.MapPost("/aoserver/nat/api/home/forge/QualityInfo", HandleForgeQualityInfo);
+        app.MapPost("/aoserver/nat/api/explore/field/forge/QualityInfo", HandleForgeQualityInfo);
 
         async Task<IResult> HandleForgeQualityEnforce(HttpRequest req)
         {
@@ -295,11 +336,12 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<InventoryIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (res, wth, inv) = stateSvc.ExecuteForgeQualityEnforce(account, parsed?.ID ?? 0);
+            var (err, pop, res, wth, inv) = stateSvc.ExecuteForgeQualityEnforce(account, parsed?.ID ?? 0);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
@@ -310,11 +352,30 @@ public static class AlchemyAndShopEndpoints
                 API = res
             });
         }
+        app.MapPost("/aoserver/nat/api/home/forge/quality/Enforce", HandleForgeQualityEnforce);
+        app.MapPost("/aoserver/nat/api/explore/field/forge/quality/Enforce", HandleForgeQualityEnforce);
         app.MapPost("/aoserver/nat/api/home/forge/QualityEnforce", HandleForgeQualityEnforce);
         app.MapPost("/aoserver/nat/api/explore/field/forge/QualityEnforce", HandleForgeQualityEnforce);
 
-        app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/Summary", HandleForgeSummary);
-        app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/Summary", HandleForgeSummary);
+        async Task<IResult> HandleOverwriteSummary(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (inv, wth) = stateSvc.GetOverwriteSummary(account);
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                INV = inv,
+                WTH = wth
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/Summary", HandleOverwriteSummary);
+        app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/Summary", HandleOverwriteSummary);
 
         async Task<IResult> HandleOverwritePickTrait(HttpRequest req)
         {
@@ -323,13 +384,17 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<InventoryIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (api, traitInv, wth) = stateSvc.PickOverwriteTrait(account, parsed?.ID ?? 0);
+            ctx.Log($"    [RESP] OverwritePickTrait (ID={parsed?.ID}) -> traits={(traitInv.RCK?.Count ?? 0) + (traitInv.CON?.Count ?? 0)}, enabledTrt={api.ENABLED_TRT.Count}");
             return AoEndpointContext.MsgPackResult(new OverwritePickTraitResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.PickOverwriteTrait(account, parsed?.ID ?? 0)
+                INV = traitInv,
+                WTH = wth,
+                API = api
             });
         }
         app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/PickTrait", HandleOverwritePickTrait);
@@ -342,14 +407,18 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<OverwriteExecuteRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (data, wth, inv) = stateSvc.ExecuteOverwrite(account, parsed);
+            var (err, pop, data, wth, inv) = stateSvc.ExecuteOverwrite(account, parsed);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             return AoEndpointContext.MsgPackResult(new OverwriteExecuteResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 INV = inv,
                 API = data
             });
@@ -357,10 +426,45 @@ public static class AlchemyAndShopEndpoints
         app.MapPost("/aoserver/nat/api/home/alchemy/overwrite/Execute", HandleOverwriteExecute);
         app.MapPost("/aoserver/nat/api/explore/field/alchemy/overwrite/Execute", HandleOverwriteExecute);
 
-        app.MapPost("/aoserver/nat/api/home/respire/Summary", HandleForgeSummary);
-        app.MapPost("/aoserver/nat/api/explore/field/respire/Summary", HandleForgeSummary);
-        app.MapPost("/aoserver/nat/api/home/respire/Info", HandleForgeInfo);
-        app.MapPost("/aoserver/nat/api/explore/field/respire/Info", HandleForgeInfo);
+        async Task<IResult> HandleRespireSummary(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (inv, wth) = stateSvc.GetRespireSummary(account);
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                INV = inv,
+                WTH = wth
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/respire/Summary", HandleRespireSummary);
+        app.MapPost("/aoserver/nat/api/explore/field/respire/Summary", HandleRespireSummary);
+
+        async Task<IResult> HandleRespireInfo(HttpRequest req)
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<InventoryIdRequest>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var info = stateSvc.GetRespireInfo(account, parsed?.ID ?? 0);
+            return AoEndpointContext.MsgPackResult(new ForgeInfoResponse
+            {
+                ERR = 0,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account),
+                API = info
+            });
+        }
+        app.MapPost("/aoserver/nat/api/home/respire/Info", HandleRespireInfo);
+        app.MapPost("/aoserver/nat/api/explore/field/respire/Info", HandleRespireInfo);
 
         async Task<IResult> HandleRespireFusion(HttpRequest req)
         {
@@ -369,12 +473,13 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<RespireFusionRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var forgeReq = new ForgeEnforceRequest { TAR = parsed?.BASE ?? 0, EXP = parsed?.MAT ?? [] };
-            var (res, wth, inv) = stateSvc.ExecuteForgeEnforce(account, forgeReq);
+            var (err, pop, res, wth, inv) = stateSvc.ExecuteRespireFusion(account, parsed);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
+            ctx.Log($"    [RESP] RespireFusion (BASE={parsed?.BASE}, FEEDS={parsed?.MAT?.Length ?? 0}, ERR={err}) -> QTY={res?.INFO.AF.QTY}, Ether={res?.INFO.MN}");
             return AoEndpointContext.MsgPackResult(new ForgeResultResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),

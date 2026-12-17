@@ -357,3 +357,46 @@
 - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`** (`5.57s`).
 - `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build`: **`PASS=95, FAIL=0` (`12.79s`)**, `CatchAllCount=0`, `compiled=True` (`32` bảng CSV / `164` enum).
 - `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` (`229,376 B`) nguyên vẹn; chưa commit/push Git.
+
+---
+
+## 14. Hoàn Thiện 4 Tính Năng Cường Hóa Chuẩn OG JP `v3.15.3` (`強化メニュー`) (2026-12-17)
+
+> **Trạng thái:** **HOÀN TẤT ĐỦ 4 HỆ THỐNG CƯỜNG HÓA (`装備強化`, `材料強化`, `特性変更`, `品質上限突破`) + AUTO-MIGRATE `"enhance_qtexp_lvcap_v1"`, TIER-1 `SmokeTest PASS=101, FAIL=0` (`0` Warning/Error, `CatchAllCount=0`, `34` bảng CSV / `169` enum), TIER-2 LIVE MUMU 12 (`[AUDIT] rc=0`).** Save `ao_private.db` (`229,376 B`, `sha256: a5ea3d0d3168...`) được hoàn nguyên nguyên vẹn từng byte; chưa commit/push Git (`Develop`).
+
+### 1. Kết Quả Đối Chiếu OG & Nguyên Nhân Gốc Từng Lỗi
+1. **Bug Kẹt Nút `+` ở `特性変更` (`OverwriteSkillWindow.OnChangeFeed`):**
+   - *Nguyên nhân:* `HandleOverwritePickTrait` trước đây không gắn `INV` vào `OverwritePickTraitResponse`, đồng thời `PickOverwriteTrait` gán `WTH_COSTS` dưới khóa giả `"1"` (chỉ có Cole `TYPE=1`). Trên client (`OverwriteSkillWindow.Init` & `OnChangeFeed` trong `exportAOJP.c`), lần bấm `+` đầu tiên tạo prefab `SkillSearchWindow` trống trước rồi mới gọi `m_vTraitList.AllAndContainerConditional` -> nổ `NullReferenceException` trước khi khởi tạo UI/nút đóng; các lần bấm `+` tiếp theo tái sử dụng instance chưa init nên chết vĩnh viễn.
+   - *Chuẩn OG:* `WTH_COSTS` phải keyed theo `item.ID.ToString()` và chứa đủ cả Ether (`TYPE=2`, `500 * skillLV * rarity`) lẫn Muỗng Tiên (`TYPE=4`, `2 * skillLV * rarity`); `ENABLED_TRT` lấy từ `skill.json` (`CategoryList` có `iInventoryKind == 0`, gồm `375` trait hợp lệ cho trang bị như `101501` `HP強化`, loại trừ `210` trait vật phẩm như `100101` `品質上昇` để cảnh báo đúng checkbox).
+2. **`品質上限突破` Trống `所持数 0` (`eFLOOD = 3`):**
+   - *Nguyên nhân:* [AlchemyAndShopEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/AlchemyAndShopEndpoints.cs) map nhầm `/forge/QualitySummary` (thiếu `/` trước `quality/`) trong khi `APIBase.GetActionName()` tách CamelCase của `APIForgeQualitySummary` thành **`/forge/quality/{Summary,Info,Enforce}`**, khiến toàn bộ lời gọi rơi vào Catch-All.
+   - *Chuẩn OG (`CompositeQualityLimitDialog` & `Game_UI_Status.floodDisp`):* Hiển thị nguyên liệu `Wealth DF=86` (`リミットフラッド`), lọc trang bị thỏa `QTY >= 100`, `STT.LV >= 60`, `QTYLM < 120`, không do nhân vật `< Lv 50` mặc (`LimitFloodMinEquipCharaLv = 50`), tiêu thụ `1` `DF=86` để nâng `QTYLM = 120`.
+3. **`装備強化` (`/forge/*`) & `材料強化` (`/respire/*`) Trước Đây Bị Dùng Chung Stub Sai Chuẩn:**
+   - *Chuẩn OG (ARM64 `libil2cpp.so` + `CompositeEquipInfo` + `CompositeMaterialInfo` + `GameUtil`):*
+     - Đường cong EXP cấp độ `1..59`: `Formula(3.0, 20000, 60, 10)` + bảng cứng 40 bậc `Lv 60..99` (`20000..1286442`).
+     - Đường cong QTEXP `1..100`: `Formula(6.5, 2500000, 100, 10)` + bảng cứng 20 bậc `QTY 101..120` (`2625599..5172378`).
+     - Bậc sao -> trần cấp `LVCAP`: `20` (☆1: 1..29), `30` (☆2: 30..59), `40` (☆3: 60..79), `50` (☆4: 80..89), `60` (☆5: 90..100 & ☆6: 101..109), `70` (☆6: 110..119), `80` (☆7: 120); không ghi đè trường `QUA` (số lần dùng Dụng cụ tiên).
+     - Phí Ether `装備強化`: `Sum(Clamp(mat.STT.LV, 1..100) * 100)`; chỉ phôi trang bị cùng `DF` mới cộng `QTEXP` & mở `LVCAP`; hỗ trợ dầu cường hóa `CATEG 51/52/53/55`.
+     - Phí Ether `材料強化` (`/respire/Fusion`): `(addedQtExp / 16) + 100`, chỉ nhận phôi cùng `DF` và tự nâng `QUA` của Dụng cụ tiên khi phẩm chất vượt ngưỡng.
+
+### 2. Các Thay Đổi Đã Thực Hiện (Tuân Thủ Chốt 4 Ý Người Dùng)
+1. **Config CSV & C# Enum ([GameConfigEnums.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs), [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md)):**
+   - Thêm `AoItemCategory.None/WeaponOil(51)/ArmorOil(52)/AccessoryOil(53)/LimitStar(54)/UniversalOil(55)`, `AoWealthType.LimitFlood(86)`, `AoEnhanceFeedKind(Equip/Oil)` và đồng bộ vào [EnumReference.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnumReference.csv).
+   - Tạo [EquipQualityTier.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EquipQualityTier.csv) (`8` bậc OG `20..80`) và [EquipEnhanceFeed.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EquipEnhanceFeed.csv) (`13` dòng EXP dầu & phôi).
+   - Cập nhật [GlobalConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GlobalConfig.csv): `DefaultEquipLvCap=20`, `QualityExpCoef*`, `ForgeEtherPerFeedLv=100`, `RespireEtherDivisor=16`, `RespireEtherBase=100`, `OverwriteSpoonMultiplier=2`, `OverwriteEtherBase=0`, `OverwriteEtherPerPoint=500`, `LimitFloodCost=1`, `LimitFloodTargetQualityLimit=120`, `LimitFloodMinQty=100`, `LimitFloodMinLv=60`, `LimitFloodMinEquipCharaLv=50` (chưa bán `DF=86` trong Shop).
+2. **Modular Logic & Endpoints ([PlayerStateService.Enhance.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Enhance.cs), [AlchemyAndShopEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/AlchemyAndShopEndpoints.cs), [PlayerStateService.AlchemyAndShop.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.AlchemyAndShop.cs), [PlayerStateService.Equipment.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Equipment.cs)):**
+   - Di dời toàn bộ logic cường hóa khỏi `PlayerStateService.AlchemyAndShop.cs` sang file mới `PlayerStateService.Enhance.cs`.
+   - Sửa route `/forge/quality/{Summary,Info,Enforce}` (giữ alias cũ), tách riêng `forge/*`, `respire/*`, `alchemy/overwrite/*` (`PickTrait` trả đủ `INV` + `WTH` + `WTH_COSTS[item.ID]` + `375` `ENABLED_TRT`), xử lý `ERR=1 + POP` khi thiếu Ether/Spoon/LimitFlood hoặc nhân vật `< Lv 50`, đồng bộ `PNT`/`DMS`/`TUTO`, và thêm ràng buộc `CanCharacterEquip` chặn nhân vật `< Lv 50` mặc đồ `QTYLM > 100`.
+3. **Đồng Bộ Item Mới & Auto-Migrate Save Cũ ([PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs), [StarterStateBuilder.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/StarterStateBuilder.cs)):**
+   - Cập nhật `CreateInventoryItem`, `CreateFromStarterRow`, `CreateCompanionJoinData` tính chuẩn `QTEXP`, `LVCAP`, `LVBRK`.
+   - Bổ sung migration `"enhance_qtexp_lvcap_v1"` trong `GetOrLoadLocked` tự chuẩn hóa `QTEXP`, `LVCAP`, `LVBRK`, `STT.EXP` khi mở save `サイファ` mà không xóa đồ hay làm mất `LV`, `TRT`, `QUA` hoặc tiến độ cốt truyện.
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:**
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build`: **`Summary: PASS=101, FAIL=0 (12.79s)`**, `CatchAllCount == 0` (`34` bảng CSV / `169` enum, gồm Suite `7A–7E` mới kiểm đủ 4 hệ thống cường hóa, khóa `Lv50`, oil matching, `PickTrait` + `Overwrite`, `Respire` nâng `QUA` Dụng cụ tiên `3->5`, và auto-migrate `"enhance_qtexp_lvcap_v1"`).
+- **Tầng 2 Live MuMu 12 (chạy trên bản sao an toàn của DB `サイファ`, đã khôi phục nguyên bản từng byte):**
+  - `特性変更`: `OverwritePickTrait (ID=1207) -> traits=23, enabledTrt=375`; mở popup `+` -> vào `アイテム/材料` hiển thị đúng toàn bộ `23` nguyên liệu có trait kèm chi phí Muỗng Tiên (`2` / `4`) -> bấm `X` đóng về `OverwriteSkillWindow` -> bấm `+` lần 2 mở lại `SkillSearchWindow` mượt mà (`0` treo, `0` lỗi Unity).
+  - `品質上限突破`: Gọi `POST /aoserver/nat/api/home/forge/quality/Summary` (`HTTP 200`, `0` `[CATCH-ALL]`).
+  - `装備強化`: Chọn `冒険者の衣服` (`QTY=50`) hiển thị chính xác `Lv 1/30 (あと 10)` và `品質 50 (あと 3,794)`.
+  - `AO E2E AUDIT`: `Server lines=90`, `[CATCH-ALL]=0`, `HTTP 5xx=0`, `Server Ex=0`, `Unity/Fatal Err=0`, `Frida Patch OK=True`.

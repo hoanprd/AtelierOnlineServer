@@ -9,6 +9,7 @@ public enum AoGender
 
 public enum AoItemCategory
 {
+    None = 0,
     Material = 11,
     SupportItem = 12,
     AttackItem = 13,
@@ -22,7 +23,18 @@ public enum AoItemCategory
     Body = 32,
     Accessory = 40,
     ExpPotion = 50,
+    WeaponOil = 51,
+    ArmorOil = 52,
+    AccessoryOil = 53,
+    LimitStar = 54,
+    UniversalOil = 55,
     BlazeMateria = 56
+}
+
+public enum AoEnhanceFeedKind
+{
+    Equip = 1,
+    Oil = 2
 }
 
 public enum AoInventoryPlace
@@ -80,6 +92,7 @@ public enum AoWealthType
     GachaTicket = 19,
     GachaTicket10 = 20,
     InstantReturnTicket = 55,
+    LimitFlood = 86,
     AcademyPoint = 9999
 }
 

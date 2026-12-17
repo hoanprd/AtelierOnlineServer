@@ -39,7 +39,7 @@ public sealed record GlobalConfigValues
     public int SubEquipBaseSlots { get; init; } = 5;
     public int SubEquipBaseGrade { get; init; } = 2;
     public int DefaultQualityLimit { get; init; } = 100;
-    public int DefaultEquipLvCap { get; init; } = 10;
+    public int DefaultEquipLvCap { get; init; } = 20;
     public int MaxFriends { get; init; } = 50;
     public int MaxIgnore { get; init; } = 50;
     public int MaxRecent { get; init; } = 30;
@@ -64,8 +64,23 @@ public sealed record GlobalConfigValues
     public int ForgeExpCoefM { get; init; } = 20000;
     public int ForgeExpCoefR { get; init; } = 60;
     public int ForgeExpCoefB { get; init; } = 10;
+    public double QualityExpCoefG { get; init; } = 6.5;
+    public int QualityExpCoefM { get; init; } = 2500000;
+    public int QualityExpCoefR { get; init; } = 100;
+    public int QualityExpCoefB { get; init; } = 10;
+    public int ForgeEtherPerFeedLv { get; init; } = 100;
+    public int RespireEtherDivisor { get; init; } = 16;
+    public int RespireEtherBase { get; init; } = 100;
     public int OverwriteColeCost { get; init; } = 100;
+    public int OverwriteSpoonMultiplier { get; init; } = 2;
+    public int OverwriteEtherBase { get; init; } = 0;
+    public int OverwriteEtherPerPoint { get; init; } = 500;
     public int[] OverwriteEnabledTraits { get; init; } = [300102];
+    public int LimitFloodCost { get; init; } = 1;
+    public int LimitFloodTargetQualityLimit { get; init; } = 120;
+    public int LimitFloodMinQty { get; init; } = 100;
+    public int LimitFloodMinLv { get; init; } = 60;
+    public int LimitFloodMinEquipCharaLv { get; init; } = 50;
 
     public int FairyPowderBonusLe79 { get; init; } = 15;
     public int FairyPowderBonusLe89 { get; init; } = 10;
@@ -424,6 +439,23 @@ public sealed record TreasureHuntCatalogRow(
     bool IsEvent,
     bool Enabled = true);
 
+public sealed record EquipQualityTierRow(
+    int Tier,
+    int MinQty,
+    int MaxQty,
+    int StarCount,
+    int EquipLvCap,
+    int LvBreakIndex,
+    bool RequiresLimitFlood);
+
+public sealed record EquipEnhanceFeedRow(
+    AoEnhanceFeedKind FeedKind,
+    AoItemCategory ItemCateg,
+    int SizeTier,
+    int BaseExp,
+    int ExpPerLv,
+    double MatchBonusMultiplier);
+
 public sealed class GameConfigSnapshot
 {
     public required GlobalConfigValues Global { get; init; }
@@ -455,6 +487,8 @@ public sealed class GameConfigSnapshot
     public IReadOnlyDictionary<int, int[]> SideQuestPrerequisites { get; init; } = new Dictionary<int, int[]>();
     public IReadOnlyList<DailyMissionRuleRow> DailyMissionCatalog { get; init; } = [];
     public IReadOnlyList<TreasureHuntCatalogRow> TreasureHuntCatalog { get; init; } = [];
+    public IReadOnlyList<EquipQualityTierRow> EquipQualityTiers { get; init; } = [];
+    public IReadOnlyList<EquipEnhanceFeedRow> EquipEnhanceFeeds { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }
