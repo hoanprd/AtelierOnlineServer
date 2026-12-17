@@ -92,7 +92,7 @@ public sealed partial class PlayerStateService
         int WpnKind,
         int Rar,
         string Name,
-        HashSet<int> AllowedGenders,
+        Dictionary<int, int> EquipGenderFlags,
         Dictionary<string, FormulaCurve> EquCurves,
         int Fire, int Water, int Wind, int Earth, int Light, int Dark);
 
@@ -433,14 +433,14 @@ public sealed partial class PlayerStateService
                         var rar = el.TryGetProperty("RAR", out var rarEl) && rarEl.TryGetInt32(out var rv) ? rv : 1;
                         var name = el.TryGetProperty("NAME", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
 
-                        var allowedGenders = new HashSet<int>();
+                        var equipGenderFlags = new Dictionary<int, int>();
                         if (el.TryGetProperty("EQU_GND", out var gndArr) && gndArr.ValueKind == JsonValueKind.Array)
                         {
                             foreach (var ge in gndArr.EnumerateArray())
                             {
                                 var g = ge.TryGetProperty("GEN", out var geG) && geG.TryGetInt32(out var ggv) ? ggv : 0;
                                 var enb = ge.TryGetProperty("ENB", out var geE) && geE.TryGetInt32(out var ev) ? ev : 0;
-                                if (g > 0 && enb > 0) allowedGenders.Add(g);
+                                if (g > 0) equipGenderFlags[g] = enb;
                             }
                         }
 
@@ -469,7 +469,7 @@ public sealed partial class PlayerStateService
                             if (elmEl.TryGetProperty("DARK", out var vDa) && vDa.TryGetInt32(out var ivDa)) dark = ivDa;
                         }
 
-                        byDf[df] = new ItemMasterData(df, categ, gen, wpnKind, rar, name, allowedGenders, equCurves, fire, water, wind, earth, light, dark);
+                        byDf[df] = new ItemMasterData(df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves, fire, water, wind, earth, light, dark);
                         if (!string.IsNullOrEmpty(name) && !nameToDf.ContainsKey(name))
                         {
                             nameToDf[name] = df;

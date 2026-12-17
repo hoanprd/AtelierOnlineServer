@@ -1738,20 +1738,22 @@ internal static class Program
                 && flagArea10.API?.flags.FirstOrDefault(f => f.flag_df == 200003003)?.flag_vl == 1,
                 $"has1005={fin1003.INV_ADD?.RCK?.Any(i => i.DF == 10050003)}, reg10={ach3003.Resp.REG?.LIST?.Any(a => a.DF == 10)}, preGt14={ach3003.Resp.GT?.LIST?.Any(g => g.DF == 14)}");
 
-            // Enter Area 10 妖精郷: verify authentic OG spawns [501, 204, 1203, 13106], Stamp Gate 14, gather, battle, and Ch.3 Side 200003004..006
+            // Enter Area 10 妖精郷: verify authentic OG surface spawns [501, 204, 3101, 401], Stamp Gate 14, gather, battle, and Ch.3 Side 200003004..006
             await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrlA, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "area10", DF = 10 });
             var fld10 = await PostAoAsync<FieldEnterResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 10 });
             var stamp14 = await PostAoAsync<ResponseDataCommon>(http, baseUrlA, "/aoserver/nat/api/explore/field/gate/Stamp", ses, new GateRequest { GT = 14 });
             var norm10 = fld10.API!.ENS.Where(e => e.DF < 200000000).ToDictionary(e => e.NO, e => (e.DF, e.LV));
-            var area10SpawnsOk = norm10.TryGetValue(102001, out var s1) && s1.DF == 501 && s1.LV == 12
-                && norm10.TryGetValue(102010, out var s10) && s10.DF == 501 && s10.LV == 13
-                && norm10.TryGetValue(102006, out var s6) && s6.DF == 204 && s6.LV == 13
-                && norm10.TryGetValue(102008, out var s8) && s8.DF == 1203 && s8.LV == 15
-                && norm10.TryGetValue(102005, out var s5) && s5.DF == 13106 && s5.LV == 15
-                && norm10.Values.All(v => v.DF is 501 or 204 or 1203 or 13106);
-            Check("5A Area 10 Gate 14 stamps on interaction & normal spots spawn OG [501, 204, 1203, 13106] (zero Area 1 placeholders)",
+            var oozeSpot10 = fld10.API!.ENS.FirstOrDefault(e => e.NO == 102008);
+            var area10SpawnsOk = norm10.TryGetValue(102001, out var s1) && s1.DF == 501 && s1.LV == 8
+                && norm10.TryGetValue(102010, out var s10) && s10.DF == 501 && s10.LV == 9
+                && norm10.TryGetValue(102006, out var s6) && s6.DF == 204 && s6.LV == 10
+                && norm10.TryGetValue(102005, out var s5) && s5.DF == 3101 && s5.LV == 10
+                && norm10.TryGetValue(102008, out var s8) && s8.DF == 401 && s8.LV == 11
+                && oozeSpot10 is { OC_00: 1, OC_06: 1, OC_12: 1, OC_20: 1 }
+                && norm10.Values.All(v => v.DF is 501 or 204 or 3101 or 401);
+            Check("5A Area 10 Gate 14 stamps on interaction & normal spots spawn OG surface [501, 204, 3101, 401] (no 1203/13106/301)",
                 (stamp14.GT?.LIST?.Any(g => g.DF == 14) ?? false) && area10SpawnsOk,
-                $"gt14={stamp14.GT?.LIST?.Any(g => g.DF == 14)}, s102001={norm10.GetValueOrDefault(102001)}, s102005={norm10.GetValueOrDefault(102005)}");
+                $"gt14={stamp14.GT?.LIST?.Any(g => g.DF == 14)}, s102001={norm10.GetValueOrDefault(102001)}, s102005={norm10.GetValueOrDefault(102005)}, s102008={norm10.GetValueOrDefault(102008)}");
             var spot10No = fld10.API!.SPT[0].NO;
             var pick10 = await PostAoAsync<SpotPickResponse>(http, baseUrlA, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = spot10No, US = 0 });
             var enm10Spot = fld10.API!.ENS.First(e => e.DF == 501);
@@ -2095,6 +2097,25 @@ internal static class Program
         st.Party.MMB![0].EQU!.WR = rodId;
         st.AppliedMigrations.Remove("equip_rck_to_equ_v1");
 
+        // Seed male-only (30020001), female-only (30020002), and unisex hat (30010003) + female companion DF=3 for Suite 6H gender filter checks
+        var maleArmorId = ++st.NextItemId;
+        st.Inventory.RCK.Add(new InventoryInfoData { ID = maleArmorId, DF = 30020001, CATEG = 32, QTY = 60, QTYLM = 100, QUA = 1, STT = new InventoryStatusData { LV = 1, LVCAP = 10 }, PLC = 2 });
+        var femaleArmorId = ++st.NextItemId;
+        st.Inventory.RCK.Add(new InventoryInfoData { ID = femaleArmorId, DF = 30020002, CATEG = 32, QTY = 60, QTYLM = 100, QUA = 1, STT = new InventoryStatusData { LV = 1, LVCAP = 10 }, PLC = 2 });
+        var unisexHatId = ++st.NextItemId;
+        st.Inventory.RCK.Add(new InventoryInfoData { ID = unisexHatId, DF = 30010003, CATEG = 31, QTY = 60, QTYLM = 100, QUA = 1, STT = new InventoryStatusData { LV = 1, LVCAP = 10 }, PLC = 2 });
+        if (!st.Party.MMB.Any(m => m.DF == 3))
+        {
+            var hero0 = st.Party.MMB[0];
+            st.Party.MMB.Add(new PartyMemberData
+            {
+                DF = 3, GEN = 2, NA = "ソレル", ICON = "./chara.png", DESC = "ソレル", CTG = 2, LV = 1, EXP = 0, GRD = 2, LVCAP = 20,
+                EQU = new EquipDataModel { AC = [] }, CD_EQU = new EquipDataModel { AC = [] }, CD_V = new int[9],
+                EXP_LV = hero0.EXP_LV, ROLE = new MemberRoleData { ROLETYPE = 1 }, FAV = [], BAL = [],
+                MK = new AppearanceInfoData { NAME = "ソレル", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+            });
+        }
+
         // Pad RCK to push CNT above 150 (152 items) to verify over-cap home/gate/Info, including 2 unlocked materials
         while (st.Inventory.RCK.Count < 152)
         {
@@ -2188,8 +2209,67 @@ internal static class Program
                 && b9002.API?.ENM is [{ LV: 10, SPEC.HP: 6500 }]
                 && b1003.API?.ENM is [{ LV: 8 }]
                 && b3005.API?.ENM is [{ LV: 12 }]
-                && b102005.API?.ENM is [{ DF: 13106, LV: 15 }],
+                && b102005.API?.ENM is { Length: >= 1 } && b102005.API.ENM[0].DF == 3101 && b102005.API.ENM[0].LV == 10,
                 $"2012=Lv{b2012.API?.ENM?.FirstOrDefault()?.LV}/HP{b2012.API?.ENM?.FirstOrDefault()?.SPEC?.HP}, 9002=Lv{b9002.API?.ENM?.FirstOrDefault()?.LV}/HP{b9002.API?.ENM?.FirstOrDefault()?.SPEC?.HP}, 3005=Lv{b3005.API?.ENM?.FirstOrDefault()?.LV}, 102005=DF{b102005.API?.ENM?.FirstOrDefault()?.DF}/Lv{b102005.API?.ENM?.FirstOrDefault()?.LV}");
+
+            // Suite 6H: Day/Night companion mix TimeMask12 guard + Equipment gender MasterItem.IsEnableOK parity
+            await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl2, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { PHO = "g6h_area1", DF = 1 });
+            var fld1Check = await PostAoAsync<FieldEnterResponse>(http, baseUrl2, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+            var a1Ooze = fld1Check.API!.ENS.FirstOrDefault(e => e.NO == 12002);
+            var a1Wolf = fld1Check.API!.ENS.FirstOrDefault(e => e.NO == 12004);
+            var puni247Ok = true;
+            var oozeDayOk = true;
+            var badMixSample = string.Empty;
+            for (var iter = 0; iter < 50; iter++)
+            {
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl2, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 12003 });
+                if (bs.API?.ENM is null || bs.API.ENM.Length == 0 || bs.API.ENM.Any(e => e.DF != 3101))
+                {
+                    puni247Ok = false;
+                    badMixSample = string.Join(",", bs.API?.ENM?.Select(e => e.DF) ?? []);
+                    break;
+                }
+            }
+            for (var iter = 0; iter < 15; iter++)
+            {
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl2, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 12002 });
+                if (bs.API?.ENM is null || bs.API.ENM.Length == 0 || bs.API.ENM.Any(e => e.DF is not (401 or 3101)))
+                {
+                    oozeDayOk = false;
+                    badMixSample = string.Join(",", bs.API?.ENM?.Select(e => e.DF) ?? []);
+                    break;
+                }
+            }
+
+            var eqInfoMaleBody = await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Info", ses, new PartyEquipInfoRequest { DF = 1, CT = 32 });
+            var eqInfoFemaleBody = await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Info", ses, new PartyEquipInfoRequest { DF = 3, CT = 32 });
+            var eqInfoMaleHat = await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Info", ses, new PartyEquipInfoRequest { DF = 1, CT = 31 });
+            var maleIds = (eqInfoMaleBody.INV?.RCK ?? []).Concat(eqInfoMaleBody.INV?.EQU ?? []).Select(x => x.ID).ToHashSet();
+            var femaleIds = (eqInfoFemaleBody.INV?.RCK ?? []).Concat(eqInfoFemaleBody.INV?.EQU ?? []).Select(x => x.ID).ToHashSet();
+            var hatIds = (eqInfoMaleHat.INV?.RCK ?? []).Concat(eqInfoMaleHat.INV?.EQU ?? []).Select(x => x.ID).ToHashSet();
+
+            var rejectFemOnMale = await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Choose", ses,
+                new PartyEquipChooseRequest { DF = 1, EQU = new EquipSlotData { WR = 22, BD = femaleArmorId, AC = [] } });
+            var rejectMaleOnFem = await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Choose", ses,
+                new PartyEquipChooseRequest { DF = 3, EQU = new EquipSlotData { BD = maleArmorId, AC = [] } });
+            var recMale = await PostAoAsync<ResponseData<PartyEquipRecommendData>>(http, baseUrl2, "/aoserver/nat/api/home/party/equip/Recommend", ses,
+                new PartyEquipRecommendRequest { DF = 1, EQUIP_FRAME = 0, STATUS_PRIORITY = 0 });
+
+            var heroAfterRejectBd = rejectFemOnMale.PTY?.MMB?.FirstOrDefault(m => m.DF == 1)?.EQU?.BD ?? -1;
+            var sorelAfterRejectBd = rejectMaleOnFem.PTY?.MMB?.FirstOrDefault(m => m.DF == 3)?.EQU?.BD ?? -1;
+            var recMaleBd = recMale.API?.CH?.EQU?.BD ?? -1;
+
+            Check("6H Day/Night TimeMask12 guard blocks 401/301 mixing into 24/7 Puni & Equip filter enforces MasterItem.IsEnableOK",
+                a1Ooze is { DF: 401, OC_00: 0, OC_12: 1 }
+                && a1Wolf is { DF: 301, OC_00: 1, OC_12: 0 }
+                && puni247Ok && oozeDayOk
+                && maleIds.Contains(maleArmorId) && !maleIds.Contains(femaleArmorId)
+                && femaleIds.Contains(femaleArmorId) && !femaleIds.Contains(maleArmorId)
+                && hatIds.Contains(unisexHatId)
+                && heroAfterRejectBd != femaleArmorId
+                && sorelAfterRejectBd != maleArmorId
+                && recMaleBd != femaleArmorId,
+                $"puni247={puni247Ok}, oozeDay={oozeDayOk}, bad='{badMixSample}', mIds=({maleIds.Contains(maleArmorId)},{maleIds.Contains(femaleArmorId)}), fIds=({femaleIds.Contains(femaleArmorId)},{femaleIds.Contains(maleArmorId)}), hat={hatIds.Contains(unisexHatId)}, rejM={heroAfterRejectBd}, rejF={sorelAfterRejectBd}");
         }
         finally
         {

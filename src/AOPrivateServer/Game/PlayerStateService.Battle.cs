@@ -223,7 +223,31 @@ public sealed partial class PlayerStateService
         };
     }
 
-    private int RollCompanionEnemyDf(int leadDf, int areaId)
+    private static int[] GetSpotTimeMask12(EnemySpotData spot) =>
+    [
+        spot.OC_00, spot.OC_02, spot.OC_04, spot.OC_06, spot.OC_08, spot.OC_10,
+        spot.OC_12, spot.OC_14, spot.OC_16, spot.OC_18, spot.OC_20, spot.OC_22
+    ];
+
+    private bool IsCompanionTimeCompatible(int areaId, int spotNo, int leadDf, EnemySpotData? leadSpot, int companionDf)
+    {
+        var leadMask = leadSpot is not null
+            ? GetSpotTimeMask12(leadSpot)
+            : ResolveTimeMaskArray(areaId, spotNo, leadDf, string.Empty);
+        var compMask = ResolveTimeMaskArray(areaId, spotNo, companionDf, string.Empty);
+        var len = Math.Min(leadMask.Length, compMask.Length);
+        for (var i = 0; i < len; i++)
+        {
+            // Never mix a companion restricted to narrower hours into a spot active at times the companion cannot spawn.
+            if (leadMask[i] == 1 && compMask[i] == 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int RollCompanionEnemyDf(int leadDf, int areaId, int spotNo, EnemySpotData? leadSpot)
     {
         var mixChance = Config.Global.CompanionMixChance;
         if (mixChance > 0 && Random.Shared.Next(100) < mixChance)
@@ -232,6 +256,7 @@ public sealed partial class PlayerStateService
                 .Where(z => z.AreaId == areaId && !z.Disabled && z.EnemyDf == leadDf && z.CompanionMixDfs.Length > 0)
                 .SelectMany(z => z.CompanionMixDfs)
                 .Distinct()
+                .Where(df => IsCompanionTimeCompatible(areaId, spotNo, leadDf, leadSpot, df))
                 .ToArray();
             if (mixPool.Length > 0)
             {
@@ -320,7 +345,7 @@ public sealed partial class PlayerStateService
             var waveEnemies = new List<ActiveBattleEnemy>(waveCount);
             for (var i = 0; i < waveCount; i++)
             {
-                var eDf = i == 0 ? leadDf : RollCompanionEnemyDf(leadDf, areaId);
+                var eDf = i == 0 ? leadDf : RollCompanionEnemyDf(leadDf, areaId, battleSpotNo, spot);
                 var eLv = i == 0 ? leadLv : Math.Clamp(leadLv + Random.Shared.Next(-1, 1), 1, 99);
                 GetEnemyLookup().ByDf.TryGetValue(eDf, out var eMaster);
                 var dr = RollChestTier(areaId, eDf, eMaster);

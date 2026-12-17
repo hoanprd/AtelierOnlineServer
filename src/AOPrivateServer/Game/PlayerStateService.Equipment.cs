@@ -608,7 +608,9 @@ public sealed partial class PlayerStateService
         if (!GetItemMasterLookup().ByDf.TryGetValue(invItem.DF, out var master)) return true;
 
         var charaGen = mmb.GEN > 0 ? mmb.GEN : 2;
-        if (master.AllowedGenders.Count > 0 && invItem.DF != Config.Global.DefaultHeroBodyDf && !master.AllowedGenders.Contains(charaGen))
+        if (invItem.DF != Config.Global.DefaultHeroBodyDf
+            && master.EquipGenderFlags.TryGetValue(charaGen, out var enb)
+            && enb <= 0)
         {
             return false;
         }

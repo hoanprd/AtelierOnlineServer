@@ -1,7 +1,26 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Private Server
 
-> **Cập nhật lúc:** 2026-12-16  
-> **Trạng thái hiện tại:** **HOÀN TẤT 8 HẠNG MỤC CHUNG & FAIRY LAND AREA 10 (`G1–G5`, `S1–S3`), BUILD `0 Warning(s), 0 Error(s)`, `SmokeTest PASS=94, FAIL=0` (`CatchAllCount=0`, `32` bảng CSV / `164` enum) & LIVE MUMU 12 (`3` Pass E2E `AUDIT RC: 0`, `Frida Patch OK: True`).** Save `ao_private.db` (`221,184 B`) & `PlayerPrefs` (`ViArea=1%2C10`) giữ nguyên vẹn; chưa commit/push Git (`Develop`).
+> **Cập nhật lúc:** 2026-12-17  
+> **Trạng thái hiện tại:** **HOÀN TẤT FIX 4 VẤN ĐỀ SAU TEST LIVE (Day/Night Companion Mix, Xác minh Ether `#3EFFCF`, `MasterItem.IsEnableOK` Nam/Nữ & Fairy Land Area 10 Surface Spawns/Drops), BUILD `0 Warning(s), 0 Error(s)`, `SmokeTest PASS=95, FAIL=0` (`CatchAllCount=0`, `32` bảng CSV / `164` enum).** Save `ao_private.db` (`229,376 B`) giữ nguyên vẹn; chưa commit/push Git (`Develop`).
+
+### 🔄 Cập Nhật Mới Nhất (2026-12-17 — Day/Night Battle Guard, Ether `#3EFFCF`, Equip Gender & Area 10 Spawns)
+1. **Day/Night Companion Mix Guard ([FieldEnemyZone.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/FieldEnemyZone.csv), [PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs)):**
+   - *Nguyên nhân:* `APIBattleStart.Request` chỉ gửi `BT` (không gửi giờ client), nhưng Area 1 gán `3101 ぷにぷに` (24/7) `CompanionMixDFs=401` (`グレイウーズ` chỉ ban ngày) -> đánh Puni ban đêm vẫn bị kéo Gray Ooze vào trận.
+   - *Khắc phục:* Bỏ `401` khỏi `CompanionMixDFs` của `3101` trong `FieldEnemyZone.csv`, đồng thời bổ sung `GetSpotTimeMask12` + `IsCompanionTimeCompatible` trong `RollCompanionEnemyDf` / `StartBattle` để cấm trộn quái có `TimeMask12` hẹp hơn `leadSpot`.
+2. **Xác minh Chữ Ether Màu Xanh Ngọc (`#3EFFCF`):**
+   - Đo pixel `RGB(62, 255, 207)` & decompile `Game_UI_Status_Base` / `Game_UI_Status__Init` (`exportAOJP.c`): `#3EFFCF` là `m_sAddColor` khi Ether đang tăng (`Lerp`), đôi lúc bị giữ xanh do bug nhỏ của APK OG khi `Init()` đồng bộ lại giá trị mà không reset `color` về trắng. Theo chốt giữ nguyên chuẩn OG, không can thiệp hook Frida.
+3. **Trang bị Nam/Nữ (`MasterItem.IsEnableOK` 1:1) & Giữ nguyên Drop `10270001`:**
+   - Đối chiếu JP/EN `item.json`: toàn bộ `136/136` mũ (`CATEG=31`, gồm `30010003`) đều Unisex; `30020071` là Unisex; chỉ thân áo có `♂`/`♀` (`30020001♂`..`30020090♀`) mới khóa giới tính, và cụm đồng phục Học viện đầu game chưa mở ở `サイファ` vì chưa nhặt được `10270001 絹糸`.
+   - *Khắc phục:* Chuyển `AllowedGenders` thành `EquipGenderFlags` (`GEN -> ENB`) trong [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs) & [PlayerStateService.Equipment.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Equipment.cs) khớp 1:1 `MasterItem__IsEnableOK`; giữ nguyên trọng số `GatherDropPool.csv`.
+4. **Area 10 (`妖精郷`) Surface Spawns & Drops ([FieldEnemyZone.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/FieldEnemyZone.csv), [EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv)):**
+   - Gỡ `1203 アーヴァンク` và `13106 でかぷに` (thuộc Dungeon `煌めく小山`, không phải mặt đất Fairy Land); áp Phương án 2 theo `SpawnList_10_001.txt`: `102001..002/102010 -> 501 インプ` (Lv `8..9`), `102006 -> 204 シェリーコート` (*Purple Cap*, Lv `10`), `102003..005 -> 3101 ぷにぷに` (Lv `10`), `102007..009 -> 401 グレイウーズ` (Lv `11`, `TimeMask12=111111111111` 24/7 khớp `areaInfo.json` `eSunlightKind=2` `常春の七彩` & `SpawnList_10_001.txt`).
+   - Sửa `EnemyDropPool.csv` khớp `enemy.json`: thêm `10140003 フェアリーバター` cho `204 シェリーコート`, sửa `1203 アーヴァンク` thành `10710004/10710003/10080001`.
+   - Kiểm chứng: `dotnet build` (`0 Warning/Error`), `SmokeTest` **`PASS=95, FAIL=0`** (Suite `5A`, `6F`, `6H` mới; chi tiết tại mục `13` trong [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md)).
+
+---
+
+> *(Lịch sử các phiên trước giữ nguyên bên dưới)*
+> **Cập nhật trước (2026-12-16):** Hoàn tất `G1–G5`, `S1–S3` (`PASS=94, FAIL=0` & 3 Pass MuMu E2E), đã push Git `6caa042` (`Develop`).
 > - **Tầng 1 (`dotnet build AOPrivateServer.sln --no-restore` -> `0 Error(s), 0 Warning(s)`; `AOPrivateServer.SmokeTest` -> `PASS=62, FAIL=0 (5.56s)`, `CatchAllCount == 0`):**
 >   - **Fix Công thức Giả kim Tutorial Chuẩn OG (`3` starter: `10350001`, `10490001`, `20090001`):**
 >     - Đối chiếu video OG (`Chapter1_Tutorial_part4.mp4` @ 84s–88s) và `OfflineSaveDatabase.cs:2814,2952`: màn hình `アイテムレシピ` lúc tutorial Học viện hiển thị đúng **2** công thức Item (`10350001` `ぷにボール` ở trái ở trạng thái thiếu nguyên liệu + `10490001` `ヒーリングサルブ` ở phải `Ready`/`New`), còn `20090001` (`ウッドメイス`, `CATEG=20`) nằm ở tab `装備レシピ`.

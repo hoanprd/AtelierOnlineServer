@@ -316,3 +316,44 @@
   - *Pass 3:* Đặt lại tạm `ViArea` area `10` -> hiển thị chuẩn splash `10_Field_Title` (`妖精郷 ようせいきょう`), đụng `BT=102002` spawn `Lv12 インプ` (`DF=501`, rớt `10330001`), và nhân vật cầm `トネリコのメイス` (`ID=1140`, auto-migrate `RCK -> EQU`) hiện đủ lục giác Active Skill trong trận (hết lỗi `NONE`), kết thúc trận sạch.
   - Cả 3 Pass đều đạt `[CATCH-ALL]: 0`, `HTTP 5xx: 0`, `Server Ex: 0`, `Unity/Fatal Err: 0`, `Frida Patch OK: True` (Pass 3 `AUDIT RC: 0`, `Server lines: 125`).
 - **Bảo toàn & An toàn Repo:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` (`221,184 B`) và MuMu `PlayerPrefs` (`<string name="ViArea">1%2C10</string>`) nguyên vẹn, không còn file `.pre_e2e.bak`/`.xml` sót; diff `19` file tracked không chứa đường dẫn ổ đĩa cứng; chưa commit/push Git.
+
+---
+
+## 13. Kiểm Tra & Vá Lỗi Sau Test Live (2026-12-17) — Day/Night Battle Guard, Ether `#3EFFCF`, Equip Gender & Fairy Land Area 10
+
+> **Trạng thái:** **HOÀN TẤT ĐỦ 4 HẠNG MỤC THEO PHƯƠNG ÁN ĐÃ CHỐT, BUILD `0 Warning(s), 0 Error(s)`, TIER-1 `SmokeTest PASS=95, FAIL=0` (`CatchAllCount=0`, `compiled=True`)** — Save người dùng `ao_private.db` (`229,376 B`) nguyên vẹn; chưa commit/push Git (`Develop`).
+
+### 1. Kết Quả Đối Chiếu 5 Nguồn OG `v3.15.3` & Nguyên Nhân
+1. **Ban đêm đánh Puni bị trộn thêm `グレイウーズ` (`401` — quái ban ngày):**
+   - `enemy.json` xác nhận `401 グレイウーズ` chỉ hoạt động ban ngày (`06:00–18:00`), `301 ウォルフ` chỉ ban đêm (`18:00–06:00`), còn `3101 ぷにぷに` hoạt động `24/7`.
+   - Ghidra (`Game_Sunlight_TimeManager___cctor` / `MoverUpdate_Normal`) và `dump.cs` (`APIBattleStart.Request`) chứng minh đồng hồ ngày/đêm chạy cục bộ ở client (`360.0s`/ngày), request `battle/Start` chỉ gửi `[Key(0)] public int BT;` (không gửi giờ). Vì [FieldEnemyZone.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/FieldEnemyZone.csv) gán `CompanionMixDFs=401` cho `3101` và `RollCompanionEnemyDf` không đối chiếu `TimeMask12`, trận Puni ban đêm bị trộn `401` vào wave.
+2. **Chữ số lượng Ether (`11,280`) chuyển màu xanh ngọc thay vì trắng (`EtherUIShowBlue.png`):**
+   - Đo pixel đạt **`RGB(62, 255, 207)` = `#3EFFCF`**, khớp chính xác từng byte với `m_sAddColor` (`Color32(62, 255, 207, 255)`) trong `Game_UI_Status_Base___ctor` (`exportAOJP.c`).
+   - Khi nhận Ether, `Game_UI_Status_Base__Lerp` đổi chữ sang `#3EFFCF` trong lúc nhảy số và chỉ trả trắng khi `value == target`. Nếu UI header chạy lại `Game_UI_Status__Init` đúng lúc animation chưa kết thúc, `Init()` gán `m_iDispMana = target` mà không reset màu về `Color.white` (bug nhỏ có sẵn của APK OG). Theo quyết định người dùng: giữ nguyên hành vi OG, không thêm hook Frida.
+3. **Trang bị Nam/Nữ (`SexEquipWrong.png`) & Công thức Giáp trong Synthesis:**
+   - Đối chiếu `item.json` cả JP & EN (`0` khác biệt): **`136/136` mũ (`CATEG=31`, gồm `30010003`) đều là Unisex** (`EQU_GND = [{1,1},{2,1}]`); `30020071 冒険者の衣服` cũng là Unisex; chỉ thân áo `CATEG=32` có `♂`/`♀` (`30020001♂` vs `30020002♀`..`30020090♀`) mới khóa giới tính qua `MasterItem__IsEnableOK`.
+   - Kiểm tra `ao_private.db`: cả `5/5` công thức mũ/giáp đã mở đều là Unisex; cụm đồng phục Học viện đầu game (`30020001♂`, `30020002♀..006♀`, `30020005`, `30020070`) chưa mở vì save chưa nhặt được `10270001 絹糸`. Theo quyết định người dùng: giữ nguyên trọng số rớt `10270001` trong `GatherDropPool.csv`.
+4. **Spawn Quái & Bảng Drop tại Fairy Land (`Area 10 妖精郷`):**
+   - Kiểm tra xác nhận client/unpack không chứa bảng tĩnh ánh xạ per-spot → `EnemyDF`/`LV`; `1203 アーヴァンク` (*Afanc*) và `13106 でかぷに` (*Giant Puni*) thuộc Dungeon `煌めく小山` (`enemy.json`), không phải quái mặt đất Area 10.
+   - Bốn loài quái mặt đất chuẩn OG tại `妖精郷`: `501 インプ` (Imp), `204 シェリーコート` (EN: *Purple Cap*), `3101 ぷにぷに` (Puni Puni), `401 グレイウーズ` (Gray Ooze).
+   - Đồng thời `areaInfo.json` xác nhận Area 10 dùng **`eSunlightKind=2`** với `aFixedSunlight` cố định (ánh sáng mùa xuân `常春の七彩` vĩnh cửu) và `SpawnList_10_001.txt` để mọi spawner (`4/1`, `31/1`, `2/1`, `3/1`) là `111111111111` (24/7).
+
+### 2. Các Thay Đổi Đã Thực Hiện
+1. **[FieldEnemyZone.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/FieldEnemyZone.csv):**
+   - Area 1 dòng `3101`: xóa `401` khỏi `CompanionMixDFs`.
+   - Area 10 (`102001..102010`): gỡ bỏ hoàn toàn `1203` & `13106`, áp dụng Phương án 2 bám `eKind` gốc trong `SpawnList_10_001.txt`: `102001..002` (`501`, Lv `8`), `102010` (`501`, Lv `9`), `102006` (`204`, Lv `10`), `102003..005` (`3101`, Lv `10`), `102007..009` (`401`, Lv `11`, `TimeMask12=111111111111`), cập nhật `CompanionMixDFs` an toàn giữa `501|204|3101|401`.
+2. **[EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv):**
+   - Bổ sung `10140003 フェアリーバター` vào pool của `204 シェリーコート` (`45/30/25`).
+   - Sửa pool `1203 アーヴァンク` (cho Dungeon `煌めく小山` sau này) về đúng `enemy.json`: `10710004 クローバー` (`50`), `10710003 四つ葉のクローバー` (`25`), `10080001 ジギタリスの葉` (`25`).
+3. **[PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs):**
+   - Thêm `GetSpotTimeMask12`, `IsCompanionTimeCompatible`, và cập nhật `RollCompanionEnemyDf(leadDf, areaId, battleSpotNo, spot)` trong `StartBattle` để lọc bỏ mọi `companion` có giờ hoạt động hẹp hơn `leadSpot`.
+4. **[PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs) & [PlayerStateService.Equipment.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Equipment.cs):**
+   - Thay `HashSet<int> AllowedGenders` bằng `Dictionary<int, int> EquipGenderFlags` (`GEN -> ENB`), đối chiếu khớp 1:1 `MasterItem__IsEnableOK` trong `CanCharacterEquip` (giữ ngoại lệ `DefaultHeroBodyDf = 30029999`).
+5. **[tests/AOPrivateServer.SmokeTest/Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs):**
+   - Cập nhật Suite `5A` & `6F` theo Area 10 Phương án 2 (`[501, 204, 3101, 401]`, `102008` `401` 24/7).
+   - Bổ sung Suite `6H`: chạy `50` lần `BT=12003` (`3101` 24/7) đảm bảo `0` con `401`/`301`, `15` lần `BT=12002` (`401`) đảm bảo `0` con `301`, và kiểm tra lọc/chặn giới tính `30020001♂` vs `30020002♀` + cho phép mũ Unisex `30010003` trên `equip/Info`, `equip/Choose`, `equip/Recommend`.
+
+### 3. Kết Quả Kiểm Chứng
+- `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`** (`5.57s`).
+- `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build`: **`PASS=95, FAIL=0` (`12.79s`)**, `CatchAllCount=0`, `compiled=True` (`32` bảng CSV / `164` enum).
+- `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` (`229,376 B`) nguyên vẹn; chưa commit/push Git.
