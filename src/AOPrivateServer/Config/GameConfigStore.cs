@@ -353,6 +353,13 @@ public sealed class GameConfigStore : IDisposable
             ? double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new FormatException($"[GlobalConfig.csv] '{k}': expected double, got '{s}'.")
             : def;
         string Str(string k, string def) => map.TryGetValue(k, out var s) && !string.IsNullOrEmpty(s) ? s : def;
+        bool Bool(string k, bool def)
+        {
+            if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
+            if (s is "1" || s.Equals("true", StringComparison.OrdinalIgnoreCase) || s.Equals("yes", StringComparison.OrdinalIgnoreCase)) return true;
+            if (s is "0" || s.Equals("false", StringComparison.OrdinalIgnoreCase) || s.Equals("no", StringComparison.OrdinalIgnoreCase)) return false;
+            throw new FormatException($"[GlobalConfig.csv] '{k}': expected bool (0/1/true/false), got '{s}'.");
+        }
         TEnum EnumVal<TEnum>(string k, TEnum def) where TEnum : struct, Enum
         {
             if (!map.TryGetValue(k, out var s) || string.IsNullOrEmpty(s)) return def;
@@ -436,6 +443,17 @@ public sealed class GameConfigStore : IDisposable
             AlchemyDefaultQty = Int("AlchemyDefaultQty", d.AlchemyDefaultQty),
             AlchemyDefaultConfirmSkill = Int("AlchemyDefaultConfirmSkill", d.AlchemyDefaultConfirmSkill),
             RecipeUnlockMode = EnumVal("RecipeUnlockMode", d.RecipeUnlockMode),
+            AlchemySpoonMultiplier = Int("AlchemySpoonMultiplier", d.AlchemySpoonMultiplier),
+            AlchemyMaxQuality = Int("AlchemyMaxQuality", d.AlchemyMaxQuality),
+            AlchemyUseMasterExp = Bool("AlchemyUseMasterExp", d.AlchemyUseMasterExp),
+            AlchemyUseMasterEtherCost = Bool("AlchemyUseMasterEtherCost", d.AlchemyUseMasterEtherCost),
+            AlchemyGreatSuccessRate = Int("AlchemyGreatSuccessRate", d.AlchemyGreatSuccessRate),
+            AlchemyGreatSuccessBonusLe59 = Int("AlchemyGreatSuccessBonusLe59", d.AlchemyGreatSuccessBonusLe59),
+            AlchemyGreatSuccessBonusLe79 = Int("AlchemyGreatSuccessBonusLe79", d.AlchemyGreatSuccessBonusLe79),
+            AlchemyGreatSuccessBonusGe80 = Int("AlchemyGreatSuccessBonusGe80", d.AlchemyGreatSuccessBonusGe80),
+            AlchemyEnableTraitRankUp = Bool("AlchemyEnableTraitRankUp", d.AlchemyEnableTraitRankUp),
+            AlchemyRankUp3MatMinLv = Int("AlchemyRankUp3MatMinLv", d.AlchemyRankUp3MatMinLv),
+            AlchemyEnableTraitCombo = Bool("AlchemyEnableTraitCombo", d.AlchemyEnableTraitCombo),
 
             ForgeMag = Dbl("ForgeMag", d.ForgeMag),
             ForgeExpPerMaterial = Int("ForgeExpPerMaterial", d.ForgeExpPerMaterial),
@@ -489,6 +507,10 @@ public sealed class GameConfigStore : IDisposable
             EnemyGoldChestTraitChancePowder = Int("EnemyGoldChestTraitChancePowder", d.EnemyGoldChestTraitChancePowder),
             EnemyWoodChestPowderBonus = Int("EnemyWoodChestPowderBonus", d.EnemyWoodChestPowderBonus),
             EnemyGoldChestPowderBonus = Int("EnemyGoldChestPowderBonus", d.EnemyGoldChestPowderBonus),
+            BattleExpUpMaxBonusRate = Dbl("BattleExpUpMaxBonusRate", d.BattleExpUpMaxBonusRate),
+            BattleExpUpMinBonus = Int("BattleExpUpMinBonus", d.BattleExpUpMinBonus),
+            StealEtherRate = Dbl("StealEtherRate", d.StealEtherRate),
+            StealEtherMinAmount = Int("StealEtherMinAmount", d.StealEtherMinAmount),
 
             TreasureMaxSlots = Int("TreasureMaxSlots", d.TreasureMaxSlots),
             TreasureTimeScale = Dbl("TreasureTimeScale", d.TreasureTimeScale)

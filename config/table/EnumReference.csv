@@ -172,3 +172,12 @@ HuntSuccessTier,2,GreatSuccess,Đại thành công (Rate * BNS)
 HuntSuccessTier,3,SuperSuccess,Siêu đại thành công (Super Rate)
 StorageKind,1,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (com/ruck/Show & com/ruck/Enlarge)
 StorageKind,2,Container,Kho chứa đồ tại Học viện mở sau Chương 5 (com/container/Show & com/container/Enlarge)
+SkillEffectKind,0,None,Không có hiệu ứng bị động
+SkillEffectKind,101,StatusFix,eSTATUS_FIX — Cộng thẳng chỉ số cơ bản trên trang bị (client xử lý qua TRT)
+SkillEffectKind,102,StatusRate,eSTATUS_RATE — Cộng % chỉ số trên trang bị
+SkillEffectKind,103,DamageRate,eDAMAGE_RATE — Tăng % sát thương kỹ năng (client xử lý qua TRT)
+SkillEffectKind,117,StealEther,eSTEAL_ETHER — Trộm Ether từ quái vật khi đánh thường (スティール USSKL)
+SkillEffectKind,118,TreasureAdd,eTREASURE_ADD — Nhân đôi rương drop trận thường không phải Boss (トレジャーハント/さがしもの USSKL)
+SkillEffectKind,127,QualityUp,eQUALITY_UP — Tăng phẩm chất nguyên liệu khi đặt trong MAT điều chế (品質上昇/調合品質上昇)
+SkillEffectKind,181,BattleExpUp,eBATTLE_EXP_UP — Tăng % EXP nhận được sau trận đấu (戦闘経験値増加/若き秀才の手腕 USSKL)
+SkillEffectKind,201,Composite,eCOMPOSITE — Trait tổ hợp ghép nhiều chỉ số từ combSkillList (vd 物理・攻防強化)

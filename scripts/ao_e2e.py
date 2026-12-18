@@ -270,6 +270,10 @@ def cmd_start(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
 
+    # Ensure frida-server daemon is running inside MuMu before spawning Frida hook
+    _adb_cmd(cfg, "shell", "su -c 'pidof frida-server || nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'")
+    time.sleep(0.5)
+
     # Clear logcat & launch logcat watcher
     _adb_cmd(cfg, "logcat", "-c")
     logcat_path = log_dir / "logcat.txt"

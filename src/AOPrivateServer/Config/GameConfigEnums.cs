@@ -312,3 +312,16 @@ public enum AoStorageKind
     Rucksack = 1,
     Container = 2
 }
+
+public enum AoSkillEffectKind
+{
+    None = 0,
+    StatusFix = 101,
+    StatusRate = 102,
+    DamageRate = 103,
+    StealEther = 117,
+    TreasureAdd = 118,
+    QualityUp = 127,
+    BattleExpUp = 181,
+    Composite = 201
+}

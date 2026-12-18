@@ -2,7 +2,7 @@
 name: ao-bundle-builder
 description: >-
   Modify, incrementally build (--only), and structurally verify custom UnityFS
-  AssetBundles in E:\PostGitHub\AOPrivateServer\CustomBundles using UnityPy.
+  AssetBundles in CustomBundles\ using UnityPy.
   Use whenever editing scripts/build_tutorial_bundles.py, ADV/SpawnList/MapArea
   bundles, UI prefabs (00_Field_Title), Particle FX (fx_aura_*), voices, BGM, or icons.
 ---
@@ -16,7 +16,7 @@ Use this skill automatically whenever editing [scripts/build_tutorial_bundles.py
 Never rebuild all `5,069` bundles (`~57s`) when modifying 1–2 categories! Use `--only`:
 
 ```powershell
-python E:\PostGitHub\AOPrivateServer\scripts\build_tutorial_bundles.py --only field_title,fx
+python scripts\build_tutorial_bundles.py --only field_title,fx
 ```
 
 Valid `--only` groups: `chara_icon`, `adv`, `texture`, `still`, `field_title`, `spawn99`, `map99`, `spawn01`, `map01`, `townmap01`, `fx`, `voice`, `bgm`, `icon`, `all`.
@@ -34,7 +34,7 @@ When `--only` is not `all`, existing entries in `CustomBundles\custom_manifest.j
 ## 3. Mandatory UnityPy Structural Validation (Before MuMu Test)
 
 ```powershell
-python E:\PostGitHub\AOPrivateServer\.agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known
+python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known
 ```
 
 All manifest MD5/sizes and regression checks on `00_field_title.dat`, `fx_aura_0001.dat`, `spawnlist_99_001.dat`, and `maparea_99_001.dat` must return exit code `0`.

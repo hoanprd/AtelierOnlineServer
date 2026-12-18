@@ -400,3 +400,62 @@
   - `品質上限突破`: Gọi `POST /aoserver/nat/api/home/forge/quality/Summary` (`HTTP 200`, `0` `[CATCH-ALL]`).
   - `装備強化`: Chọn `冒険者の衣服` (`QTY=50`) hiển thị chính xác `Lv 1/30 (あと 10)` và `品質 50 (あと 3,794)`.
   - `AO E2E AUDIT`: `Server lines=90`, `[CATCH-ALL]=0`, `HTTP 5xx=0`, `Server Ex=0`, `Unity/Fatal Err=0`, `Frida Patch OK=True`.
+
+---
+
+## 15. Hoàn Thiện Passive Hậu Chiến (`USSKL`/`SKL`) & Điều Chế Giả Kim Chuẩn OG JP `v3.15.3` (2026-12-18)
+
+> **Trạng thái:** **HOÀN TẤT PASSIVE HẬU CHIẾN (`181`/`117`/`118`) + ĐIỀU CHẾ GIẢ KIM (`/alchemy/{PickTrait,Confirm,Alter}`) + AUTO-MIGRATE `"alchemy_exn_v1"`, TIER-1 `SmokeTest PASS=107, FAIL=0` (`0` Warning/Error, `CatchAllCount=0`, `34` bảng CSV), TIER-2 LIVE MUMU 12 (`[AUDIT] rc=0`).** Save `ao_private.db` (`229,376 B`, `sha256: 0A8D30DA45...CCE6E8ED`) được khôi phục nguyên vẹn từng byte; chưa commit/push Git.
+
+### 1. Kết Quả Đối Chiếu OG & Vấn Đề Kỹ Thuật Đã Xử Lý
+1. **Passive Hậu Chiến (`APIBattleFinish.Request.USSKL` -> `BattleFinish.SKL`):**
+   - Đối chiếu `exportAOJP.c` & `BattleResultInfo__Init`:
+     - `181 (0xb5) eBATTLE_EXP_UP`: Client hiển thị toast khi `skill.category < 1` (passive nhân vật như `413601` ネルケ / `418001` ライザ; trait trang bị `1039xx` `cat=35` vẫn cộng thưởng EXP ngầm). Áp dụng **thuần `Math.Floor`** theo chốt người dùng (`baseExp * rate < 1` -> `0`).
+     - `117 (0x75) eSTEAL_ETHER`: Client chỉ lấy tối đa `1` lần trộm mỗi quái; áp dụng **50% lượng Ether quái rơi (tối thiểu 5/quái)** theo chốt người dùng.
+     - `118 (0x76) eTREASURE_ADD`: Client nhân đôi hiển thị bằng `RemoveRange(DR.Length / 2, DR.Length / 2)` và gắn nhãn `x2`, do đó server chỉ nhân đôi rương rơi thường trên trận **không phải Boss (`IsBoss == false`)** khi có ít nhất 1 `118` hợp lệ (không stack), xuất đúng `2*N` item khớp `DR` & `INV_ADD`.
+   - Ngăn spoofing: Server dựng map quyền sở hữu thực từ `EQU` (`TRT` + `SPC` theo ngưỡng `QTY`) & `chara.json` (`GetCharaSkillLookup()`, loại trừ skill bị `OverrideId` thay thế) trên các thành viên thuộc `FRM`, kiểm tra cả loại skill lẫn số bản sao cho phép.
+2. **Hệ Thống Điều Chế (`調合` — `/alchemy/{PickTrait,Confirm,Alter}`):**
+   - *Cạm bẫy chống crash (`AlterExecuteWindow__UpdateConfirm` & `AlterCandidateSkillItem__Init`):* Client kiểm `if (TRC != null && TRC.Length < 2)` rồi đọc ngay `TRC[0]` và gọi `float.Parse(LWP)`. Bắt buộc trả **`TRC = null`** (tuyệt đối không trả `[]`) khi không có trait kế thừa hợp lệ, đồng thời luôn format `LWP` dạng `"1"` / `"0.5"` / `"0.333"` theo `CultureInfo.InvariantCulture`.
+   - *Phẩm chất & `品質上昇 (127)`:* Chỉ cộng hiệu ứng `127` từ các ô **`MAT`** (`※特性継承枠に設定しても品質は上がりません`), bỏ qua ô `FREE`. Đại Thành Công (`GRT = 1`) tỉ lệ `20%` (tắt trong Tutorial `TUTO.DF > 0`) cộng chuẩn OG (`<=59 -> +15`, `60..79 -> +10`, `>=80 -> +5`, trần `100`, không nhân EXP).
+   - *Kế thừa, Tăng bậc & Tổ hợp Trait:* Khi dùng ô `FREE` tương thích -> `100%` (`LW=1` `確定`) hoặc `50%/50%` nếu đủ điều kiện nâng bậc/tổ hợp; khi chỉ có `MAT` -> trọng số theo số lần xuất hiện, nâng bậc `2/3` vs `1/3` (`66.7%`/`33.3%`, cần `3` phôi từ `Lv13+`), và tự kích hoạt `10` công thức tổ hợp `category=7` trong `skill.json`. Phí Muỗng Tiên trong điều chế là **`1x` (`skillLV * rarity`)** khớp `AlterExecuteWindow__OnExtraMaterialChange` (khác `2x` ở `特性変更`).
+   - *Thang EXP Giả kim:* Dùng `ALT.EXP` từ `item.json` cùng thang **`EXN = LV * 20`** theo chốt người dùng, kèm migration `"alchemy_exn_v1"` nâng `EXN` của save `サイファ` từ `21 -> 140` mà giữ nguyên `LV = 7` (clamp `EXP`).
+   - *Lưu ý khi kiểm thử live:* MuMu E2E cần bật sẵn `frida-server` trong container (`/data/local/tmp/frida-server -D`), đóng popup `Mission` (`908, 56`) lẫn `News WebView` (`932, 26`) trước khi mở `Menu`, và dùng đúng `スキル強化 Lv1` trên công thức trang bị nếu muốn kiểm nhánh `TRC != null` (vì trait trang bị `InventoryKind=0` bị lọc khỏi vật phẩm tiêu hao như `ぷにボール`, giúp xác nhận nhánh `TRC=null` thực tế trên client).
+
+### 2. Các Thay Đổi Đã Thực Hiện
+1. **CSV Config & Enum ([GameConfigEnums.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs), [GlobalConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GlobalConfig.csv), [EnumReference.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnumReference.csv), [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md)):**
+   - Thêm enum `AoSkillEffectKind` (`None=0, StatusFix=101, StatusRate=102, DamageRate=103, StealEther=117, TreasureAdd=118, QualityUp=127, BattleExpUp=181, Composite=201`).
+   - Cập nhật `InitAlchemyExn=20`, `AlchemyNextExpMultiplier=20` và thêm `AlchemySpoonMultiplier=1`, `AlchemyMaxQuality=100`, `AlchemyUseMasterExp=1`, `AlchemyUseMasterEtherCost=1`, `AlchemyGreatSuccessRate=20`, `AlchemyGreatSuccessBonus*`, `AlchemyEnableTraitRankUp=1`, `AlchemyRankUp3MatMinLv=13`, `AlchemyEnableTraitCombo=1`, `BattleExpUpMaxBonusRate=2.0`, `BattleExpUpMinBonus=0`, `StealEtherRate=0.5`, `StealEtherMinAmount=5`.
+2. **Master Caches, DTO & Migration ([TutorialAndFieldModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Protocol/TutorialAndFieldModels.cs), [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs), [PlayerStateService.Enhance.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Enhance.cs)):**
+   - Đổi `AlchemyConfirmItemData.TRC` thành nullable `CandidateSkillData[]?`.
+   - Mở rộng `ItemMasterData` (`AltCst/AltLv/AltExp/RecipeMaterials/SpcSkills`), hợp nhất `SkillMasterLookup` (`ById`, `ByFamilyLv`, `EquipValidIds`, `ComboRules`), thêm `GetCharaSkillLookup()`, và thêm migration `"alchemy_exn_v1"`.
+3. **Passive Hậu Chiến & Điều Chế ([PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs), [BattleEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/BattleEndpoints.cs), [PlayerStateService.AlchemyAndShop.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.AlchemyAndShop.cs), [AlchemyAndShopEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/AlchemyAndShopEndpoints.cs)):**
+   - Triển khai `EvaluateBattleFinishPassivesLocked` và cập nhật log `HandleBattleFinish`.
+   - Triển khai `PickAlchemyTrait`, `IsTraitCompatibleForRecipe`, `EvaluateAlchemyLocked`, cập nhật `ConfirmAlchemy` & `ExecuteAlchemy`, và nối đủ 3 route `/alchemy/{PickTrait,Confirm,Alter}`.
+4. **Kiểm Thử ([tests/AOPrivateServer.SmokeTest/Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs)):**
+   - Bổ sung Suite `8A–8F` kiểm đầy đủ `181` (floor + stack + anti-spoof), `117` (steal 1 lần/quái), `118` (nhân đôi drop thường & bỏ qua Boss), `/alchemy/PickTrait`, `/alchemy/Confirm` (`TRC=null`, `100105` `MAT` vs `FREE`, lọc consumable vs trung gian, RankUp `0.667`/`0.333` & `0.5`/`0.5`, Combo `102202`, `FREE` `確定`, `EQU`), `/alchemy/Alter` (Ether/Spoon/EXP/ERROR guards) và migration `"alchemy_exn_v1"`.
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:**
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build`: **`Summary: PASS=107, FAIL=0 (13.81s)`**, `CatchAllCount == 0`.
+  - `python scripts\ao_e2e.py checkpoints`: Đã cập nhật cả `4` checkpoint trong [tests/checkpoints/](file:///e:/PostGitHub/AOPrivateServer/tests/checkpoints/).
+- **Tầng 2 Live MuMu 12 (bản sao `ao_private.db`, đã hoàn nguyên từng byte):**
+  - `HomeEnter` -> `サイファ` (`錬金 Lv 7`, thanh EXP khớp `EXN=140`) -> `Menu -> 調合 -> アイテム -> ぷにボール`:
+    - `Recipe` & `Confirm` mở `AlterExecuteWindow` với `TRC=null` (`特性: なし`, `獲得 Pt 16`, `80` Ether, `0` crash Unity).
+    - `PickTrait -> アイテム／材料` chọn `折れた棒` (`スキル強化 Lv1`, `1` Muỗng) -> `Confirm` cập nhật slot `1/1` kèm `1` Muỗng -> `Alter` thực thi thành công (`ERR=0, GRT=0, QTY=31, TRT=0, ALC=Lv7(17/140)`), trừ `-1 Spoon` (`6->5`) và `-80 Ether` (`11,550->11,470`).
+  - `AO E2E AUDIT`: `Server lines=107`, `[CATCH-ALL]=0`, `HTTP 5xx=0`, `Server Ex=0`, `Unity/Fatal Err=0`, `Frida Patch OK=True`.
+- **Save & Git:** Save `ao_private.db` (`229,376 B`, `sha256: 0A8D30DA45B0B42235C34FCF0E82696F0B73A8F3C1ACE664D2E1ED97CCE6E8ED`) giữ nguyên vẹn; chưa `git commit`/`git push`.
+
+---
+
+## 16. Nghiệm Thu & Cập Nhật Rules / Skills / Hook (`/learn` — 2026-12-18 Tối)
+
+- **Đã áp dụng theo phê duyệt của người dùng (`7` mục chính + `2` mở rộng kỹ thuật):**
+  1. [AGENTS.md](file:///e:/PostGitHub/AOPrivateServer/AGENTS.md) (`11,352` bytes < `24,000` bytes): Thêm `§4 mục 9` cấm tự bịa dữ liệu Server-Only, bắt buộc phân tách `[Xác minh OG]` vs `[Thiếu Data OG / Server-Only]` trong `/plan`, và xác minh Quirk APK gốc trước khi vá/hook.
+  2. [ao-og-research/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-og-research/SKILL.md): Bổ sung quy tắc split multi-token CamelCase (`APIBase.GetActionName()`), kiểm `null` vs `[]` & `Parse` (`PresentListItem`, `AlterExecuteWindow`), kiểm bundle trước khi tải, **OG Data Provenance Matrix**, và **OG Client Quirk Check**.
+  3. [ao-server-implement/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/SKILL.md): Đồng bộ danh sách Models/Endpoints/Partials hiện hành, nhắc chuẩn Server-Only CSV và Idempotent Legacy Save Migration (`AppliedMigrations`), dẫn chiếu `#1–#32`.
+  4. [protocol_pitfalls.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/references/protocol_pitfalls.md): Bổ sung `10` cạm bẫy `#23–#32` (`SpawnList >= 100_000_000`, `PresentListItem.Init` `1:1`, `BattleFinish` `INV_ADD == DR`, `INV.EQU`, `home/gate/Info INV`, `TimeMask12` & gender armor, `OverwritePickTrait` anti-freeze, `/forge/quality/*` & `Lv50`, `Confirm` `TRC=null` / `品質上昇` `MAT`-only / `1x` Spoon, passive `181`/`117`/`118`).
+  5. [ao-mumu-e2e-test/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-mumu-e2e-test/SKILL.md) & [mumu_coords.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-mumu-e2e-test/references/mumu_coords.md): Gỡ đường dẫn `E:\PostGitHub\AOPrivateServer\`, chuẩn hóa quy trình test trên bản sao DB (`--checkpoint <copy>` + SHA-256), `--reset-area-title`, `Frida Patch OK`, sửa tọa độ `Menu (480, 514)`, đóng `Mission`/`News WebView`, `調合`, và lưu ý `adb` PATH.
+  6. [ao_hook.py](file:///e:/PostGitHub/AOPrivateServer/.agents/hooks/ao_hook.py): Mở rộng regex tự động định tuyến cho cường hóa, điều chế, passive, trait, daily, treasure, grow, túi/kho, spawn, level, csv/config/migration.
+  7. **Mở rộng kỹ thuật:** Bổ sung tự động bật `frida-server` trong [ao_e2e.py](file:///e:/PostGitHub/AOPrivateServer/scripts/ao_e2e.py) `cmd_start`, và gỡ đường dẫn `E:\PostGitHub\AOPrivateServer\` trong [ao-bundle-builder/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-bundle-builder/SKILL.md).
+- **Kiểm chứng:** `python -m py_compile .agents\hooks\ao_hook.py scripts\ao_e2e.py` (`exit 0`), kiểm tra `ao_hook.py` cả `pre-invocation` (khớp đúng JSON skill cho `cường hóa trang bị`, `passive 181`, `thêm cột csv vào GlobalConfig`, `spawn fairy land`) lẫn `pre-tool` (`deny` xóa `Caches`), `AGENTS.md` `11,352` bytes, `0` đường dẫn `E:\PostGitHub\AOPrivateServer\` còn sót trong 3 file skill/coords; chưa `git commit`/`git push`.

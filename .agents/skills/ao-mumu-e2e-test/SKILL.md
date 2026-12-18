@@ -21,43 +21,46 @@ description: >-
 
 ### A. Quick Built-In Scenario
 ```powershell
-python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py run smoke_login
+python scripts\ao_e2e.py run smoke_login
 ```
 Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`, `side_quest_verify`.
 
 ### B. Custom Targeted Feature Verification
 1. **(If checkpoints missing or outdated)** Generate clean DB checkpoints:
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py checkpoints
+   python scripts\ao_e2e.py checkpoints
    ```
    Checkpoints available:
    - `00_fresh_newgame` (CharaCreate + `00_Field_Title` Academy Splash)
    - `01_field_tutorial_area99` (Area 99 Puni/Wolf Tutorial)
    - `02_post_ch1_albus` (Ch.1 clear, Gate 1 stamped, Area 1 ready, `妖精の粉`, Gacha/Shop equip)
    - `03_female_newgame` (Female `GEN=2` rookie parity)
-2. **Start synchronized daemon** (automatically backs up user's active DB to `tests/e2e_run/ao_private.db.pre_e2e.bak`, sets `adb reverse`/`forward`, clears `logcat`, starts server & Frida):
+2. **Start synchronized daemon** (ensures `frida-server` is running inside MuMu, backs up user's active DB to `tests/e2e_run/ao_private.db.pre_e2e.bak` when `--checkpoint` is provided, backs up `PlayerPrefs`, sets `adb reverse`/`forward`, clears `logcat`, starts server & Frida):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py start --checkpoint 02_post_ch1_albus
+   python scripts\ao_e2e.py start --checkpoint 02_post_ch1_albus
    ```
+   - **Pre-flight `frida-server` check:** `ao_e2e.cmd_start` starts `frida-server` automatically via `ao_e2e.load_settings()["AdbExePath"]` (`su -c 'pidof frida-server || nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'`). Never invoke raw `adb` from shell PATH; always resolve via `AdbExePath`.
+   - **Testing on a copy of the user's real save (`ao_private.db`):** Copy `ao_private.db` to a temp path (e.g. `tests/e2e_run/cypha_e2e_copy.db`) and pass it via `--checkpoint <copy_path>` — `ao_e2e.py start` ONLY creates `ao_private.db.pre_e2e.bak` and backs up Android `PlayerPrefs` when `--checkpoint` is provided! Record `Get-FileHash -Algorithm SHA256` on `ao_private.db` before and after `stop --restore-db` to guarantee byte-for-byte preservation.
+   - **Area Splash re-test (`ViArea`):** Client caches seen Area titles in Android `PlayerPrefs` (`ViArea`). Use `--reset-area-title <AreaId>` (or `python scripts\ao_e2e.py reset-area-title <AreaId>`) when testing first-visit area splashes without losing user prefs (`stop --restore-db` restores `PlayerPrefs` automatically).
 3. **Sync on Server API Events** (exact sync, zero guesswork):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py wait-api "\[RESP\] HomeEnter" --timeout 75 --from-start
+   python scripts\ao_e2e.py wait-api "\[RESP\] HomeEnter" --timeout 75 --from-start
    ```
 4. **Automate Real-Time ATB Battles** (never pause mid-battle to inspect PNGs!):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py battle-auto --timeout 90
+   python scripts\ao_e2e.py battle-auto --timeout 90
    ```
 5. **Capture ONLY 1–4 Keyframe Proof PNGs** (binary-safe `exec-out screencap -p`):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py cap tests\e2e_run\proof.png
+   python scripts\ao_e2e.py cap tests\e2e_run\proof.png
    ```
-6. **Mandatory Automated Log Audit** (`0 [CATCH-ALL]`, `0` HTTP 5xx, `0` Unity Exceptions):
+6. **Mandatory Automated Log Audit** (`0 [CATCH-ALL]`, `0` HTTP 5xx, `0` Unity Exceptions, `Frida Patch OK : True`):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py audit
+   python scripts\ao_e2e.py audit
    ```
 7. **Mandatory Clean Teardown** (always restore active DB unless intentionally keeping test state):
    ```powershell
-   python E:\PostGitHub\AOPrivateServer\scripts\ao_e2e.py stop --restore-db
+   python scripts\ao_e2e.py stop --restore-db
    ```
 
 ## 3. Scripted Execution & Windows Process Pitfalls

@@ -840,7 +840,7 @@ public class AlchemyConfirmItemData
     [Key(0)] public long ID { get; set; }
     [Key(1)] public int DF { get; set; }
     [Key(2)] public int QTY { get; set; }
-    [Key(3)] public CandidateSkillData[] TRC { get; set; } = [];
+    [Key(3)] public CandidateSkillData[]? TRC { get; set; }
     [Key(4)] public ItemParamData EQU { get; set; } = new();
 }
 

@@ -13,20 +13,21 @@ Before writing code, ensure a Spec Contract exists via the [ao-og-research](../a
 
 ## 1. Where New Code Belongs (Modular Rules)
 
-- **Protocol Models:** `src\AOPrivateServer\Protocol\` (`CommonModels.cs`, `AcademyModels.cs`, `TutorialAndFieldModels.cs`, or a clean new `<Domain>Models.cs`).
+- **Protocol Models:** `src\AOPrivateServer\Protocol\` (`CommonModels.cs`, `AcademyModels.cs`, `TutorialAndFieldModels.cs`, `GrowModels.cs`, `HuntModels.cs`, or a clean new `<Domain>Models.cs`).
 - **Config Engine & Enums:** `src\AOPrivateServer\Config\` (`GameConfigEnums.cs` for strongly-typed config enums, `GameConfigModels.cs`, `GameConfigStore.cs`, `CsvTableReader.cs`, `AoPathResolver.cs`).
 - **Data Config Tables:** `config\table\*.csv` (UTF-8 BOM, `,`, 2 header rows, leading `//` column) + `config\master_override\*.csv` (client+server MasterData overrides) + update `config\table\EnumReference.csv` and `config\README.md` whenever adding new enums/tables.
-- **HTTP Endpoints:** Map routes in `src\AOPrivateServer\Endpoints\<Domain>Endpoints.cs` (`AuthAndHomeEndpoints`, `FieldAndDungeonEndpoints`, `BattleEndpoints`, `AlchemyAndShopEndpoints`, `QuestAndPartyEndpoints`).
+- **HTTP Endpoints:** Map routes in `src\AOPrivateServer\Endpoints\<Domain>Endpoints.cs` (`AuthAndHomeEndpoints`, `FieldAndDungeonEndpoints`, `BattleEndpoints`, `AlchemyAndShopEndpoints`, `QuestAndPartyEndpoints`, `GrowEndpoints`, `TreasureHuntEndpoints`).
   - **NEVER** add routes back into `Program.cs` (must stay a minimal bootstrap calling `AoServerApp.Build(args)`).
   - Use `ctx.Log(...)` so Tier-1 tests can silence verbose logs while live runs preserve full request/response telemetry.
-- **Game State & Logic:** Put domain logic inside the matching partial class `src\AOPrivateServer\Game\PlayerStateService.<Domain>.cs` (`.cs` Core, `.Field.cs`, `.Battle.cs`, `.AlchemyAndShop.cs`, `.Quest.cs`, `.Equipment.cs`).
+- **Game State & Logic:** Put domain logic inside the matching partial class `src\AOPrivateServer\Game\PlayerStateService.<Domain>.cs` (`.cs` Core, `.Field.cs`, `.Battle.cs`, `.AlchemyAndShop.cs`, `.Quest.cs`, `.Equipment.cs`, `.Degree.cs`, `.Grow.cs`, `.DailyMission.cs`, `.Treasure.cs`, `.Enhance.cs`).
 
 ## 2. Protocol & Gameplay Rules
 
 1. **0-Based MessagePack Arrays:** Every DTO `[Key(0..N)]` must match base-class fields FIRST, then derived fields in exact declaration order from `exportAOJP.c` (`*Formatter__Serialize`/`__Deserialize`).
-2. **Nullable Request Optional Arrays / Non-Null Client Fields:** Check [protocol_pitfalls.md](./references/protocol_pitfalls.md) before touching `PTY`, `INV`, `QST`, `GT`, `REG`, or `HomeEnter`.
-3. **OG Data Only:** Never invent placeholder item/enemy/quest IDs. Pull from MasterData / `atelier_online_data_unpack`.
+2. **Nullable Request Optional Arrays / Non-Null Client Fields:** Check [protocol_pitfalls.md](./references/protocol_pitfalls.md) (`#1–#32`) before touching `PTY`, `INV`, `QST`, `GT`, `REG`, or `HomeEnter`.
+3. **OG Data Only & Honest Server-Only Configs:** Never invent placeholder item/enemy/quest IDs, and never silently fabricate missing OG tables/constants. Pull verified data from MasterData / `atelier_online_data_unpack`; any user-approved server-only constant MUST live in `config/table/*.csv` with a clear Vietnamese comment noting it is configurable.
    - Note: New Game rookie outfit before Academy enrollment is `30029999`; Academy uniforms `30020001`/`30020002` unlock via progression.
+   - **Idempotent Legacy Save Migration:** Whenever changing persisted state invariants (equipment ownership, `QTEXP`/`LVCAP`, `ALC.EXN`, `NEW` flags, `BAL`, Presents), add a named one-time migration token to `PlayerGameState.AppliedMigrations` in `GetOrLoadLocked` (and pre-mark it in `CreateInitialState`), preserving player progress/items and locking a migration test in `AOPrivateServer.SmokeTest`.
 4. **Data-Driven Sync (Source + Config):** Never hardcode new gameplay tables (drops, zones, quests, companions, shops, gacha, recipes, stats) in C#. Extend existing `config\table\*.csv` for new content, or add new CSV + C# enum (`GameConfigEnums.cs`) + `GameConfigModels`/`GameConfigStore` wiring (preserving auto-compile to `config\compiled\game_config.json` & `FileSystemWatcher` hot-reload) for new features.
 5. **Portable Paths Only:** Never hardcode machine-local drive paths (`E:\...`) in Git-tracked C#, JSON, or scripts; resolve via `AoPathResolver` + `appsettings.json` / gitignored `appsettings.Local.json`.
 6. **Update Tier-1 SmokeTest:** Whenever adding a new endpoint, protocol field, quest, mechanic, or CSV table/enum/override, add an assertion in `tests\AOPrivateServer.SmokeTest\Program.cs`!

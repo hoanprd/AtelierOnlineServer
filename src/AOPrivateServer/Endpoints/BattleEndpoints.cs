@@ -51,7 +51,7 @@ public static class BattleEndpoints
             var dropSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
-            ctx.Log($"    [RESP] BattleFinish (BT={parsed?.BT}, KD={parsed?.KD?.Length ?? 0}) -> EXP={data.EXP}, AET={data.AET}, DR={data.DR.Length} [{dropSummary}], QST.ACH={data.QST.ACH.Length}");
+            ctx.Log($"    [RESP] BattleFinish (BT={parsed?.BT}, KD={parsed?.KD?.Length ?? 0}, USSKL={parsed?.USSKL?.Count ?? 0}) -> EXP={data.EXP}, AET={data.AET}, DR={data.DR.Length} [{dropSummary}], SKL={data.SKL.Count}, QST.ACH={data.QST.ACH.Length}");
             return AoEndpointContext.MsgPackResult(new BattleFinishResponse
             {
                 ERR = 0,

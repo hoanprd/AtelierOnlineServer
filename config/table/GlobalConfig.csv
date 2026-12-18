@@ -34,12 +34,23 @@ Social,MaxFriends,Giới hạn số bạn bè tối đa (FriendLimit.FRND),50
 Social,MaxIgnore,Giới hạn danh sách chặn tối đa (FriendLimit.IGNR),50
 Social,MaxRecent,Giới hạn danh sách gặp gần đây (FriendLimit.RCNT),30
 Alchemy,InitAlchemyLv,Cấp giả kim khởi đầu của tài khoản mới,1
-Alchemy,InitAlchemyExn,EXP giả kim cần để lên cấp 2 lúc mới tạo,3
-Alchemy,AlchemyExpPerCraft,EXP giả kim nhận được mỗi lần điều chế thành công,2
-Alchemy,AlchemyNextExpMultiplier,Công thức EXN lên cấp giả kim tiếp theo = LV * hệ số này,3
-Alchemy,AlchemyDefaultQty,Phẩm chất mặc định của vật phẩm tạo ra khi xác nhận/điều chế,50
-Alchemy,AlchemyDefaultConfirmSkill,SkillDF mặc định hiển thị trong AlchemyConfirm.TRC,300102
+Alchemy,InitAlchemyExn,EXP giả kim cần để lên cấp 2 lúc mới tạo (EXN = LV * 20),20
+Alchemy,AlchemyExpPerCraft,EXP giả kim dự phòng nếu công thức không có ALT.EXP trong item.json,2
+Alchemy,AlchemyNextExpMultiplier,Công thức EXN lên cấp giả kim tiếp theo = LV * hệ số này (20),20
+Alchemy,AlchemyDefaultQty,Phẩm chất mặc định khi gọi điều chế không truyền nguyên liệu MAT,50
+Alchemy,AlchemyDefaultConfirmSkill,SkillDF mặc định dự phòng nếu thiếu skill.json,300102
 Alchemy,RecipeUnlockMode,Chế độ tự mở công thức giả kim khi nhặt đủ nguyên liệu (Disabled=0/AllMaterials=1/AnyMaterial=2),AllMaterials
+Alchemy,AlchemySpoonMultiplier,Hệ số nhân chi phí Muỗng Tiên (DF=4) khi kế thừa Trait ở 調合 = skillLV * rarity * hệ số này (chuẩn OG = 1),1
+Alchemy,AlchemyMaxQuality,Giới hạn phẩm chất tối đa khi điều chế (chuẩn OG = 100),100
+Alchemy,AlchemyUseMasterExp,Bật (1) dùng ALT.EXP thật từ item.json; tắt (0) dùng AlchemyExpPerCraft,1
+Alchemy,AlchemyUseMasterEtherCost,Bật (1) trừ Ether theo ALT.CST trong item.json; tắt (0) miễn phí Ether điều chế,1
+Alchemy,AlchemyGreatSuccessRate,Tỉ lệ (%) Đại Thành Công (GRT=1) khi điều chế ngoài Tutorial (chốt = 20%),20
+Alchemy,AlchemyGreatSuccessBonusLe59,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 1..59 (chuẩn OG = +15),15
+Alchemy,AlchemyGreatSuccessBonusLe79,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 60..79 (chuẩn OG = +10),10
+Alchemy,AlchemyGreatSuccessBonusGe80,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 80..100 (chuẩn OG = +5),5
+Alchemy,AlchemyEnableTraitRankUp,Bật (1) tiến hóa cấp Trait (+1 Lv EV=1) khi đủ 2 (hoặc 3 từ Lv13+) nguyên liệu trùng Trait theo chuẩn OG,1
+Alchemy,AlchemyRankUp3MatMinLv,Cấp Trait tối thiểu yêu cầu 3 nguyên liệu trùng Trait để Rank Up thay vì 2 (chuẩn OG = Lv13),13
+Alchemy,AlchemyEnableTraitCombo,Bật (1) ghép 10 họ Trait tổ hợp (cat=7 từ combSkillList skill.json) khi đủ nguyên liệu thành phần,1
 Forge,ForgeMag,Hệ số hiển thị trong Forge Info (INFO.MAG),1.0
 Forge,ForgeExpPerMaterial,EXP cộng thêm cho trang bị với mỗi nguyên liệu cường hóa (30),30
 Forge,ForgeDefaultLvCap,Giới hạn cấp cường hóa tối thiểu khi mở Forge/Quality (25),25
@@ -90,5 +101,9 @@ Battle,EnemyGoldChestTraitChance,Tỉ lệ (%) rương vàng của quái có Tra
 Battle,EnemyGoldChestTraitChancePowder,Tỉ lệ (%) rương vàng của quái có Trait khi đang buff Bột tiên,80
 Battle,EnemyWoodChestPowderBonus,Điểm phẩm chất cộng thêm cho rương gỗ quái khi dùng Bột tiên,20
 Battle,EnemyGoldChestPowderBonus,Điểm phẩm chất cộng thêm cho rương vàng quái khi dùng Bột tiên,15
+Battle,BattleExpUpMaxBonusRate,Trần tổng hệ số (+) EXP thưởng từ các skill 181 戦闘経験値増加 / 若き秀才の手腕,2.0
+Battle,BattleExpUpMinBonus,Sàn EXP thưởng tối thiểu nếu baseExp > 0 && rate > 0 (0 = thuần Math.Floor theo chốt 1A),0
+Battle,StealEtherRate,Tỉ lệ Ether trộm được so với Ether rớt của quái bị skill 117 スティール (chốt = 0.5),0.5
+Battle,StealEtherMinAmount,Lượng Ether trộm tối thiểu mỗi quái bị skill 117 スティール (chốt = 5),5
 Treasure,TreasureMaxSlots,Số lượng đội Thám hiểm (トレジャー) tối đa hoạt động song song (mặc định OG = 3),3
 Treasure,TreasureTimeScale,Hệ số nhân thời gian thám hiểm (1.0 = chuẩn OG; giảm vd 0.05 để test nhanh),1.0

@@ -32,16 +32,25 @@ Use this skill automatically whenever analyzing a game mechanic, new chapter (Ch
 Before writing server or bundle code, produce this concrete contract from verified source output (never from memory):
 
 1. **Exact HTTP Route & Case:** Check `APIBase.GetActionName()` behavior (all tokens lowercased except the last action token; check for duplicate PascalCase/lowercase aliases).
+   - Watch out for multi-word camelCase splits: `APIForgeQualitySummary` splits into `/forge/quality/Summary` (NOT `/forge/QualitySummary`)! Verify the exact string constructed in `APIBase.GetActionName()` / `exportAOJP.c`.
 2. **Request & Response MessagePack 0-Based Schema:**
    - Base class `[Key(0..k)]` FIRST, then subclass keys!
    - Fixed array lengths (e.g., `CD_V` length `9`) & `[IgnoreMember]` fields (e.g., `PossessionInfo.CNT`).
 3. **Client Caller Audit (Anti-NRE Check):**
    - Run `re_lookup.py callers <FieldOrType>` on `E:\PostGitHub\AO\Assets\Scripts` AND `dump.cs`.
    - Identify every field the client dereferences without a null-check (like `PartyMember.ROLE.ROLETYPE`, `HomeGachaBadgeInfo.GI`, `HuntStatusData.STS`, `UserInfo.URL = ""`).
+   - **CRITICAL `null` vs Empty Array `[]` & Parse Audit:** Check whether the client tests `arr != null` then immediately indexes `arr[0]` without checking `Length > 0` (e.g. `PresentListItem.Init` `CHR[0]`, `AlterExecuteWindow.UpdateConfirm` `TRC[0]`), or calls `float.Parse` / `DateTime.Parse` on strings (`LWP`, `QuestBase.TL`). When true, return `null` (never `[]`) or valid formatted strings!
+   - **Asset Completeness Check:** If a response triggers client `AssetBundleManager.IsLoad` without `ExistVersionInfo` guard (e.g. `BAL` -> `SkillCinema_*`, ADV voices -> `Sound/Vo/ADV/*`), verify the exact bundle path exists in `version.dat` / PC `Caches` / `CustomBundles`.
 4. **OG MasterData & Progression Gating:**
    - Exact IDs from `master/*.json` (items, enemies, skills, charas, quests, gates, areas) — NEVER placeholder IDs.
    - Exact unlock triggers & tutorial flags (`eTutorial` in `dump.cs`), ensuring content beyond the active story chapter stays properly gated until earned.
 5. **Client Deltas Expected:** Specify which common response blocks (`PTY`, `INV`, `INV_ADD`, `QST`, `WTH`, `GT`, `REG`, `ALC`, `PNT`, `TUTO`) the client `PostProcess` consumes.
+6. **OG Data Provenance Matrix (Mandatory — Zero Fabrication):**
+   - Explicitly classify every table, formula, spawn, level, drop pool, and constant into:
+     - **Verified OG (Client/MasterData/Video):** Cite exact file & symbol/ID.
+     - **Server-Only / Missing OG Data:** Explicitly flag `[THIẾU DATA OG / SERVER-ONLY]` whenever the 5+3 sources do NOT contain authoritative values (e.g. per-spot field enemy levels, server RNG rates, unshipped backend formulas). NEVER fabricate approximations disguised as OG; present concrete CSV-configurable options for user sign-off.
+7. **OG Client Quirk Check (Before Patching):**
+   - When investigating a visual/UI/rule anomaly, verify in `exportAOJP.c` / `master/*.json` whether it is original JP APK behavior (e.g. `#3EFFCF` Ether lerp color, `136/136` unisex hats, `未開放` quest ribbon before list rebuild). Report binary proof and let the user choose whether to preserve OG or patch.
 
 
 ## Cross-System Regression Impact Audit (Mandatory)

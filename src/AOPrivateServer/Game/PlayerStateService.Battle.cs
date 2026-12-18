@@ -489,13 +489,20 @@ public sealed partial class PlayerStateService
             var addedItems = new List<InventoryInfoData>();
             var questRewardAdded = new List<InventoryInfoData>();
             var dropRefs = new List<DropItemInfoData>();
+            var regularChestDrops = new List<(ActiveBattleEnemy Killed, InventoryInfoData Item)>();
+            var enemyEtherByNo = new Dictionary<int, int>();
             var changedQuests = new List<QuestDetailData>();
+            var isBossBattle = false;
             var gainedExp = 0;
             var gainedEther = 0;
 
             foreach (var killed in killedEnemies)
             {
                 var hasEnemyMaster = GetEnemyLookup().ByDf.TryGetValue(killed.EnemyDf, out var em);
+                if (hasEnemyMaster && em is not null && em.IsBoss)
+                {
+                    isBossBattle = true;
+                }
                 var eKind = hasEnemyMaster && em is not null && em.Kind > 0 ? em.Kind : killed.EnemyDf / 100;
                 if (eKind > 0)
                 {
@@ -504,8 +511,10 @@ public sealed partial class PlayerStateService
                 var perExp = hasEnemyMaster && em is not null && em.Spec.TryGetValue("EXP", out var expCurve)
                     ? Math.Max(1, expCurve.Eval(killed.Level))
                     : Math.Max(1, killed.Level);
+                var perEther = Math.Max(g.BattleEtherBase, g.BattleEtherBase + killed.Level * g.BattleEtherPerLv);
+                enemyEtherByNo[killed.No] = perEther;
                 gainedExp += perExp;
-                gainedEther += Math.Max(g.BattleEtherBase, g.BattleEtherBase + killed.Level * g.BattleEtherPerLv);
+                gainedEther += perEther;
 
                 var qDrop = snap.QuestEnemySpawns.FirstOrDefault(r =>
                     r.EnemyDf == killed.EnemyDf
@@ -543,9 +552,22 @@ public sealed partial class PlayerStateService
                     s.Inventory.RCK.Add(dropItem);
                     addedItems.Add(dropItem);
                     dropRefs.Add(new DropItemInfoData { NO = killed.No, ID = dropItem.ID });
+                    regularChestDrops.Add((killed, dropItem));
                     TryAdvanceGatherQuestLocked(acc, s, dropDf, changedQuests, questRewardAdded);
                 }
             }
+
+            var sklEffects = EvaluateBattleFinishPassivesLocked(
+                acc, s, req, snap,
+                isBossBattle,
+                enemyEtherByNo,
+                regularChestDrops,
+                addedItems,
+                questRewardAdded,
+                dropRefs,
+                changedQuests,
+                ref gainedExp,
+                ref gainedEther);
 
             AddWealthLocked(s, df: 2, delta: gainedEther);
 
@@ -630,11 +652,233 @@ public sealed partial class PlayerStateService
                 PT = [.. ptResults],
                 ENS_UP = spotNo > 0 ? [new BattleFinishEnemySpotData { NO = spotNo, RP = string.Empty, KILL = 1 }] : [],
                 QST = new BattleFinishUpdateQuestData { ACH = [.. achieves] },
-                SKL = [],
+                SKL = sklEffects,
                 MRS = new BattleFinishMiniRankingScoreData()
             };
             return (data, MakeInvAdd([.. addedItems]), (anyPartyChanged || questRewardAdded.Count > 0) ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
         }
+    }
+
+    private List<BattleFinishSkillEffectData> EvaluateBattleFinishPassivesLocked(
+        PlayerAccount acc,
+        PlayerGameState s,
+        BattleFinishRequest? req,
+        GameConfigSnapshot snap,
+        bool isBossBattle,
+        Dictionary<int, int> enemyEtherByNo,
+        List<(ActiveBattleEnemy Killed, InventoryInfoData Item)> regularChestDrops,
+        List<InventoryInfoData> addedItems,
+        List<InventoryInfoData> questRewardAdded,
+        List<DropItemInfoData> dropRefs,
+        List<QuestDetailData> changedQuests,
+        ref int gainedExp,
+        ref int gainedEther)
+    {
+        var result = new List<BattleFinishSkillEffectData>();
+        if (req?.USSKL is not { Count: > 0 })
+        {
+            return result;
+        }
+
+        var g = snap.Global;
+        var skillLookup = GetSkillMasterLookup();
+        var itemMasters = GetItemMasterLookup().ByDf;
+        var charaSkills = GetCharaSkillLookup();
+        var itemById = BuildItemLookupLocked(s);
+        var activeDfs = (s.Party.FRM ?? []).Select(f => f.DF).ToHashSet();
+        var mmbs = s.Party.MMB ?? [];
+
+        // Build authoritative map: charaDf -> (skillDf -> max allowed stack count from EQU + SPC + chara passives)
+        var ownedCountsByChara = new Dictionary<int, Dictionary<int, int>>();
+        foreach (var mmb in mmbs)
+        {
+            if (!activeDfs.Contains(mmb.DF)) continue;
+            var counts = new Dictionary<int, int>();
+
+            if (mmb.EQU is not null)
+            {
+                var eqIds = new HashSet<long>();
+                if (mmb.EQU.HD > 0) eqIds.Add(mmb.EQU.HD);
+                if (mmb.EQU.WR > 0) eqIds.Add(mmb.EQU.WR);
+                if (mmb.EQU.WL > 0) eqIds.Add(mmb.EQU.WL);
+                if (mmb.EQU.BD > 0) eqIds.Add(mmb.EQU.BD);
+                foreach (var ac in mmb.EQU.AC ?? [])
+                {
+                    if (ac.ID > 0) eqIds.Add(ac.ID);
+                }
+
+                foreach (var eqId in eqIds)
+                {
+                    if (!itemById.TryGetValue(eqId, out var eqItem)) continue;
+                    if (eqItem.TRT > 0)
+                    {
+                        counts[eqItem.TRT] = counts.GetValueOrDefault(eqItem.TRT, 0) + 1;
+                    }
+                    if (itemMasters.TryGetValue(eqItem.DF, out var master) && master.SpcSkills.Length > 0)
+                    {
+                        var bestTier = master.SpcSkills
+                            .Where(t => t.Thr <= eqItem.QTY)
+                            .OrderByDescending(t => t.Thr)
+                            .FirstOrDefault();
+                        if (bestTier.SkillDfs is { Length: > 0 })
+                        {
+                            foreach (var sdf in bestTier.SkillDfs)
+                            {
+                                counts[sdf] = counts.GetValueOrDefault(sdf, 0) + 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (charaSkills.TryGetValue(mmb.DF, out var cSkills))
+            {
+                var unlocked = cSkills.Where(cs => mmb.LV >= cs.UnlockLv).Select(cs => cs.SkillDf).ToList();
+                var overridden = new HashSet<int>();
+                foreach (var sdf in unlocked)
+                {
+                    if (skillLookup.ById.TryGetValue(sdf, out var meta) && meta.OverrideId > 0)
+                    {
+                        overridden.Add(meta.OverrideId);
+                    }
+                }
+                foreach (var sdf in unlocked)
+                {
+                    if (!overridden.Contains(sdf))
+                    {
+                        counts[sdf] = counts.GetValueOrDefault(sdf, 0) + 1;
+                    }
+                }
+            }
+
+            ownedCountsByChara[mmb.DF] = counts;
+        }
+
+        bool TryConsumeOwnedSkill(int charaDf, int skillDf, Dictionary<(int CharaDf, int SkillDf), int> used, bool countLimited)
+        {
+            if (!ownedCountsByChara.TryGetValue(charaDf, out var owned) || !owned.TryGetValue(skillDf, out var maxCount) || maxCount <= 0)
+            {
+                return false;
+            }
+            if (!countLimited) return true;
+            var cur = used.GetValueOrDefault((charaDf, skillDf), 0);
+            if (cur >= maxCount) return false;
+            used[(charaDf, skillDf)] = cur + 1;
+            return true;
+        }
+
+        // 1) 181 eBATTLE_EXP_UP
+        var expUsedCounts = new Dictionary<(int CharaDf, int SkillDf), int>();
+        var rawExpRate = 0.0;
+        var expEntries = new List<(int CharaDf, int SkillDf)>();
+        var seenExpSklKeys = new HashSet<(int CharaDf, int SkillDf)>();
+        foreach (var u in req.USSKL)
+        {
+            if (!skillLookup.ById.TryGetValue(u.SKILLDF, out var sk) || sk.Effect != (int)AoSkillEffectKind.BattleExpUp)
+            {
+                continue;
+            }
+            if (!TryConsumeOwnedSkill(u.CHARADF, u.SKILLDF, expUsedCounts, countLimited: true))
+            {
+                continue;
+            }
+            rawExpRate += Math.Max(0.0, sk.EffectValue);
+            if (seenExpSklKeys.Add((u.CHARADF, u.SKILLDF)))
+            {
+                expEntries.Add((u.CHARADF, u.SKILLDF));
+            }
+        }
+        if (expEntries.Count > 0)
+        {
+            var baseExp = gainedExp;
+            var totalRate = Math.Min(Math.Max(0.0, g.BattleExpUpMaxBonusRate), rawExpRate);
+            var rawBonus = (int)Math.Floor(baseExp * totalRate);
+            var expBonus = (baseExp > 0 && totalRate > 0.0)
+                ? Math.Max(Math.Max(0, g.BattleExpUpMinBonus), rawBonus)
+                : 0;
+            gainedExp = baseExp + expBonus;
+            foreach (var (charaDf, skillDf) in expEntries)
+            {
+                result.Add(new BattleFinishSkillEffectData
+                {
+                    CHARADF = charaDf,
+                    SKILLDF = skillDf,
+                    EFF = new BattleFinishData { EXP = expBonus }
+                });
+            }
+        }
+
+        // 2) 117 eSTEAL_ETHER (max 1 steal per enemy across battle)
+        var stolenEnemyNos = new HashSet<int>();
+        var stealDummyUsed = new Dictionary<(int CharaDf, int SkillDf), int>();
+        foreach (var u in req.USSKL)
+        {
+            if (!skillLookup.ById.TryGetValue(u.SKILLDF, out var sk) || sk.Effect != (int)AoSkillEffectKind.StealEther)
+            {
+                continue;
+            }
+            if (!TryConsumeOwnedSkill(u.CHARADF, u.SKILLDF, stealDummyUsed, countLimited: false))
+            {
+                continue;
+            }
+            var stolenTotal = 0;
+            foreach (var eno in u.ENMTGT?.NO ?? [])
+            {
+                if (!enemyEtherByNo.TryGetValue(eno, out var enemyEth) || !stolenEnemyNos.Add(eno))
+                {
+                    continue;
+                }
+                var amt = Math.Max(Math.Max(1, g.StealEtherMinAmount), (int)Math.Floor(enemyEth * Math.Max(0.0, g.StealEtherRate)));
+                stolenTotal += amt;
+            }
+            if (stolenTotal > 0)
+            {
+                gainedEther += stolenTotal;
+                result.Add(new BattleFinishSkillEffectData
+                {
+                    CHARADF = u.CHARADF,
+                    SKILLDF = u.SKILLDF,
+                    EFF = new BattleFinishData { AET = stolenTotal }
+                });
+            }
+        }
+
+        // 3) 118 eTREASURE_ADD (non-Boss only, non-stacking; duplicates regularChestDrops -> DR.Length == 2*N for BattleResultInfo.Init)
+        if (!isBossBattle && regularChestDrops.Count > 0 && dropRefs.Count == regularChestDrops.Count)
+        {
+            var treasureDummyUsed = new Dictionary<(int CharaDf, int SkillDf), int>();
+            foreach (var u in req.USSKL)
+            {
+                if (!skillLookup.ById.TryGetValue(u.SKILLDF, out var sk) || sk.Effect != (int)AoSkillEffectKind.TreasureAdd)
+                {
+                    continue;
+                }
+                if (!TryConsumeOwnedSkill(u.CHARADF, u.SKILLDF, treasureDummyUsed, countLimited: false))
+                {
+                    continue;
+                }
+
+                s.Inventory.RCK ??= [];
+                foreach (var (killed, origItem) in regularChestDrops)
+                {
+                    var dupItem = CreateInventoryItem(++s.NextItemId, origItem.DF, origItem.CATEG, qty: origItem.QTY, plc: 2, trt: origItem.TRT);
+                    s.Inventory.RCK.Add(dupItem);
+                    addedItems.Add(dupItem);
+                    dropRefs.Add(new DropItemInfoData { NO = killed.No, ID = dupItem.ID });
+                    TryAdvanceGatherQuestLocked(acc, s, dupItem.DF, changedQuests, questRewardAdded);
+                }
+
+                result.Add(new BattleFinishSkillEffectData
+                {
+                    CHARADF = u.CHARADF,
+                    SKILLDF = u.SKILLDF,
+                    EFF = new BattleFinishData()
+                });
+                break; // Never stack eTREASURE_ADD
+            }
+        }
+
+        return result;
     }
 
     public InventoryListData ConsumeBattleItems(PlayerAccount acc, BattleUseItemRequest[]? used)

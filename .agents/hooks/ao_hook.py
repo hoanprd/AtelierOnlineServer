@@ -30,7 +30,11 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"cot truyen|cốt truyện|chiêu mộ|chieu mo|recruit|sorel|anise|cresson|angelica|"
             r"bergamot|og|ban goc|bản gốc|chuẩn gốc|chuan goc|data nguon|data nguồn|master\s*data|"
             r"ghidra|exportaojp|dump\.cs|formatter|key\(|field\s*flow|client\s*flow|drop\s*pool|"
-            r"ty le|tỷ lệ|công thức|cong thuc|gacha|alchemy|gia kim|giả kim|shop|dungeon)",
+            r"ty le|tỷ lệ|công thức|cong thuc|gacha|alchemy|gia kim|giả kim|điều chế|dieu che|"
+            r"shop|dungeon|cường hóa|cuong hoa|enhance|forge|respire|overwrite|limit\s*flood|"
+            r"trait|đặc tính|dac tinh|passive|skill|kỹ năng|ky nang|equip|trang bị|trang bi|"
+            r"daily|mission|treasure|hunt|raid|grow|tăng trưởng|tang truong|kho đồ|túi đồ|"
+            r"container|ruck|spawn|level|cấp độ|cap do|fairy\s*land|妖精郷)",
             re.IGNORECASE,
         ),
     ),
@@ -40,7 +44,9 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"(endpoint|api|route|server|playerstateservice|starterstatebuilder|protocol|"
             r"messagepack|msgpack|sqlite|ao_private\.db|c#|dotnet|smoke\s*test|smoketest|"
-            r"catch-all|response|request|trien khai|triển khai|code|fix\s*bug|sua loi|sửa lỗi)",
+            r"catch-all|response|request|trien khai|triển khai|code|fix\s*bug|sua loi|sửa lỗi|"
+            r"csv|config|enum|globalconfig|migrate|migration|cường hóa|cuong hoa|điều chế|dieu che|"
+            r"passive|trait|daily|treasure|túi đồ|kho đồ)",
             re.IGNORECASE,
         ),
     ),

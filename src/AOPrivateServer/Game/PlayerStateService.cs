@@ -94,7 +94,29 @@ public sealed partial class PlayerStateService
         string Name,
         Dictionary<int, int> EquipGenderFlags,
         Dictionary<string, FormulaCurve> EquCurves,
-        int Fire, int Water, int Wind, int Earth, int Light, int Dark);
+        int Fire, int Water, int Wind, int Earth, int Light, int Dark,
+        int AltCst, int AltLv, int AltExp,
+        (int Df, int NeedCount)[] RecipeMaterials,
+        (int Thr, int[] SkillDfs)[] SpcSkills);
+
+    private sealed record SkillMasterMeta(
+        int Id,
+        int Effect,
+        double EffectValue,
+        int SkillLv,
+        int Rarity,
+        int Category,
+        int InventoryKind,
+        int OverrideId,
+        string Name);
+
+    private sealed record ComboTraitRule(int ResultFamily, int[] RequiredComponentFamilies);
+
+    private sealed record SkillMasterLookup(
+        Dictionary<int, SkillMasterMeta> ById,
+        Dictionary<(int Family, int Lv), int> ByFamilyLv,
+        int[] EquipValidIds,
+        List<ComboTraitRule> ComboRules);
 
     private sealed record EnemyMasterData(
         int Df,
@@ -131,7 +153,8 @@ public sealed partial class PlayerStateService
     private Dictionary<int, (int Level, int[] Items)>? _areaDetailLookupCache;
     private (Dictionary<int, ItemMasterData> ByDf, Dictionary<string, int> NameToDf)? _itemMasterLookupCache;
     private Dictionary<int, (int Gen, HashSet<int> WeaponGens)>? _charaWeaponLookupCache;
-    private Dictionary<(int Family, int Lv), int>? _traitIdLookupCache;
+    private Dictionary<int, (int SkillDf, int UnlockLv)[]>? _charaSkillLookupCache;
+    private SkillMasterLookup? _skillMasterLookupCache;
     private (Dictionary<int, (int SkillLv, int Rarity, int Category, bool IsEquipValid)> ById, int[] EquipValidIds)? _traitMetaCache;
     private Dictionary<int, string>? _gateNameLookupCache;
     private Dictionary<int, string>? _wealthNameLookupCache;
@@ -185,7 +208,8 @@ public sealed partial class PlayerStateService
             _masterQuestCatalog = null;
             _masterRecipeCatalog = null;
             _charaMasterLookup = null;
-            _traitIdLookupCache = null;
+            _charaSkillLookupCache = null;
+            _skillMasterLookupCache = null;
             _traitMetaCache = null;
         }
         _spawnTemplateCache.Clear();
@@ -472,7 +496,50 @@ public sealed partial class PlayerStateService
                             if (elmEl.TryGetProperty("DARK", out var vDa) && vDa.TryGetInt32(out var ivDa)) dark = ivDa;
                         }
 
-                        byDf[df] = new ItemMasterData(df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves, fire, water, wind, earth, light, dark);
+                        int altCst = 0, altLv = 0, altExp = 0;
+                        if (el.TryGetProperty("ALT", out var altEl) && altEl.ValueKind == JsonValueKind.Object)
+                        {
+                            if (altEl.TryGetProperty("CST", out var cEl) && cEl.TryGetInt32(out var cVal)) altCst = cVal;
+                            if (altEl.TryGetProperty("LV", out var lEl) && lEl.TryGetInt32(out var lVal)) altLv = lVal;
+                            if (altEl.TryGetProperty("EXP", out var eEl) && eEl.TryGetInt32(out var eVal)) altExp = eVal;
+                        }
+
+                        var rspMats = new List<(int Df, int NeedCount)>();
+                        if (el.TryGetProperty("RSP", out var rspEl) && rspEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var re in rspEl.EnumerateArray())
+                            {
+                                var rDf = re.TryGetProperty("DF", out var rdfEl) && rdfEl.TryGetInt32(out var rdfVal) ? rdfVal : 0;
+                                var rNc = re.TryGetProperty("NC", out var rncEl) && rncEl.TryGetInt32(out var rncVal) ? Math.Max(1, rncVal) : 1;
+                                if (rDf > 0) rspMats.Add((rDf, rNc));
+                            }
+                        }
+
+                        var spcList = new List<(int Thr, int[] SkillDfs)>();
+                        if (el.TryGetProperty("SPC", out var spcEl) && spcEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var se in spcEl.EnumerateArray())
+                            {
+                                var thr = se.TryGetProperty("THR", out var thrEl) && thrEl.TryGetInt32(out var thrVal) ? thrVal : 0;
+                                var sDfs = new List<int>();
+                                if (se.TryGetProperty("SKILL", out var skArr) && skArr.ValueKind == JsonValueKind.Array)
+                                {
+                                    foreach (var sk in skArr.EnumerateArray())
+                                    {
+                                        if (sk.TryGetProperty("DF", out var sdEl) && sdEl.TryGetInt32(out var sdVal) && sdVal > 0)
+                                        {
+                                            sDfs.Add(sdVal);
+                                        }
+                                    }
+                                }
+                                if (sDfs.Count > 0) spcList.Add((thr, [.. sDfs]));
+                            }
+                        }
+
+                        byDf[df] = new ItemMasterData(
+                            df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves,
+                            fire, water, wind, earth, light, dark,
+                            altCst, altLv, altExp, [.. rspMats], [.. spcList]);
                         if (!string.IsNullOrEmpty(name) && !nameToDf.ContainsKey(name))
                         {
                             nameToDf[name] = df;
@@ -540,18 +607,18 @@ public sealed partial class PlayerStateService
         return map;
     }
 
-    private Dictionary<(int Family, int Lv), int> GetTraitIdLookup()
+    private Dictionary<int, (int SkillDf, int UnlockLv)[]> GetCharaSkillLookup()
     {
         lock (_masterLock)
         {
-            return _traitIdLookupCache ??= LoadTraitIdLookup();
+            return _charaSkillLookupCache ??= LoadCharaSkillLookup();
         }
     }
 
-    private Dictionary<(int Family, int Lv), int> LoadTraitIdLookup()
+    private Dictionary<int, (int SkillDf, int UnlockLv)[]> LoadCharaSkillLookup()
     {
-        var map = new Dictionary<(int Family, int Lv), int>();
-        var path = MasterFile("skill.json");
+        var map = new Dictionary<int, (int SkillDf, int UnlockLv)[]>();
+        var path = MasterFile("chara.json");
         if (!File.Exists(path)) return map;
         try
         {
@@ -559,21 +626,111 @@ public sealed partial class PlayerStateService
             if (!doc.RootElement.TryGetProperty("m_vList", out var list)) return map;
             foreach (var el in list.EnumerateArray())
             {
-                if (!el.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id)) continue;
-                if (id is < 100000 or >= 120000) continue;
-                var lv = el.TryGetProperty("skillLV", out var lvEl) && lvEl.TryGetInt32(out var lvv) ? lvv : 0;
-                if (lv >= 1)
+                if (!el.TryGetProperty("DF", out var dfEl) || !dfEl.TryGetInt32(out var df) || df <= 0) continue;
+                var skills = new List<(int SkillDf, int UnlockLv)>();
+                if (el.TryGetProperty("SKILL", out var skArr) && skArr.ValueKind == JsonValueKind.Array)
                 {
-                    map[(id / 100, lv)] = id;
+                    foreach (var s in skArr.EnumerateArray())
+                    {
+                        var sDf = s.TryGetProperty("DF", out var sdfEl) && sdfEl.TryGetInt32(out var sdfv) ? sdfv : 0;
+                        var lv = s.TryGetProperty("LV", out var lvEl) && lvEl.TryGetInt32(out var lvv) ? lvv : 0;
+                        if (sDf > 0) skills.Add((sDf, lv));
+                    }
                 }
+                map[df] = [.. skills];
             }
         }
         catch { }
         return map;
     }
 
+    private SkillMasterLookup GetSkillMasterLookup()
+    {
+        lock (_masterLock)
+        {
+            return _skillMasterLookupCache ??= LoadSkillMasterLookup();
+        }
+    }
+
+    private SkillMasterLookup LoadSkillMasterLookup()
+    {
+        var byId = new Dictionary<int, SkillMasterMeta>();
+        var byFamilyLv = new Dictionary<(int Family, int Lv), int>();
+        var equipValidIds = new List<int>();
+        var comboRules = new List<ComboTraitRule>();
+        var seenComboFamilies = new HashSet<int>();
+        var path = MasterFile("skill.json");
+        if (File.Exists(path))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                var catKind = new Dictionary<int, int>();
+                if (doc.RootElement.TryGetProperty("CategoryList", out var catList) && catList.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var ce in catList.EnumerateArray())
+                    {
+                        var cid = ce.TryGetProperty("iID", out var idEl) && idEl.TryGetInt32(out var iv) ? iv : 0;
+                        var kind = ce.TryGetProperty("iInventoryKind", out var kEl) && kEl.TryGetInt32(out var kv) ? kv : -1;
+                        if (cid > 0) catKind[cid] = kind;
+                    }
+                }
+
+                if (doc.RootElement.TryGetProperty("m_vList", out var list) && list.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in list.EnumerateArray())
+                    {
+                        if (!el.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id) || id <= 0) continue;
+                        var effect = el.TryGetProperty("effect", out var effEl) && effEl.TryGetInt32(out var effv) ? effv : 0;
+                        var effectVal = el.TryGetProperty("effectValue", out var evEl) && evEl.TryGetDouble(out var evv) ? evv : 0.0;
+                        var skillLv = el.TryGetProperty("skillLV", out var lvEl) && lvEl.TryGetInt32(out var lvv) ? lvv : 0;
+                        var rarity = el.TryGetProperty("rarity", out var rEl) && rEl.TryGetInt32(out var rv) ? Math.Max(1, rv) : 1;
+                        var category = el.TryGetProperty("category", out var cEl) && cEl.TryGetInt32(out var cv) ? cv : 0;
+                        var overrideId = el.TryGetProperty("overrideID", out var ovEl) && ovEl.TryGetInt32(out var ovv) ? ovv : 0;
+                        var name = el.TryGetProperty("name", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
+                        var invKind = category > 0 && catKind.TryGetValue(category, out var kVal) ? kVal : -1;
+
+                        byId[id] = new SkillMasterMeta(id, effect, effectVal, skillLv, rarity, category, invKind, overrideId, name);
+                        if (invKind == 0 && skillLv > 0) equipValidIds.Add(id);
+                        if (id is >= 100000 and < 120000 && skillLv >= 1)
+                        {
+                            byFamilyLv[(id / 100, skillLv)] = id;
+                        }
+
+                        if (category == 7 && skillLv == 1
+                            && el.TryGetProperty("combSkillList", out var combArr) && combArr.ValueKind == JsonValueKind.Array)
+                        {
+                            var compFamilies = new List<int>();
+                            foreach (var ce in combArr.EnumerateArray())
+                            {
+                                var compId = ce.TryGetProperty("id", out var cidEl) && cidEl.TryGetInt32(out var cidv) ? cidv : 0;
+                                if (compId >= 100000)
+                                {
+                                    var fam = compId / 100;
+                                    if (!compFamilies.Contains(fam)) compFamilies.Add(fam);
+                                }
+                            }
+                            if (compFamilies.Count >= 2 && seenComboFamilies.Add(id / 100))
+                            {
+                                comboRules.Add(new ComboTraitRule(id / 100, [.. compFamilies]));
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (equipValidIds.Count == 0)
+        {
+            equipValidIds.AddRange(Config.Global.OverwriteEnabledTraits);
+        }
+        equipValidIds.Sort();
+        return new SkillMasterLookup(byId, byFamilyLv, [.. equipValidIds], comboRules);
+    }
+
     private int ResolveTraitId(int family, int lv) =>
-        GetTraitIdLookup().TryGetValue((family, Math.Clamp(lv, 1, 15)), out var id) ? id : 0;
+        GetSkillMasterLookup().ByFamilyLv.TryGetValue((family, Math.Clamp(lv, 1, 15)), out var id) ? id : 0;
 
     private static int PickWeightedId((int Id, int Weight)[] pool, int fallback = 0)
     {
@@ -744,6 +901,7 @@ public sealed partial class PlayerStateService
         ReconcileQuestsAndDegreesLocked(starter);
         starter.AppliedMigrations.Add("companion_rookie_v1");
         starter.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
+        starter.AppliedMigrations.Add("alchemy_exn_v1");
         return starter;
     }
 
@@ -965,6 +1123,17 @@ public sealed partial class PlayerStateService
                             }
                         }
                         loaded.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
+                        equipOrExpPatched = true;
+                    }
+                    if (!loaded.AppliedMigrations.Contains("alchemy_exn_v1"))
+                    {
+                        loaded.Alchemy ??= StarterStateBuilder.BuildAlchemy(snap);
+                        loaded.Alchemy.LV = Math.Max(1, loaded.Alchemy.LV);
+                        var expectedExn = Math.Max(1, loaded.Alchemy.LV * Math.Max(1, snap.Global.AlchemyNextExpMultiplier));
+                        loaded.Alchemy.EXN = expectedExn;
+                        loaded.Alchemy.EXB = 0;
+                        loaded.Alchemy.EXP = Math.Clamp(loaded.Alchemy.EXP, 0, Math.Max(0, expectedExn - 1));
+                        loaded.AppliedMigrations.Add("alchemy_exn_v1");
                         equipOrExpPatched = true;
                     }
                     if (EnsureAllMembersBlazeArtsLocked(loaded))

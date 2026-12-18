@@ -160,7 +160,7 @@ public static class AlchemyAndShopEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.ConfirmAlchemy(parsed)
+                API = stateSvc.ConfirmAlchemy(account, parsed)
             });
         }
         app.MapPost("/aoserver/nat/api/home/alchemy/Confirm", HandleAlchemyConfirm);
@@ -174,13 +174,15 @@ public static class AlchemyAndShopEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, alc, invAdd, _, qst, wth) = stateSvc.ExecuteAlchemy(account, parsed);
+            var (err, pop, data, alc, invAdd, fullInv, qst, wth) = stateSvc.ExecuteAlchemy(account, parsed);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             var tuto = StarterStateBuilder.BuildTutorialStatusList(db.GetCompletedTutorialDfs(account.Id), skipForceTutorial, ctx.ConfigStore.Current);
-            ctx.Log($"    [RESP] AlchemyAlter (DF={parsed?.DF}, TUTO={parsed?.TUTO?.DF}) -> ALC=Lv{alc.LV}({alc.EXP}/{alc.EXN}), crafted={invAdd.RCK?.FirstOrDefault()?.DF}");
+            var crafted = err == 0 ? invAdd.RCK?.FirstOrDefault() : null;
+            ctx.Log($"    [RESP] AlchemyAlter (DF={parsed?.DF}, FREE={parsed?.FREE}, TUTO={parsed?.TUTO?.DF}) -> ERR={err}, GRT={data.GRT}, QTY={crafted?.QTY}, TRT={crafted?.TRT}, ALC=Lv{alc.LV}({alc.EXP}/{alc.EXN}), crafted={crafted?.DF}");
             return AoEndpointContext.MsgPackResult(new AlchemyAlterResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
@@ -190,8 +192,9 @@ public static class AlchemyAndShopEndpoints
                 WTH = wth,
                 PNT = pnt,
                 DMS = dms,
-                INV_ADD = invAdd,
-                API = data
+                INV = err == 0 ? fullInv : null,
+                INV_ADD = err == 0 ? invAdd : null,
+                API = err == 0 ? data : null
             });
         }
         app.MapPost("/aoserver/nat/api/home/alchemy/Alter", HandleAlchemyAlter);
@@ -203,12 +206,15 @@ public static class AlchemyAndShopEndpoints
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (traitInv, wth) = stateSvc.PickAlchemyTrait(account);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
-                USER = AoEndpointContext.ToUserInfo(account)
+                USER = AoEndpointContext.ToUserInfo(account),
+                INV = traitInv,
+                WTH = wth
             });
         }
         app.MapPost("/aoserver/nat/api/home/alchemy/PickTrait", HandleAlchemyPickTrait);

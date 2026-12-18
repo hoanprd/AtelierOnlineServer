@@ -73,3 +73,9 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
      (b) **Auto-Migrate Save Cũ:** `GetOrLoadLocked` / `Reconcile*` dọn hoặc mở khóa save cũ an toàn mà không làm mất tiến độ hiện có;
      (c) **Ràng buộc UI Client & Bundle:** Không bỏ sót voice ADV (`SQ_*`/`CQ_*`) của các quest đang/sắp chạy khỏi `version.dat`, và ẩn/mở đúng quy tắc hiển thị chương/ổ khóa của `QuestMainListView`/`QuestListView`.
    - Mọi sửa đổi hệ thống dùng chung **bắt buộc** giữ/bổ sung assertion hồi quy trong `AOPrivateServer.SmokeTest`.
+9. **Minh Bạch Nguồn Dữ Liệu OG & Cấm Bịa Data Server-Only (Mandatory No-Fabrication & OG Quirk Policy):**
+   - **Tuyệt đối không tự bịa, đoán mò hoặc gắn nhãn "chuẩn OG"** cho bất kỳ dữ liệu/công thức/hằng số nào không tồn tại trong 5+3 nguồn đối chiếu (ví dụ: cấp độ quái từng spot trên map, pool drop ẩn, tỉ lệ RNG, đường cong EXP/phí từng server cũ đã đóng).
+   - Trong mọi bản kế hoạch (`/plan`) và báo cáo nghiên cứu, **bắt buộc phân tách rõ 2 mục**:
+     1. **`[Xác minh OG]`**: Các dữ liệu/logic đọc trực tiếp từ `exportAOJP.c`, `dump.cs`, `master/*.json`, `SpawnList`, `version.dat`, hoặc video/tư liệu OG xác thực (ghi rõ nguồn).
+     2. **`[Thiếu Data OG / Server-Only]`**: Các phần chỉ tồn tại trên server gốc đã đóng hoặc không có trong bộ unpack; trình bày rõ **thiếu gì**, **bằng chứng liên quan đang có**, **2–3 phương án đề xuất** (ưu tiên tham số hóa qua CSV `config/table/*.csv`), và **chờ người dùng chốt** trước khi code.
+   - **Xác minh Quirk APK gốc trước khi vá:** Khi người dùng báo một hiện tượng bất thường trên client (UI màu chữ, điều kiện giới tính, nhãn `未開放`...), phải kiểm tra `exportAOJP.c` & `master/*.json` trước. Nếu là hành vi/bug có sẵn của APK gốc, báo cáo bằng chứng cụ thể và hỏi người dùng muốn giữ chuẩn OG hay can thiệp patch thay vì tự ý sửa/hook.

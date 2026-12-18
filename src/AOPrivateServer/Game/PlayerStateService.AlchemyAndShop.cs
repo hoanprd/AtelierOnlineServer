@@ -1,3 +1,4 @@
+using System.Globalization;
 using AOPrivateServer.Config;
 using AOPrivateServer.Protocol;
 using AOPrivateServer.Storage;
@@ -197,49 +198,454 @@ public sealed partial class PlayerStateService
         return changed;
     }
 
-    public AlchemyConfirmData ConfirmAlchemy(AlchemyConfirmRequest? req)
+    public (InventoryListData Inv, WealthListData Wealth) PickAlchemyTrait(PlayerAccount acc)
     {
-        var g = Config.Global;
-        var recipeDf = req?.DF > 0 ? req.DF : 10490001;
-        return new AlchemyConfirmData
+        lock (_lock)
         {
-            GET = new AlchemyConfirmItemData
-            {
-                ID = 0,
-                DF = recipeDf,
-                QTY = g.AlchemyDefaultQty,
-                TRC = [new CandidateSkillData { DF = g.AlchemyDefaultConfirmSkill, LW = 0, EV = 0, LWP = string.Empty }],
-                EQU = new ItemParamData()
-            }
-        };
+            var s = GetOrLoadLocked(acc);
+            var inv = BuildFilteredInventoryViewLocked(
+                s,
+                equPred: null,
+                rckPred: it => it.TRT > 0 && it.EC == 0,
+                conPred: it => it.TRT > 0 && it.EC == 0);
+            return (inv, s.Wealth);
+        }
     }
 
-    public (AlchemyAlterData Data, AlchemyUserInfoData Alc, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta, WealthListData Wealth)
-        ExecuteAlchemy(PlayerAccount acc, AlchemyAlterRequest? req)
+    private static bool IsTraitCompatibleForRecipe(SkillMasterMeta meta, int recipeCateg)
     {
-        var g = Config.Global;
+        if (meta.SkillLv <= 0) return false;
+        if (IsEquipCategory(recipeCateg)) return meta.InventoryKind == 0;
+        if (recipeCateg is >= 12 and <= 16) return meta.InventoryKind == 1 && meta.Category != 33;
+        return meta.InventoryKind is 0 or 1;
+    }
+
+    private sealed record AlchemyEvaluation(
+        int ExpectedQty,
+        CandidateSkillData[]? Trc,
+        (int TraitId, double Weight)[] WeightedTraits,
+        ItemParamData Equ,
+        List<InventoryInfoData> MatItems,
+        InventoryInfoData? FreeItem,
+        int EtherCost,
+        int SpoonCost,
+        ItemMasterData? RecipeMaster,
+        int RecipeCategory);
+
+    private AlchemyEvaluation EvaluateAlchemyLocked(
+        PlayerGameState s,
+        int recipeDf,
+        long[] matIds,
+        long freeId,
+        GameConfigSnapshot snap)
+    {
+        var g = snap.Global;
+        var itemMasters = GetItemMasterLookup().ByDf;
+        itemMasters.TryGetValue(recipeDf, out var master);
+        var recipeCateg = master?.Categ ?? GetItemCategory(recipeDf);
+        var skillLookup = GetSkillMasterLookup();
+
+        var rckOrConById = new Dictionary<long, InventoryInfoData>();
+        foreach (var it in (s.Inventory.RCK ?? []).Concat(s.Inventory.CON ?? []))
+        {
+            if (it.ID > 0 && it.EC == 0)
+            {
+                rckOrConById[it.ID] = it;
+            }
+        }
+
+        var matItems = new List<InventoryInfoData>();
+        var seenMatIds = new HashSet<long>();
+        foreach (var id in matIds)
+        {
+            if (id <= 0 || !seenMatIds.Add(id)) continue;
+            if (rckOrConById.TryGetValue(id, out var matItem))
+            {
+                matItems.Add(matItem);
+            }
+        }
+
+        InventoryInfoData? freeItem = null;
+        if (freeId > 0 && !seenMatIds.Contains(freeId) && rckOrConById.TryGetValue(freeId, out var resolvedFree))
+        {
+            freeItem = resolvedFree;
+        }
+
+        int expectedQty;
+        if (matItems.Count == 0)
+        {
+            expectedQty = Math.Clamp(g.AlchemyDefaultQty, 1, Math.Max(1, g.AlchemyMaxQuality));
+        }
+        else
+        {
+            var avgQty = (int)Math.Floor(matItems.Average(i => (double)i.QTY));
+            var qualityUpBonus = 0;
+            // OG 品質上昇 (127) boosts quality ONLY from MAT slots, never from FREE slot.
+            foreach (var m in matItems)
+            {
+                if (m.TRT > 0
+                    && skillLookup.ById.TryGetValue(m.TRT, out var msk)
+                    && msk.Effect == (int)AoSkillEffectKind.QualityUp)
+                {
+                    qualityUpBonus += (int)Math.Round(msk.EffectValue);
+                }
+
+                if (itemMasters.TryGetValue(m.DF, out var mm) && mm.SpcSkills.Length > 0)
+                {
+                    var bestTier = mm.SpcSkills
+                        .Where(t => t.Thr <= m.QTY)
+                        .OrderByDescending(t => t.Thr)
+                        .FirstOrDefault();
+                    if (bestTier.SkillDfs is { Length: > 0 })
+                    {
+                        foreach (var sdf in bestTier.SkillDfs)
+                        {
+                            if (skillLookup.ById.TryGetValue(sdf, out var spcSk)
+                                && spcSk.Effect == (int)AoSkillEffectKind.QualityUp)
+                            {
+                                qualityUpBonus += (int)Math.Round(spcSk.EffectValue);
+                            }
+                        }
+                    }
+                }
+            }
+            expectedQty = Math.Clamp(avgQty + qualityUpBonus, 1, Math.Max(1, g.AlchemyMaxQuality));
+        }
+
+        var matCompat = new List<(InventoryInfoData Item, SkillMasterMeta Meta)>();
+        foreach (var m in matItems)
+        {
+            if (m.TRT > 0
+                && skillLookup.ById.TryGetValue(m.TRT, out var mMeta)
+                && IsTraitCompatibleForRecipe(mMeta, recipeCateg))
+            {
+                matCompat.Add((m, mMeta));
+            }
+        }
+
+        var rawEntries = new List<(int TraitId, double Weight, int Ev)>();
+        var mergedEntries = new List<(int TraitId, double Weight, int Ev)>();
+        var mergedIndex = new Dictionary<int, int>();
+
+        void AddCandidate(int traitId, double weight, int ev)
+        {
+            if (traitId <= 0 || weight <= 0.0) return;
+            rawEntries.Add((traitId, weight, ev));
+            if (mergedIndex.TryGetValue(traitId, out var idx))
+            {
+                var cur = mergedEntries[idx];
+                mergedEntries[idx] = (traitId, cur.Weight + weight, Math.Max(cur.Ev, ev));
+            }
+            else
+            {
+                mergedIndex[traitId] = mergedEntries.Count;
+                mergedEntries.Add((traitId, weight, ev));
+            }
+        }
+
+        if (freeItem is { TRT: > 0 }
+            && skillLookup.ById.TryGetValue(freeItem.TRT, out var freeMeta)
+            && IsTraitCompatibleForRecipe(freeMeta, recipeCateg))
+        {
+            var freeFam = freeMeta.Id / 100;
+            AddCandidate(freeMeta.Id, 1.0, 0);
+
+            if (g.AlchemyEnableTraitRankUp && freeMeta.SkillLv < 15)
+            {
+                var sameCount = 1 + matCompat.Count(x => x.Meta.Id == freeMeta.Id);
+                var needCount = freeMeta.SkillLv >= g.AlchemyRankUp3MatMinLv ? 3 : 2;
+                if (sameCount >= needCount)
+                {
+                    var nextId = ResolveTraitId(freeFam, freeMeta.SkillLv + 1);
+                    if (nextId > 0
+                        && skillLookup.ById.TryGetValue(nextId, out var nextMeta)
+                        && IsTraitCompatibleForRecipe(nextMeta, recipeCateg))
+                    {
+                        AddCandidate(nextId, 1.0, 1);
+                    }
+                }
+            }
+
+            if (g.AlchemyEnableTraitCombo)
+            {
+                var maxLvByFam = new Dictionary<int, int> { [freeFam] = freeMeta.SkillLv };
+                foreach (var (_, mMeta) in matCompat)
+                {
+                    var fam = mMeta.Id / 100;
+                    maxLvByFam[fam] = Math.Max(maxLvByFam.GetValueOrDefault(fam, 0), mMeta.SkillLv);
+                }
+
+                foreach (var rule in skillLookup.ComboRules)
+                {
+                    if (!rule.RequiredComponentFamilies.Contains(freeFam)
+                        || !rule.RequiredComponentFamilies.All(maxLvByFam.ContainsKey))
+                    {
+                        continue;
+                    }
+                    var comboLv = Math.Clamp(rule.RequiredComponentFamilies.Min(f => maxLvByFam[f]), 1, 15);
+                    var comboId = ResolveTraitId(rule.ResultFamily, comboLv);
+                    if (comboId > 0
+                        && !mergedIndex.ContainsKey(comboId)
+                        && skillLookup.ById.TryGetValue(comboId, out var cm)
+                        && IsTraitCompatibleForRecipe(cm, recipeCateg))
+                    {
+                        AddCandidate(comboId, 1.0, 1);
+                    }
+                }
+            }
+        }
+        else
+        {
+            foreach (var grp in matCompat.GroupBy(x => x.Meta.Id))
+            {
+                var trtId = grp.Key;
+                var firstMeta = grp.First().Meta;
+                var count = grp.Count();
+                var needCount = firstMeta.SkillLv >= g.AlchemyRankUp3MatMinLv ? 3 : 2;
+                var nextId = (g.AlchemyEnableTraitRankUp && firstMeta.SkillLv < 15 && count >= needCount)
+                    ? ResolveTraitId(trtId / 100, firstMeta.SkillLv + 1)
+                    : 0;
+                if (nextId > 0
+                    && skillLookup.ById.TryGetValue(nextId, out var nextMeta)
+                    && IsTraitCompatibleForRecipe(nextMeta, recipeCateg))
+                {
+                    AddCandidate(trtId, count * (2.0 / 3.0), 0);
+                    AddCandidate(nextId, count * (1.0 / 3.0), 1);
+                }
+                else
+                {
+                    AddCandidate(trtId, count, 0);
+                }
+            }
+
+            if (g.AlchemyEnableTraitCombo && matCompat.Count >= 2)
+            {
+                var maxLvByFam = new Dictionary<int, int>();
+                foreach (var (_, mMeta) in matCompat)
+                {
+                    var fam = mMeta.Id / 100;
+                    maxLvByFam[fam] = Math.Max(maxLvByFam.GetValueOrDefault(fam, 0), mMeta.SkillLv);
+                }
+
+                foreach (var rule in skillLookup.ComboRules)
+                {
+                    if (!rule.RequiredComponentFamilies.All(maxLvByFam.ContainsKey)) continue;
+                    var comboLv = Math.Clamp(rule.RequiredComponentFamilies.Min(f => maxLvByFam[f]), 1, 15);
+                    var comboId = ResolveTraitId(rule.ResultFamily, comboLv);
+                    if (comboId > 0
+                        && !mergedIndex.ContainsKey(comboId)
+                        && skillLookup.ById.TryGetValue(comboId, out var cm)
+                        && IsTraitCompatibleForRecipe(cm, recipeCateg))
+                    {
+                        AddCandidate(comboId, 1.0, 1);
+                    }
+                }
+            }
+        }
+
+        CandidateSkillData[]? trc = null;
+        (int TraitId, double Weight)[] weightedTraits = [];
+        if (mergedEntries.Count > 0)
+        {
+            var totalW = mergedEntries.Sum(e => e.Weight);
+            var isGuaranteed = mergedEntries.Count == 1;
+            trc = mergedEntries
+                .Select(e => new CandidateSkillData
+                {
+                    DF = e.TraitId,
+                    LW = isGuaranteed ? 1 : 0,
+                    EV = e.Ev,
+                    LWP = Math.Round(e.Weight / totalW, 3).ToString("0.###", CultureInfo.InvariantCulture)
+                })
+                .ToArray();
+            weightedTraits = mergedEntries.Select(e => (e.TraitId, e.Weight)).ToArray();
+        }
+
+        var equ = new ItemParamData();
+        if (IsEquipCategory(recipeCateg) && master is not null)
+        {
+            var qtyScale = 0.5 + Math.Clamp(expectedQty, 1, 120) / 100.0;
+            int Stat(string k) => master.EquCurves.TryGetValue(k, out var c)
+                ? (int)Math.Floor(c.Eval(1) * qtyScale)
+                : 0;
+            equ = new ItemParamData
+            {
+                SATK = Stat("SATK"),
+                SDEF = Stat("SDEF"),
+                MATK = Stat("MATK"),
+                MDEF = Stat("MDEF"),
+                SPD = Stat("SPD"),
+                SDA = Stat("SDA"),
+                LDA = Stat("LDA"),
+                QTH = Stat("QTH"),
+                DDG = Stat("DDG"),
+                SADD = Stat("SADD"),
+                RST_SLP = Stat("RST_SLP"),
+                RST_PSN = Stat("RST_PSN"),
+                RST_BRN = Stat("RST_BRN"),
+                RST_FRZ = Stat("RST_FRZ"),
+                RST_CUS = Stat("RST_CUS"),
+                RST_DRK = Stat("RST_DRK"),
+                RST_PRZ = Stat("RST_PRZ"),
+                RST_SLN = Stat("RST_SLN"),
+                RST_SLW = Stat("RST_SLW"),
+                RST_STN = Stat("RST_STN"),
+                EB = Stat("EB"),
+                ELM = new ElementPowerData
+                {
+                    FIRE = master.Fire,
+                    WATER = master.Water,
+                    WIND = master.Wind,
+                    EARTH = master.Earth,
+                    LIGHT = master.Light,
+                    DARK = master.Dark
+                }
+            };
+        }
+
+        var etherCost = g.AlchemyUseMasterEtherCost && master is not null ? Math.Max(0, master.AltCst) : 0;
+        var spoonCost = 0;
+        if (freeItem is { TRT: > 0 } && skillLookup.ById.TryGetValue(freeItem.TRT, out var fsk))
+        {
+            spoonCost = Math.Max(1, Math.Max(1, fsk.SkillLv) * Math.Max(1, fsk.Rarity) * Math.Max(1, g.AlchemySpoonMultiplier));
+        }
+
+        return new AlchemyEvaluation(
+            expectedQty, trc, weightedTraits, equ, matItems, freeItem, etherCost, spoonCost, master, recipeCateg);
+    }
+
+    private static int PickWeightedTrait((int TraitId, double Weight)[] pool)
+    {
+        if (pool.Length == 0) return 0;
+        if (pool.Length == 1) return pool[0].TraitId;
+        var totalWeight = pool.Sum(p => Math.Max(0.0, p.Weight));
+        if (totalWeight <= 0.0) return pool[0].TraitId;
+        var roll = Random.Shared.NextDouble() * totalWeight;
+        var acc = 0.0;
+        foreach (var (traitId, weight) in pool)
+        {
+            acc += Math.Max(0.0, weight);
+            if (roll <= acc) return traitId;
+        }
+        return pool[^1].TraitId;
+    }
+
+    public AlchemyConfirmData ConfirmAlchemy(PlayerAccount acc, AlchemyConfirmRequest? req)
+    {
         var recipeDf = req?.DF > 0 ? req.DF : 10490001;
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            s.Stats.TotalAlchemyCount++;
-            if (req?.MAT is { Length: > 0 })
+            var matIds = req?.MAT?.Select(m => m.ID).ToArray() ?? [];
+            var eval = EvaluateAlchemyLocked(s, recipeDf, matIds, req?.FREE ?? 0, Config);
+            return new AlchemyConfirmData
             {
-                var matIds = req.MAT.Select(m => m.ID).ToHashSet();
-                s.Inventory.CON?.RemoveAll(i => matIds.Contains(i.ID));
-                s.Inventory.RCK?.RemoveAll(i => matIds.Contains(i.ID));
-            }
-            if (req?.FREE > 0)
+                GET = new AlchemyConfirmItemData
+                {
+                    ID = 0,
+                    DF = recipeDf,
+                    QTY = eval.ExpectedQty,
+                    TRC = eval.Trc,
+                    EQU = eval.Equ
+                }
+            };
+        }
+    }
+
+    public (int Err, List<PopupInfoData>? Pop, AlchemyAlterData Data, AlchemyUserInfoData Alc, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta, WealthListData Wealth)
+        ExecuteAlchemy(PlayerAccount acc, AlchemyAlterRequest? req)
+    {
+        var recipeDf = req?.DF > 0 ? req.DF : 10490001;
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var snap = Config;
+            var g = snap.Global;
+            var isTutorial = req?.TUTO is { DF: > 0 };
+
+            var itemById = BuildItemLookupLocked(s);
+            if ((req?.MAT is { Length: > 0 } && req.MAT.Any(m => m.ID > 0 && itemById.TryGetValue(m.ID, out var it) && (it.HLD != 0 || it.EC != 0)))
+                || (req?.FREE > 0 && itemById.TryGetValue(req.FREE, out var fit) && (fit.HLD != 0 || fit.EC != 0)))
             {
-                s.Inventory.CON?.RemoveAll(i => i.ID == req.FREE);
-                s.Inventory.RCK?.RemoveAll(i => i.ID == req.FREE);
+                return (
+                    1,
+                    MakeEnhanceErrorPop("調合エラー", "保護中または装備中のアイテムは材料にできません。"),
+                    new AlchemyAlterData(),
+                    s.Alchemy,
+                    MakeInvAdd(),
+                    s.Inventory,
+                    null,
+                    s.Wealth);
             }
 
-            var categ = GetItemCategory(recipeDf);
-            var crafted = CreateInventoryItem(++s.NextItemId, recipeDf, categ, qty: g.AlchemyDefaultQty, plc: 2);
+            var matIds = req?.MAT?.Select(m => m.ID).ToArray() ?? [];
+            var eval = EvaluateAlchemyLocked(s, recipeDf, matIds, req?.FREE ?? 0, snap);
+            if (!isTutorial)
+            {
+                if (eval.EtherCost > 0 && GetWealthAmountLocked(s, (int)AoWealthType.Ether) < eval.EtherCost)
+                {
+                    return (
+                        1,
+                        MakeEnhanceErrorPop("調合エラー", "エーテルが不足しています。"),
+                        new AlchemyAlterData(),
+                        s.Alchemy,
+                        MakeInvAdd(),
+                        s.Inventory,
+                        null,
+                        s.Wealth);
+                }
+                if (eval.SpoonCost > 0 && GetWealthAmountLocked(s, (int)AoWealthType.FairySpoon) < eval.SpoonCost)
+                {
+                    return (
+                        1,
+                        MakeEnhanceErrorPop("調合エラー", "妖精スプーンが不足しています。"),
+                        new AlchemyAlterData(),
+                        s.Alchemy,
+                        MakeInvAdd(),
+                        s.Inventory,
+                        null,
+                        s.Wealth);
+                }
+            }
+
+            if (eval.EtherCost > 0 && (!isTutorial || GetWealthAmountLocked(s, (int)AoWealthType.Ether) >= eval.EtherCost))
+            {
+                TrySpendWealthLocked(s, (int)AoWealthType.Ether, eval.EtherCost);
+            }
+            if (eval.SpoonCost > 0 && (!isTutorial || GetWealthAmountLocked(s, (int)AoWealthType.FairySpoon) >= eval.SpoonCost))
+            {
+                TrySpendWealthLocked(s, (int)AoWealthType.FairySpoon, eval.SpoonCost);
+            }
+
+            var grt = !isTutorial && g.AlchemyGreatSuccessRate > 0 && Random.Shared.Next(100) < g.AlchemyGreatSuccessRate
+                ? 1
+                : 0;
+            var finalQty = eval.ExpectedQty;
+            if (grt == 1)
+            {
+                var grtBonus = finalQty <= 59
+                    ? g.AlchemyGreatSuccessBonusLe59
+                    : (finalQty <= 79 ? g.AlchemyGreatSuccessBonusLe79 : g.AlchemyGreatSuccessBonusGe80);
+                finalQty += grtBonus;
+            }
+            finalQty = Math.Clamp(finalQty, 1, Math.Max(1, g.AlchemyMaxQuality));
+            var finalTrt = PickWeightedTrait(eval.WeightedTraits);
+
+            var consumeIds = eval.MatItems.Select(i => i.ID).ToHashSet();
+            if (eval.FreeItem is not null) consumeIds.Add(eval.FreeItem.ID);
+            if (consumeIds.Count > 0)
+            {
+                s.Inventory.CON?.RemoveAll(i => consumeIds.Contains(i.ID));
+                s.Inventory.RCK?.RemoveAll(i => consumeIds.Contains(i.ID));
+            }
+
+            var categ = eval.RecipeCategory;
+            var crafted = CreateInventoryItem(++s.NextItemId, recipeDf, categ, qty: finalQty, plc: 2, trt: finalTrt);
             s.Inventory.RCK ??= [];
             s.Inventory.RCK.Add(crafted);
-            SyncInventoryCounts(s.Inventory);
+            SyncInventoryCounts(s.Inventory, s);
+
+            s.Stats.TotalAlchemyCount++;
             RecordDailyProgressLocked(s, AoDailyMissionMetricKind.AlchemyCraft, 1);
             if (categ == (int)AoItemCategory.AttackItem)
             {
@@ -250,7 +656,10 @@ public sealed partial class PlayerStateService
                 RecordDailyProgressLocked(s, AoDailyMissionMetricKind.CraftFoodItem, 1);
             }
 
-            s.Alchemy.EXP += g.AlchemyExpPerCraft;
+            var alcExp = g.AlchemyUseMasterExp && eval.RecipeMaster is { AltExp: > 0 }
+                ? eval.RecipeMaster.AltExp
+                : g.AlchemyExpPerCraft;
+            s.Alchemy.EXP += alcExp;
             while (s.Alchemy.EXP >= s.Alchemy.EXN)
             {
                 s.Alchemy.EXP -= s.Alchemy.EXN;
@@ -310,7 +719,9 @@ public sealed partial class PlayerStateService
             SyncAlchemyRecipesLocked(s);
             SaveLocked(acc.Id, s);
             return (
-                new AlchemyAlterData { GRT = 0, RNK_PT = 0 },
+                0,
+                null,
+                new AlchemyAlterData { GRT = grt, RNK_PT = 0 },
                 s.Alchemy,
                 MakeInvAdd([.. invAdded]),
                 s.Inventory,

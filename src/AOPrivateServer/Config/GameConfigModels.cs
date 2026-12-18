@@ -46,12 +46,23 @@ public sealed record GlobalConfigValues
     public int DisposeColePerItem { get; init; } = 20;
 
     public int InitAlchemyLv { get; init; } = 1;
-    public int InitAlchemyExn { get; init; } = 3;
+    public int InitAlchemyExn { get; init; } = 20;
     public int AlchemyExpPerCraft { get; init; } = 2;
-    public int AlchemyNextExpMultiplier { get; init; } = 3;
+    public int AlchemyNextExpMultiplier { get; init; } = 20;
     public int AlchemyDefaultQty { get; init; } = 50;
     public int AlchemyDefaultConfirmSkill { get; init; } = 300102;
     public AoRecipeUnlockMode RecipeUnlockMode { get; init; } = AoRecipeUnlockMode.AllMaterials;
+    public int AlchemySpoonMultiplier { get; init; } = 1;
+    public int AlchemyMaxQuality { get; init; } = 100;
+    public bool AlchemyUseMasterExp { get; init; } = true;
+    public bool AlchemyUseMasterEtherCost { get; init; } = true;
+    public int AlchemyGreatSuccessRate { get; init; } = 20;
+    public int AlchemyGreatSuccessBonusLe59 { get; init; } = 15;
+    public int AlchemyGreatSuccessBonusLe79 { get; init; } = 10;
+    public int AlchemyGreatSuccessBonusGe80 { get; init; } = 5;
+    public bool AlchemyEnableTraitRankUp { get; init; } = true;
+    public int AlchemyRankUp3MatMinLv { get; init; } = 13;
+    public bool AlchemyEnableTraitCombo { get; init; } = true;
 
     public double ForgeMag { get; init; } = 1.0;
     public int ForgeExpPerMaterial { get; init; } = 30;
@@ -105,6 +116,10 @@ public sealed record GlobalConfigValues
     public int EnemyGoldChestTraitChancePowder { get; init; } = 80;
     public int EnemyWoodChestPowderBonus { get; init; } = 20;
     public int EnemyGoldChestPowderBonus { get; init; } = 15;
+    public double BattleExpUpMaxBonusRate { get; init; } = 2.0;
+    public int BattleExpUpMinBonus { get; init; } = 0;
+    public double StealEtherRate { get; init; } = 0.5;
+    public int StealEtherMinAmount { get; init; } = 5;
 
     public int TreasureMaxSlots { get; init; } = 3;
     public double TreasureTimeScale { get; init; } = 1.0;

@@ -145,49 +145,14 @@ public sealed partial class PlayerStateService
 
     private (Dictionary<int, (int SkillLv, int Rarity, int Category, bool IsEquipValid)> ById, int[] EquipValidIds) LoadTraitMetaLookup()
     {
+        var master = GetSkillMasterLookup();
         var byId = new Dictionary<int, (int SkillLv, int Rarity, int Category, bool IsEquipValid)>();
-        var equipValidIds = new List<int>();
-        var path = MasterFile("skill.json");
-        if (File.Exists(path))
+        foreach (var (id, m) in master.ById)
         {
-            try
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(path));
-                var catKind = new Dictionary<int, int>();
-                if (doc.RootElement.TryGetProperty("CategoryList", out var catList) && catList.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var ce in catList.EnumerateArray())
-                    {
-                        var cid = ce.TryGetProperty("iID", out var idEl) && idEl.TryGetInt32(out var iv) ? iv : 0;
-                        var kind = ce.TryGetProperty("iInventoryKind", out var kEl) && kEl.TryGetInt32(out var kv) ? kv : -1;
-                        if (cid > 0) catKind[cid] = kind;
-                    }
-                }
-
-                if (doc.RootElement.TryGetProperty("m_vList", out var list) && list.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var el in list.EnumerateArray())
-                    {
-                        if (!el.TryGetProperty("id", out var idEl) || !idEl.TryGetInt32(out var id) || id <= 0) continue;
-                        var skillLv = el.TryGetProperty("skillLV", out var lvEl) && lvEl.TryGetInt32(out var lvv) ? lvv : 0;
-                        if (skillLv <= 0) continue;
-                        var rarity = el.TryGetProperty("rarity", out var rEl) && rEl.TryGetInt32(out var rv) ? Math.Max(1, rv) : 1;
-                        var category = el.TryGetProperty("category", out var cEl) && cEl.TryGetInt32(out var cv) ? cv : 0;
-                        var isEquipValid = category > 0 && catKind.TryGetValue(category, out var kind) && kind == 0;
-                        byId[id] = (skillLv, rarity, category, isEquipValid);
-                        if (isEquipValid) equipValidIds.Add(id);
-                    }
-                }
-            }
-            catch { }
+            if (m.SkillLv <= 0) continue;
+            byId[id] = (m.SkillLv, m.Rarity, m.Category, m.InventoryKind == 0);
         }
-
-        if (equipValidIds.Count == 0)
-        {
-            equipValidIds.AddRange(Config.Global.OverwriteEnabledTraits);
-        }
-        equipValidIds.Sort();
-        return (byId, [.. equipValidIds]);
+        return (byId, master.EquipValidIds);
     }
 
     private static bool IsRespireMaterialCategory(int categ) => categ is 11 or 12 or 13 or 14 or 16;
