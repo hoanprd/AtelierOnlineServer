@@ -1114,7 +1114,7 @@ public sealed partial class PlayerStateService
                 0,
                 null,
                 data,
-                added.Count > 0 ? MakeInvAdd([.. added]) : null,
+                added.Count > 0 ? MakeInvAdd([.. added]) : MakeInvAdd(),
                 s.Wealth,
                 s.Inventory,
                 partyChanged ? s.Party : null,
@@ -1171,7 +1171,7 @@ public sealed partial class PlayerStateService
             }
             SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
-            return ([.. results], added.Count > 0 ? MakeInvAdd([.. added]) : null, s.Inventory, s.Wealth);
+            return ([.. results], MakeInvAdd([.. added]), s.Inventory, s.Wealth);
         }
     }
 
@@ -1377,7 +1377,7 @@ public sealed partial class PlayerStateService
             var alcUnlocked = added.Count > 0 && UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
             SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
-            return (0, null, new ShopBuyData { GET = [.. getItems] }, added.Count > 0 ? MakeInvAdd([.. added]) : null, s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
+            return (0, null, new ShopBuyData { GET = [.. getItems] }, MakeInvAdd([.. added]), s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
         }
     }
 }

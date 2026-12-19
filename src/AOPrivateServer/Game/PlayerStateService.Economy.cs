@@ -247,7 +247,7 @@ public sealed partial class PlayerStateService
                 0,
                 null,
                 [.. results],
-                added.Count > 0 ? MakeInvAdd([.. added]) : null,
+                MakeInvAdd([.. added]),
                 s.Inventory,
                 s.Wealth,
                 alcUnlocked ? s.Alchemy : null,
@@ -327,7 +327,7 @@ public sealed partial class PlayerStateService
             SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
 
-            return (0, null, new RestoreData { GET = [.. getItems] }, added.Count > 0 ? MakeInvAdd([.. added]) : null, s.Inventory, s.Wealth);
+            return (0, null, new RestoreData { GET = [.. getItems] }, MakeInvAdd([.. added]), s.Inventory, s.Wealth);
         }
     }
 

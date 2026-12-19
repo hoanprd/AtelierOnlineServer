@@ -3224,6 +3224,8 @@ internal static class Program
                     new ShopComBuyRequest { DF = 501, SELLID = 501 }); // Wealth DF=6
                 var buyFairyTkt = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
                     new ShopComBuyRequest { DF = 901, SELLID = 901 }); // Wealth DF=3
+                var buyStar3Tkt = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
+                    new ShopComBuyRequest { DF = 907, SELLID = 907 }); // Wealth DF=34 (user bug #8 repro)
 
                 var badShopIcons = ctx.ConfigStore.Current.ShopCatalog
                     .Where(x => (x.RewardKind == AoShopRewardKind.Wealth && x.RewardWealthDf > 0 && x.Icon != x.RewardWealthDf)
@@ -3254,10 +3256,11 @@ internal static class Program
                     && buyPack2.ERR == 1 && (buyPack2.POP?.Count ?? 0) > 0
                     && buySpoon1.ERR == 0 && buySpoon2.ERR == 0 && buySpoon3.ERR == 0
                     && buySpoon4.ERR == 1 && (buySpoon4.POP?.Count ?? 0) > 0
-                    && buyCandy.ERR == 0 && Wth(buyCandy.WTH, 6) >= 1
-                    && buyFairyTkt.ERR == 0 && Wth(buyFairyTkt.WTH, 3) >= 1
+                    && buyCandy.ERR == 0 && buyCandy.INV_ADD is not null && Wth(buyCandy.WTH, 6) >= 1
+                    && buyFairyTkt.ERR == 0 && buyFairyTkt.INV_ADD is not null && Wth(buyFairyTkt.WTH, 3) >= 1
+                    && buyStar3Tkt.ERR == 0 && buyStar3Tkt.INV_ADD is not null && Wth(buyStar3Tkt.WTH, 34) >= 1
                     && ctx.CatchAllCount == 0,
-                    $"tabs={shopInfo.API?.CTG.Count}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy={Wth(buyFairyTkt.WTH, 3)}");
+                    $"tabs={shopInfo.API?.CTG.Count}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy={Wth(buyFairyTkt.WTH, 3)}, t34={Wth(buyStar3Tkt.WTH, 34)}");
             }
             finally
             {
@@ -3348,7 +3351,9 @@ internal static class Program
                     new ShopComBuyRequest { DF = 908, SELLID = 908 }); // Must fail Monthly limit
                 Check("9A-2 Shop rejects insufficient balance & enforces Monthly=2 limit (Limit Flood DF=86)",
                     poorBuy.ERR == 1 && (poorBuy.POP?.Count ?? 0) > 0
-                    && lfBuy1.ERR == 0 && lfBuy2.ERR == 0 && lfBuy3.ERR == 1 && (lfBuy3.POP?.Count ?? 0) > 0
+                    && lfBuy1.ERR == 0 && lfBuy1.INV_ADD is not null
+                    && lfBuy2.ERR == 0 && lfBuy2.INV_ADD is not null
+                    && lfBuy3.ERR == 1 && (lfBuy3.POP?.Count ?? 0) > 0
                     && Wth(lfBuy2.WTH, 86) == 2,
                     $"poorErr={poorBuy.ERR}, lf=({lfBuy1.ERR},{lfBuy2.ERR},{lfBuy3.ERR}), w86={Wth(lfBuy2.WTH, 86)}");
 
@@ -3399,7 +3404,7 @@ internal static class Program
                 Check("9D Fairy Pick Area/Item/Pick deducts DF=3 & rejects when out of tickets",
                     fArea.ERR == 0 && (fArea.API?.Any(a => a.FLD == 1 && a.ABL == 1) ?? false)
                     && fItem.ERR == 0 && fItem.API?.FLD == 1 && fItem.API.ABL == 1
-                    && fPickOk.ERR == 0 && Wth(fPickOk.WTH, 3) == 0 && fPickOk.API?.Length == 1 && fPickOk.API[0].ITM.Length == 5
+                    && fPickOk.ERR == 0 && fPickOk.INV_ADD is not null && Wth(fPickOk.WTH, 3) == 0 && fPickOk.API?.Length == 1 && fPickOk.API[0].ITM.Length == 5
                     && (fPickOk.INV_ADD?.RCK?.Count ?? 0) == 5
                     && fPickFail.ERR == 1 && (fPickFail.POP?.Count ?? 0) > 0,
                     $"areas={fArea.API?.Length}, pickErr=({fPickOk.ERR},{fPickFail.ERR}), got={fPickOk.INV_ADD?.RCK?.Count}");
@@ -3423,7 +3428,7 @@ internal static class Program
                 Check("9E Restore removes unlocked item, grants Ether, skips HLD=1/EC!=0",
                     unlockedUni is not null && heldUni is not null
                     && rstSkip.ERR == 1 && (rstSkip.POP?.Count ?? 0) > 0
-                    && rstOk.ERR == 0 && Wth(rstOk.WTH, 2) > ethBeforeRestore
+                    && rstOk.ERR == 0 && rstOk.INV_ADD is not null && Wth(rstOk.WTH, 2) > ethBeforeRestore
                     && (rstOk.INV?.RCK?.All(x => x.ID != unlockedUni.ID) ?? false),
                     $"skipErr={rstSkip.ERR}, okErr={rstOk.ERR}, eth={ethBeforeRestore}->{Wth(rstOk.WTH, 2)}");
 
@@ -3493,9 +3498,9 @@ internal static class Program
                 var sorelNotInFrm = !(pullNew.PTY?.FRM?.Any(f => f.DF == 3) ?? false);
                 var sorelBody = pullNew.INV?.EQU?.FirstOrDefault(e => e.ID == sorel?.EQU?.BD);
                 Check("9B-3 Deterministic Chara pull: NEW (ID=0,NEW=1,WTH=0,not in FRM,rookie body) & DUP (NEW=0,WTH=1,EXC candy DF=7)",
-                    pullNew.ERR == 0 && newLot is { ID: 0, DF: 3, NEW: 1, WTH: 0 }
+                    pullNew.ERR == 0 && pullNew.INV_ADD is not null && newLot is { ID: 0, DF: 3, NEW: 1, WTH: 0 }
                     && sorel is not null && sorel.ROLE?.ROLETYPE == 0 && sorelNotInFrm && sorelBody?.DF == 30029999
-                    && pullDup.ERR == 0 && dupLot is { ID: 0, DF: 3, NEW: 0, WTH: 1 }
+                    && pullDup.ERR == 0 && pullDup.INV_ADD is not null && dupLot is { ID: 0, DF: 3, NEW: 0, WTH: 1 }
                     && Wth(pullDup.WTH, 7) == 1
                     && ctxC.CatchAllCount == 0,
                     $"new=({newLot?.DF},N{newLot?.NEW},W{newLot?.WTH}), dup=({dupLot?.DF},N{dupLot?.NEW},W{dupLot?.WTH}), candy7={Wth(pullDup.WTH, 7)}, notInFrm={sorelNotInFrm}, body={sorelBody?.DF}");

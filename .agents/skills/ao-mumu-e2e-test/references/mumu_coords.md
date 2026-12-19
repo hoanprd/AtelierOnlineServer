@@ -12,12 +12,12 @@ Settings read automatically from `launcher_settings.json` in the workspace root 
   - News / Notice WebView close `[X]`: **`(932, 26)`** (top header bar ends around `y=48`; tapping `y=48` misses the `[X]` box!)
 - **Academy Top / Right Buttons (`960x540`):**
   - Back `<` (top-left): `(38, 28)`
-  - Present Box (`プレゼント`): `(890, 28)`
+  - Present Box (`プレゼント`): `(890, 28)` (row 1 `受取`: `(750, 165)`)
   - Other Menu (`その他`): `(932, 28)` -> `プレイヤー情報` `(480, 122)`
   - Shop (`ショップ`): `(908, 188)` | Gacha (`ガチャ`): `(908, 290)`
 - **Shop / Gacha / Profile / Backpack Restore (`960x540`):**
-  - Shop tabs (`y=86`): `チケット` `(295, 86)`, `パック` `(480, 86)`, `限界キャンディ` `(660, 86)`; Buy `(735, 488)` -> Yes `(595, 365)`.
-  - Gacha banners (left list): Banner 1 `(160, 120)`, Banner 2 `(160, 200)`; 3-button row `y=468` (2nd button `10回`: `(560, 468)` -> Yes `(595, 365)`).
+  - Shop tabs (`y=86`): `チケット` `(345, 86)`, `パック` `(510, 86)`, `限界キャンディ` `(675, 86)`, `装備` `(840, 86)`; Buy `(735, 488)` -> Yes `(595, 365)` -> OK `(480, 395)`.
+  - Gacha banners (left list): Banner 1 `(160, 120)`, Banner 2 `(160, 200)`, Banner 3 `(160, 280)`; 3-button row `y=468` (btn 1 `(450, 468)`, btn 2 `(665, 468)`, btn 3 `(865, 468)` -> Yes `(595, 365)`).
   - Profile (`プレイヤー情報`): `称号変更` `(715, 480)` (row 1 left `見習い錬金術士` `(340, 210)`, `[X]` `(768, 36)`); `コメント編集` `(875, 480)` (`[X]` `(768, 36)`).
   - Backpack `売却` (`home/inventory/Dispose`): open `Menu (480, 514)` -> `リュック (480, 478)` -> `売却 (896, 488)`; item 1 `(190, 215)`; green confirm `売却` `(890, 505)` -> Yes `(595, 365)` -> OK `(480, 395)`.
 - **Bottom Menu Bar (Academy / Home):**
