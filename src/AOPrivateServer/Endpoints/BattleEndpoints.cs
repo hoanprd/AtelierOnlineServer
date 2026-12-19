@@ -100,17 +100,20 @@ public static class BattleEndpoints
         {
             ctx.Log($"\n[API] POST {req.Path}");
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
-            _ = AoEndpointContext.TryDeserialize<BattleReviveRequest>(reqBytes);
+            var parsed = AoEndpointContext.TryDeserialize<BattleReviveRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (err, pop, wth, inv) = stateSvc.ExecuteBattleRevive(account, parsed?.DF ?? 1);
+            ctx.Log($"    [RESP] BattleRevive (DF={parsed?.DF ?? 1}) -> ERR={err}");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                WTH = stateSvc.GetWealth(account),
-                INV = stateSvc.GetInventory(account)
+                WTH = wth,
+                INV = inv
             });
         }
         app.MapPost("/aoserver/nat/api/explore/field/battle/Revive", HandleBattleRevive);

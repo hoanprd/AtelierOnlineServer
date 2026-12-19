@@ -19,7 +19,7 @@ public static class AlchemyAndShopEndpoints
             var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var info = stateSvc.GetShopComInfo();
+            var info = stateSvc.GetShopComInfo(account);
             ctx.Log($"    [RESP] ShopComInfo -> ID={account.Id}, CTG={info.CTG.Count}");
             return AoEndpointContext.MsgPackResult(new ShopComInfoResponse
             {
@@ -77,19 +77,20 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ShopComBuyRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (buyData, invAdd, fullInv, wealth, alc) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
-            ctx.Log($"    [RESP] ShopComBuy -> ID={account.Id}, DF={parsed?.DF ?? 0}, GET={buyData.GET.Length}");
+            var (err, pop, buyData, invAdd, fullInv, wealth, alc) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
+            ctx.Log($"    [RESP] ShopComBuy -> ID={account.Id}, DF={parsed?.DF ?? 0}, ERR={err}, GET={buyData.GET.Length}");
             return AoEndpointContext.MsgPackResult(new ShopBuyResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wealth,
                 ALC = alc,
-                INV = fullInv,
-                INV_ADD = invAdd,
-                API = buyData
+                INV = err == 0 ? fullInv : null,
+                INV_ADD = err == 0 ? invAdd : null,
+                API = err == 0 ? buyData : null
             });
         }
 
@@ -512,14 +513,15 @@ public static class AlchemyAndShopEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.GetGachaInfo()
+                API = stateSvc.GetGachaInfo(account)
             });
         });
 
         app.MapPost("/aoserver/nat/api/home/shop/gacha/Show", async (HttpRequest req) =>
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<GachaShowRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             return AoEndpointContext.MsgPackResult(new ShopGachaShowResponse
@@ -528,48 +530,74 @@ public static class AlchemyAndShopEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.GetGachaShow()
+                API = stateSvc.GetGachaShow(parsed?.DF ?? 10000)
             });
         });
 
-        async Task<IResult> HandleGachaLot(HttpRequest req, int count)
+        async Task<IResult> HandleGachaLot(HttpRequest req, int count, bool hasSellId)
         {
             ctx.Log($"\n[API] POST {req.Path} (count={count})");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            int gachaDf;
+            int sellId;
+            if (hasSellId)
+            {
+                var parsed = AoEndpointContext.TryDeserialize<GachaLotRequest>(reqBytes);
+                gachaDf = parsed?.DF ?? 10000;
+                sellId = parsed?.SELLID ?? 0;
+            }
+            else
+            {
+                var parsed = AoEndpointContext.TryDeserialize<GachaLotSimpleRequest>(reqBytes);
+                gachaDf = parsed?.DF ?? 10000;
+                sellId = 0;
+            }
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (lot, invAdd, wth, _) = stateSvc.ExecuteGachaLot(account, count);
+            var (err, pop, lot, invAdd, wth, fullInv, pty, alc, qst) = stateSvc.ExecuteGachaLot(account, gachaDf, sellId, count);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
+            ctx.Log($"    [RESP] GachaLot (DF={gachaDf}, SELLID={sellId}, count={count}) -> ERR={err}, LOT={lot.LOT.Count}");
             return AoEndpointContext.MsgPackResult(new ShopGachaLotResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
+                PTY = pty,
                 WTH = wth,
-                PNT = pnt,
+                ALC = alc,
+                QST = qst,
+                PNT = lot.BEN.Count > 0 ? pnt : null,
                 DMS = dms,
-                INV_ADD = invAdd,
-                API = lot
+                INV = err == 0 ? fullInv : null,
+                INV_ADD = err == 0 ? invAdd : null,
+                API = err == 0 ? lot : null
             });
         }
-        app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot", (HttpRequest req) => HandleGachaLot(req, 1));
-        app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot10", (HttpRequest req) => HandleGachaLot(req, 10));
-        app.MapPost("/aoserver/nat/api/home/shop/gacha/LotP", (HttpRequest req) => HandleGachaLot(req, 1));
+        app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot", (HttpRequest req) => HandleGachaLot(req, 1, hasSellId: true));
+        app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot10", (HttpRequest req) => HandleGachaLot(req, 10, hasSellId: false));
+        app.MapPost("/aoserver/nat/api/home/shop/gacha/LotP", (HttpRequest req) => HandleGachaLot(req, 1, hasSellId: false));
 
         app.MapPost("/aoserver/nat/api/home/shop/gacha/Disassemble", async (HttpRequest req) =>
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<GachaDisassembleRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (res, invAdd, fullInv, wth) = stateSvc.ExecuteGachaDisassemble(account, parsed);
+            ctx.Log($"    [RESP] GachaDisassemble -> count={res.Length}");
             return AoEndpointContext.MsgPackResult(new ShopGachaDisassembleResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = []
+                WTH = wth,
+                INV = fullInv,
+                INV_ADD = invAdd,
+                API = res
             });
         });
     }

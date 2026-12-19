@@ -735,9 +735,52 @@ public sealed partial class PlayerStateService
 
     #region Gacha
 
-    public GachaInfoListData GetGachaInfo()
+    private static GachaSellOptionRow[] ResolveGachaSellOptions(GachaBannerRow b)
     {
-        var banners = Config.GachaBanners;
+        if (b.SellOptions is { Length: > 0 })
+        {
+            return b.SellOptions;
+        }
+        return [new GachaSellOptionRow(b.SellId, b.SellGrpId, (int)b.PriceWealthDf, b.Price1, Math.Max(1, b.LotCount))];
+    }
+
+    private static GachaPriceInfoData[] BuildGachaPriceInfos(GachaBannerRow b, GachaSellOptionRow[] sells)
+    {
+        var list = new List<GachaPriceInfoData>();
+        foreach (var grp in sells.GroupBy(s => s.WealthDf))
+        {
+            var cnt1 = grp.FirstOrDefault(s => s.LotCount == 1)?.WealthCnt ?? 0;
+            var cnt10 = grp.FirstOrDefault(s => s.LotCount >= 10)?.WealthCnt ?? 0;
+            var cntP = grp.Key == (int)b.PriceWealthDf ? b.PriceP : cnt1;
+            list.Add(new GachaPriceInfoData { DF = grp.Key, CNT_1 = cnt1, CNT_10 = cnt10, CNT_P = cntP });
+        }
+        if (list.Count == 0)
+        {
+            list.Add(new GachaPriceInfoData { DF = (int)b.PriceWealthDf, CNT_1 = b.Price1, CNT_10 = b.Price10, CNT_P = b.PriceP });
+        }
+        return [.. list];
+    }
+
+    public GachaInfoListData GetGachaInfo(PlayerAccount? acc = null)
+    {
+        var enabled = Config.GachaBanners.Where(b => b.Enabled).ToList();
+        List<GachaBannerRow> banners;
+        if (acc is not null)
+        {
+            bool inTutorial;
+            lock (_lock)
+            {
+                var s = GetOrLoadLocked(acc);
+                inTutorial = !_db.GetCompletedTutorialDfs(acc.Id).Contains(44) && !s.ClearedQuestDfs.Contains(100001001);
+            }
+            banners = enabled.Where(b => inTutorial ? b.TutorialOnly : !b.TutorialOnly).ToList();
+            if (banners.Count == 0) banners = enabled;
+        }
+        else
+        {
+            banners = enabled;
+        }
+
         return new GachaInfoListData
         {
             CTG = banners
@@ -747,173 +790,526 @@ public sealed partial class PlayerStateService
                 {
                     NO = grp.Key.CategoryNo,
                     NAME = grp.Key.CategoryName,
-                    LIST = grp.Select(b => new GachaDataItem
+                    LIST = grp.Select(b =>
                     {
-                        DF = b.GachaDf,
-                        CATEG = b.Categ,
-                        ICON = b.Icon,
-                        IMG = b.Img,
-                        NAME = b.Name,
-                        DESC = b.Desc,
-                        BNR = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
-                        BNR_L = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
-                        MRK = new GachaEventInfoData { SALE = 0, EVE = 0 },
-                        PRD = new GachaProductionInfoData { STA = string.Empty, END = string.Empty },
-                        LMT = new GachaLimitInfoData(),
-                        PRC = [new GachaPriceInfoData { DF = (int)b.PriceWealthDf, CNT_1 = b.Price1, CNT_10 = b.Price10, CNT_P = b.PriceP }],
-                        SELL =
-                        [
-                            new GachaSellInfoData
+                        var sells = ResolveGachaSellOptions(b);
+                        return new GachaDataItem
+                        {
+                            DF = b.GachaDf,
+                            CATEG = b.Categ,
+                            ICON = b.Icon,
+                            IMG = b.Img,
+                            NAME = b.Name,
+                            DESC = b.Desc,
+                            BNR = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
+                            BNR_L = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
+                            MRK = new GachaEventInfoData { SALE = 0, EVE = 0 },
+                            PRD = new GachaProductionInfoData { STA = string.Empty, END = string.Empty },
+                            LMT = new GachaLimitInfoData(),
+                            PRC = BuildGachaPriceInfos(b, sells),
+                            SELL = sells.Select(opt => new GachaSellInfoData
                             {
-                                SELLID = b.SellId,
-                                SELLGRPID = b.SellGrpId,
-                                WTHDF = (int)b.PriceWealthDf,
+                                SELLID = opt.SellId,
+                                SELLGRPID = opt.SellGrpId,
+                                WTHDF = opt.WealthDf,
                                 PAYONLY = 0,
-                                WTHCNT = b.Price1,
-                                LOTCNT = b.LotCount
-                            }
-                        ],
-                        DISPORDER = b.DispOrder
+                                WTHCNT = opt.WealthCnt,
+                                LOTCNT = opt.LotCount
+                            }).ToList(),
+                            DISPORDER = b.DispOrder
+                        };
                     }).ToArray()
                 }).ToList()
         };
     }
 
-    public ShopGachaShowData GetGachaShow()
+    public ShopGachaShowData GetGachaShow(int gachaDf = 10000)
     {
-        var pickups = Config.GachaPools.Where(p => p.IsPickup).ToList();
-        if (pickups.Count == 0 && Config.GachaPools.Count > 0)
+        var bannerPool = Config.GachaPools.Where(p => p.GachaDf == gachaDf).ToList();
+        if (bannerPool.Count == 0) bannerPool = [.. Config.GachaPools];
+
+        var pickups = bannerPool.Where(p => p.IsPickup).ToList();
+        if (pickups.Count == 0 && bannerPool.Count > 0)
         {
-            pickups = [Config.GachaPools[0]];
+            pickups = bannerPool.Take(3).ToList();
         }
         return new ShopGachaShowData
         {
             PKU = new GachaShowPickupInfoData
             {
                 CRD = [],
-                CHR = [],
-                ITM = pickups.Select(p => new GachaShowItemData
-                {
-                    DF = p.ItemDf,
-                    QTY = p.Qty,
-                    TRT = p.TraitId > 0 ? [p.TraitId] : [],
-                    LV = p.Lv
-                }).ToList()
+                CHR = pickups
+                    .Where(p => p.EntryKind == AoGachaEntryKind.Chara)
+                    .Select(p => new GachaShowCharaData { DF = p.ItemDf })
+                    .ToList(),
+                ITM = pickups
+                    .Where(p => p.EntryKind == AoGachaEntryKind.Item)
+                    .Select(p => new GachaShowItemData
+                    {
+                        DF = p.ItemDf,
+                        QTY = p.Qty,
+                        TRT = p.TraitId > 0 ? [p.TraitId] : [],
+                        LV = p.Lv
+                    })
+                    .ToList()
             },
             BENEINFO = []
         };
     }
 
-    public (ShopGachaLotData Lot, InventoryListData InvAdd, WealthListData Wealth, InventoryListData FullInv)
-        ExecuteGachaLot(PlayerAccount acc, int count = 1, int gachaDf = 10000)
+    private (bool IsNew, int ExcWealthDf) RecruitPlayableCharaLocked(PlayerGameState s, int charaDf, int initGrade)
+    {
+        var lookup = GetCharaMasterLookup();
+        lookup.CharasByDf.TryGetValue(charaDf, out var master);
+        var excWealthDf = master is { ExcWealthDf: > 0 } ? master.ExcWealthDf : (int)AoWealthType.LimitCandyFragment;
+
+        s.Party.MMB ??= [];
+        if (s.Party.MMB.Any(m => m.DF == charaDf))
+        {
+            return (false, excWealthDf);
+        }
+
+        var snap = Config;
+        var g = snap.Global;
+        if (snap.CompanionJoins.ContainsKey(charaDf))
+        {
+            var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId, snap);
+            if (joined is not null)
+            {
+                joined.Value.Member.ROLE = new MemberRoleData { ROLETYPE = 0, FID = 0, ROLETM = string.Empty };
+                s.Party.MMB.Add(joined.Value.Member);
+                EnsureBlazeArtsInitializedLocked(joined.Value.Member);
+                s.Inventory.EQU ??= [];
+                s.Inventory.EQU.AddRange(joined.Value.Equips);
+                SyncEquipOwnershipLocked(s);
+                SyncInventoryCounts(s.Inventory, s);
+                return (true, excWealthDf);
+            }
+        }
+
+        var gender = master is { Gender: > 0 } ? master.Gender : 2;
+        var name = !string.IsNullOrEmpty(master?.Name) ? master.Name : $"キャラ{charaDf}";
+        var desc = master?.Desc ?? string.Empty;
+        var grade = Math.Clamp(initGrade > 0 ? initGrade : g.DefaultHeroGrade, 2, 7);
+        var expLv = StarterStateBuilder.BuildExpTable(100, snap);
+        var itemMasters = GetItemMasterLookup().ByDf;
+
+        var weaponDf = g.DefaultHeroWeaponDf;
+        if (master?.WeaponGens is { Length: > 0 } wgens && !wgens.Contains(0))
+        {
+            var matched = itemMasters.Values
+                .Where(it => it.Categ == (int)AoItemCategory.WeaponRight && wgens.Contains(it.Gen))
+                .OrderBy(it => it.Df)
+                .FirstOrDefault();
+            if (matched is not null) weaponDf = matched.Df;
+        }
+
+        var equList = new List<InventoryInfoData>();
+        var wrItem = CreateInventoryItem(++s.NextItemId, weaponDf, (int)AoItemCategory.WeaponRight, qty: 20, plc: (int)AoInventoryPlace.Equipped, ec: charaDf);
+        equList.Add(wrItem);
+        var bdItem = CreateInventoryItem(++s.NextItemId, g.DefaultHeroBodyDf, (int)AoItemCategory.Body, qty: 20, plc: (int)AoInventoryPlace.Equipped, ec: charaDf);
+        equList.Add(bdItem);
+
+        var member = new PartyMemberData
+        {
+            DF = charaDf,
+            GEN = gender,
+            NA = name,
+            ICON = "./chara.png",
+            DESC = desc,
+            CTG = 2,
+            LV = 1,
+            EXP = 0,
+            EQU = new EquipDataModel { HD = 0, WR = wrItem.ID, WL = 0, BD = bdItem.ID, AC = [], HD_V = 0, SD_V = 0 },
+            FAV = [],
+            MK = new AppearanceInfoData { NAME = name, GEN = gender, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+            GRD = grade,
+            FDM = 0,
+            LVCAP = g.DefaultHeroLvCap,
+            CD_EQU = new EquipDataModel { AC = [] },
+            CD_V = new int[9],
+            EXP_LV = expLv,
+            ROLE = new MemberRoleData { ROLETYPE = 0, FID = 0, ROLETM = string.Empty },
+            BAL = []
+        };
+
+        s.Party.MMB.Add(member);
+        EnsureBlazeArtsInitializedLocked(member);
+        s.Inventory.EQU ??= [];
+        s.Inventory.EQU.AddRange(equList);
+        SyncEquipOwnershipLocked(s);
+        SyncInventoryCounts(s.Inventory, s);
+        return (true, excWealthDf);
+    }
+
+    private List<GachaLotGetItemData> BuildDisassemblePreviewMats(int itemDf)
+    {
+        if (GetItemMasterLookup().ByDf.TryGetValue(itemDf, out var master) && master.RecipeMaterials.Length > 0)
+        {
+            return master.RecipeMaterials
+                .Take(3)
+                .Select(m => new GachaLotGetItemData { DF = m.Df, TRT = 0 })
+                .ToList();
+        }
+        return [new GachaLotGetItemData { DF = 10010001, TRT = 0 }];
+    }
+
+    public (int Err, List<PopupInfoData>? Pop, ShopGachaLotData Lot, InventoryListData? InvAdd, WealthListData Wealth, InventoryListData FullInv, PartyInfoData? Party, AlchemyUserInfoData? Alc, QuestSummaryData? QuestDelta)
+        ExecuteGachaLot(PlayerAccount acc, int gachaDf = 10000, int sellId = 0, int fallbackCount = 1)
     {
         var snap = Config;
-        var banner = snap.GachaBanners.FirstOrDefault(b => b.GachaDf == gachaDf) ?? snap.GachaBanners.FirstOrDefault();
-        var pool = snap.GachaPools.Where(p => p.GachaDf == (banner?.GachaDf ?? 10000) || p.GachaDf == 0).ToList();
+        var resolvedDf = gachaDf > 0 ? gachaDf : 10000;
+        var banner = snap.GachaBanners.FirstOrDefault(b => b.Enabled && b.GachaDf == resolvedDf)
+            ?? snap.GachaBanners.FirstOrDefault(b => b.GachaDf == resolvedDf)
+            ?? snap.GachaBanners.FirstOrDefault();
+
+        var effectiveDf = banner?.GachaDf ?? resolvedDf;
+        var sells = banner is not null ? ResolveGachaSellOptions(banner) : [];
+        var sellOpt = (sellId > 0 ? sells.FirstOrDefault(o => o.SellId == sellId) : null)
+            ?? (fallbackCount >= 10 ? sells.FirstOrDefault(o => o.LotCount >= 10) : null)
+            ?? sells.FirstOrDefault()
+            ?? new GachaSellOptionRow(1, 1, (int)(banner?.PriceWealthDf ?? AoWealthType.Cole), fallbackCount >= 10 ? (banner?.Price10 ?? 0) : (banner?.Price1 ?? 0), Math.Clamp(fallbackCount, 1, 10));
+
+        var pool = snap.GachaPools.Where(p => p.GachaDf == effectiveDf || p.GachaDf == 0).ToList();
         if (pool.Count == 0)
         {
-            pool = [new GachaPoolRow(10000, snap.Global.DefaultHeroWeaponDf, 100, 60, 90358, 2, 1, 0, true)];
+            pool = [new GachaPoolRow(10000, snap.Global.DefaultHeroWeaponDf, 100, 60, 90358, 2, 1, 0, true, AoGachaEntryKind.Item)];
         }
+        var guaranteedMinGrade = banner?.GuaranteedMinGrade ?? 4;
+        var guaranteedPool = pool.Where(p => p.EntryKind == AoGachaEntryKind.Chara || p.Grade >= guaranteedMinGrade).ToList();
         var weightedPool = pool.Select((p, idx) => (idx, p.Weight)).ToArray();
+        var weightedGuaranteed = guaranteedPool.Select((p, idx) => (idx, p.Weight)).ToArray();
 
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            var n = Math.Clamp(count, 1, 10);
-            var lots = new List<GachaLotResultData>();
+            if (sellOpt.WealthCnt > 0 && GetWealthAmountLocked(s, sellOpt.WealthDf) < sellOpt.WealthCnt)
+            {
+                return (
+                    1,
+                    MakeEnhanceErrorPop("ガチャエラー", "通貨またはチケットが不足しています。"),
+                    new ShopGachaLotData(),
+                    null,
+                    s.Wealth,
+                    s.Inventory,
+                    null,
+                    null,
+                    null);
+            }
+
+            if (sellOpt.WealthCnt > 0)
+            {
+                TrySpendWealthLocked(s, sellOpt.WealthDf, sellOpt.WealthCnt);
+            }
+
+            var n = Math.Clamp(sellOpt.LotCount, 1, 10);
+            var lots = new List<GachaLotResultData>(n);
             var added = new List<InventoryInfoData>();
+            var partyChanged = false;
+            var gotHighTier = false;
+            var candyCnt = Math.Max(1, snap.Global.GachaDuplicateCandyCount);
 
             for (var i = 1; i <= n; i++)
             {
-                var entry = pool[PickWeightedId(weightedPool, fallback: 0)];
-                var item = CreateInventoryItem(
-                    ++s.NextItemId,
-                    entry.ItemDf,
-                    GetItemCategory(entry.ItemDf),
-                    qty: entry.Qty,
-                    plc: 2,
-                    qtExp: entry.QtExp,
-                    trt: entry.TraitId);
-                s.Inventory.RCK ??= [];
-                s.Inventory.RCK.Add(item);
-                added.Add(item);
-                lots.Add(new GachaLotResultData
+                GachaPoolRow entry;
+                if (n >= 10 && i == n && !gotHighTier && guaranteedPool.Count > 0)
                 {
-                    NO = i,
-                    DF = entry.ItemDf,
-                    NEW = 1,
-                    GRD = entry.Grade,
-                    WTH = 0,
-                    ID = item.ID,
-                    QTY = entry.Qty,
-                    TRT = entry.TraitId,
-                    LV = entry.Lv,
-                    MAT = []
-                });
+                    entry = guaranteedPool[PickWeightedId(weightedGuaranteed, fallback: 0)];
+                }
+                else
+                {
+                    entry = pool[PickWeightedId(weightedPool, fallback: 0)];
+                }
+
+                if (entry.EntryKind == AoGachaEntryKind.Chara || entry.Grade >= guaranteedMinGrade)
+                {
+                    gotHighTier = true;
+                }
+
+                if (entry.EntryKind == AoGachaEntryKind.Chara)
+                {
+                    var (isNew, excWealthDf) = RecruitPlayableCharaLocked(s, entry.ItemDf, entry.Grade);
+                    if (isNew)
+                    {
+                        partyChanged = true;
+                        lots.Add(new GachaLotResultData
+                        {
+                            NO = i,
+                            DF = entry.ItemDf,
+                            NEW = 1,
+                            GRD = entry.Grade,
+                            WTH = 0,
+                            ID = 0,
+                            QTY = 0,
+                            TRT = 0,
+                            LV = 1,
+                            MAT = []
+                        });
+                    }
+                    else
+                    {
+                        AddWealthLocked(s, excWealthDf, candyCnt);
+                        lots.Add(new GachaLotResultData
+                        {
+                            NO = i,
+                            DF = entry.ItemDf,
+                            NEW = 0,
+                            GRD = entry.Grade,
+                            WTH = candyCnt, // Client GachaDirMultiItem__Init prints "×{WTH}"
+                            ID = 0,
+                            QTY = 0,
+                            TRT = 0,
+                            LV = 1,
+                            MAT = []
+                        });
+                    }
+                }
+                else
+                {
+                    var isNewItem = !s.ObtainedItemDfs.Contains(entry.ItemDf);
+                    var item = CreateInventoryItem(
+                        ++s.NextItemId,
+                        entry.ItemDf,
+                        GetItemCategory(entry.ItemDf),
+                        qty: entry.Qty,
+                        plc: (int)AoInventoryPlace.Rucksack,
+                        qtExp: entry.QtExp,
+                        trt: entry.TraitId);
+                    s.Inventory.RCK ??= [];
+                    s.Inventory.RCK.Add(item);
+                    added.Add(item);
+                    lots.Add(new GachaLotResultData
+                    {
+                        NO = i,
+                        DF = entry.ItemDf,
+                        NEW = isNewItem ? 1 : 0,
+                        GRD = entry.Grade,
+                        WTH = 0,
+                        ID = item.ID,
+                        QTY = entry.Qty,
+                        TRT = entry.TraitId,
+                        LV = entry.Lv,
+                        MAT = BuildDisassemblePreviewMats(entry.ItemDf)
+                    });
+                }
             }
 
+            var alcUnlocked = added.Count > 0 && UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+            List<QuestDetailData> questChanges = [];
+            if (partyChanged)
+            {
+                questChanges = ReconcileQuestsAndDegreesLocked(s);
+            }
             RecordDailyProgressLocked(s, AoDailyMissionMetricKind.GachaDraw, Math.Max(1, lots.Count));
+            SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
+
             var data = new ShopGachaLotData
             {
-                PRC = [new GachaLotPriceInfoData { DF = (int)(banner?.PriceWealthDf ?? AoWealthType.Cole), CNT = count >= 10 ? (banner?.Price10 ?? 0) : (banner?.Price1 ?? 0) }],
+                PRC = [new GachaLotPriceInfoData { DF = sellOpt.WealthDf, CNT = sellOpt.WealthCnt }],
                 LOT = lots,
                 BEN = []
             };
-            return (data, MakeInvAdd([.. added]), s.Wealth, s.Inventory);
+            return (
+                0,
+                null,
+                data,
+                added.Count > 0 ? MakeInvAdd([.. added]) : null,
+                s.Wealth,
+                s.Inventory,
+                partyChanged ? s.Party : null,
+                alcUnlocked ? s.Alchemy : null,
+                questChanges.Count > 0 ? new QuestSummaryData { LIST = [.. questChanges] } : null);
+        }
+    }
+
+    public (ShopGachaDisassembleData[] Results, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth)
+        ExecuteGachaDisassemble(PlayerAccount acc, GachaDisassembleRequest? req)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var itemMasters = GetItemMasterLookup().ByDf;
+            var results = new List<ShopGachaDisassembleData>();
+            var added = new List<InventoryInfoData>();
+            var totalEther = 0;
+
+            foreach (var lot in req?.LOT ?? [])
+            {
+                if (lot.ID <= 0) continue;
+                var target = s.Inventory.RCK?.FirstOrDefault(x => x.ID == lot.ID)
+                    ?? s.Inventory.CON?.FirstOrDefault(x => x.ID == lot.ID);
+                if (target is null || target.EC != 0 || target.HLD != 0) continue;
+
+                s.Inventory.RCK?.RemoveAll(x => x.ID == target.ID);
+                s.Inventory.CON?.RemoveAll(x => x.ID == target.ID);
+
+                itemMasters.TryGetValue(target.DF, out var master);
+                totalEther += master is { RstMn: > 0 } ? master.RstMn : 10;
+
+                var createdItems = new List<GachaDisassembleItemData>();
+                var mats = BuildDisassemblePreviewMats(target.DF);
+                foreach (var m in mats)
+                {
+                    var matItem = CreateInventoryItem(++s.NextItemId, m.DF, GetItemCategory(m.DF), qty: 30, plc: (int)AoInventoryPlace.Rucksack, trt: m.TRT);
+                    s.Inventory.RCK ??= [];
+                    s.Inventory.RCK.Add(matItem);
+                    added.Add(matItem);
+                    createdItems.Add(new GachaDisassembleItemData { ID = matItem.ID });
+                }
+
+                results.Add(new ShopGachaDisassembleData { NO = lot.NO, GET = createdItems });
+            }
+
+            if (totalEther > 0)
+            {
+                AddWealthLocked(s, (int)AoWealthType.Ether, totalEther);
+            }
+            if (added.Count > 0)
+            {
+                UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+            }
+            SyncInventoryCounts(s.Inventory, s);
+            SaveLocked(acc.Id, s);
+            return ([.. results], added.Count > 0 ? MakeInvAdd([.. added]) : null, s.Inventory, s.Wealth);
         }
     }
 
     #endregion
 
-    private static ShopComItemInfoData ToShopItemData(ShopCatalogRow e) => new()
+    private static int GetShopLimitUsedLocked(PlayerGameState s, ShopCatalogRow e, DateTime jstNow)
     {
-        DF = e.ShopDf,
-        CATEG = e.CategNo,
-        ICON = e.ItemDf,
-        IMG = string.Empty,
-        NAME = e.Name,
-        KANA = e.Kana,
-        DESC = e.Desc,
-        BNR = new ShopBannerData { ATTRS = [] },
-        BNR_L = new ShopBannerData { ATTRS = [] },
-        MRK = new ShopEventInfoData(),
-        PRD = new ShopProductionInfoData(),
-        LMT = new ShopLimitInfoData(),
-        PRC = [new ShopPriceInfoData { DF = (int)e.PriceWealthDf, CNT = e.PriceAmount }],
-        SELL = [new ShopSellInfoData { SELLID = e.ShopDf, SELLGRPID = e.ShopDf, WTHDF = (int)e.PriceWealthDf, PAYONLY = 0, WTHCNT = e.PriceAmount, LMT = [new ShopLimitTypeInfoData { TYPE = 0, INFO = new ShopLimitInfoData() }] }]
-    };
+        if (e.LimitKind == AoShopLimitKind.None || e.LimitNum <= 0) return 0;
+        if (!s.ShopPurchases.TryGetValue(e.ShopDf, out var ctr)) return 0;
+        return e.LimitKind switch
+        {
+            AoShopLimitKind.Once => ctr.TotalUsed,
+            AoShopLimitKind.Daily => ctr.DailyKey == jstNow.ToString("yyyy-MM-dd") ? ctr.DailyUsed : 0,
+            AoShopLimitKind.Monthly => ctr.MonthlyKey == jstNow.ToString("yyyy-MM") ? ctr.MonthlyUsed : 0,
+            _ => 0
+        };
+    }
+
+    private static void RecordShopPurchaseLocked(PlayerGameState s, ShopCatalogRow e, DateTime jstNow)
+    {
+        if (!s.ShopPurchases.TryGetValue(e.ShopDf, out var ctr))
+        {
+            ctr = new ShopPurchaseCounter();
+            s.ShopPurchases[e.ShopDf] = ctr;
+        }
+        var dayKey = jstNow.ToString("yyyy-MM-dd");
+        var monthKey = jstNow.ToString("yyyy-MM");
+        ctr.TotalUsed++;
+        if (ctr.DailyKey != dayKey)
+        {
+            ctr.DailyKey = dayKey;
+            ctr.DailyUsed = 1;
+        }
+        else
+        {
+            ctr.DailyUsed++;
+        }
+        if (ctr.MonthlyKey != monthKey)
+        {
+            ctr.MonthlyKey = monthKey;
+            ctr.MonthlyUsed = 1;
+        }
+        else
+        {
+            ctr.MonthlyUsed++;
+        }
+    }
+
+    private static ShopComItemInfoData ToShopItemData(ShopCatalogRow e, int used = 0)
+    {
+        var icon = e.Icon > 0 ? e.Icon : (e.RewardKind == AoShopRewardKind.Wealth ? e.RewardWealthDf : e.ItemDf);
+        var lmt = new ShopLimitInfoData { NUM = e.LimitNum, USD = used };
+        return new()
+        {
+            DF = e.ShopDf,
+            CATEG = e.CategNo,
+            ICON = icon,
+            IMG = string.Empty,
+            NAME = e.Name,
+            KANA = e.Kana,
+            DESC = e.Desc,
+            BNR = new ShopBannerData { ATTRS = [] },
+            BNR_L = new ShopBannerData { ATTRS = [] },
+            MRK = new ShopEventInfoData(),
+            PRD = new ShopProductionInfoData(),
+            LMT = lmt,
+            PRC = [new ShopPriceInfoData { DF = (int)e.PriceWealthDf, CNT = e.PriceAmount }],
+            SELL =
+            [
+                new ShopSellInfoData
+                {
+                    SELLID = e.ShopDf,
+                    SELLGRPID = e.ShopDf,
+                    WTHDF = (int)e.PriceWealthDf,
+                    PAYONLY = 0,
+                    WTHCNT = e.PriceAmount,
+                    LMT = [new ShopLimitTypeInfoData { TYPE = (int)e.LimitKind, INFO = lmt }]
+                }
+            ]
+        };
+    }
 
     private static ShopComDetailData ToShopDetailData(ShopCatalogRow e) => new()
     {
-        ITM = [new ShopComDetailItemData { DF = e.ItemDf, CNT = e.Count, QTY = e.Qty, TRT = 0, LV = 1 }],
-        WTH = []
+        ITM = e.ItemDf > 0
+            ? [new ShopComDetailItemData { DF = e.ItemDf, CNT = Math.Max(1, e.Count), QTY = e.Qty, TRT = 0, LV = 1 }]
+            : [],
+        WTH = e.RewardWealthDf > 0 && e.RewardWealthCnt > 0
+            ? [new PresentWealthInfoData { DF = e.RewardWealthDf, CNT = e.RewardWealthCnt }]
+            : []
     };
 
-    public ShopComInfoListData GetShopComInfo()
+    public ShopComInfoListData GetShopComInfo(PlayerAccount? acc = null)
     {
         var snap = Config;
+        var jstNow = DateTime.UtcNow.AddHours(9);
+        var enabled = snap.ShopCatalog.Where(x => x.Enabled).ToList();
+
+        if (acc is not null)
+        {
+            lock (_lock)
+            {
+                var s = GetOrLoadLocked(acc);
+                return new()
+                {
+                    CTG = snap.ShopCategories.Select(c => new ShopComInfoData
+                    {
+                        NO = c.No,
+                        NAME = c.Name,
+                        LIST = enabled.Where(x => x.CategNo == c.No)
+                            .Select(x => ToShopItemData(x, GetShopLimitUsedLocked(s, x, jstNow)))
+                            .ToArray()
+                    }).ToList()
+                };
+            }
+        }
+
         return new()
         {
             CTG = snap.ShopCategories.Select(c => new ShopComInfoData
             {
                 NO = c.No,
                 NAME = c.Name,
-                LIST = snap.ShopCatalog.Where(x => x.CategNo == c.No).Select(ToShopItemData).ToArray()
+                LIST = enabled.Where(x => x.CategNo == c.No).Select(x => ToShopItemData(x, 0)).ToArray()
             }).ToList()
         };
     }
 
     public ShopComDetailData GetShopComDetail(int shopDf)
     {
-        var catalog = Config.ShopCatalog;
+        var catalog = Config.ShopCatalog.Where(x => x.Enabled).ToList();
         var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf) ?? catalog[0];
         return ToShopDetailData(entry);
     }
 
     public ShopComDetailInfoListData GetShopComSummary(List<int>? shopDfs)
     {
-        var catalog = Config.ShopCatalog;
+        var catalog = Config.ShopCatalog.Where(x => x.Enabled).ToList();
         var entries = shopDfs is { Count: > 0 }
             ? shopDfs.Select(df => catalog.FirstOrDefault(x => x.ShopDf == df)).Where(x => x is not null).Cast<ShopCatalogRow>()
             : catalog;
@@ -923,36 +1319,65 @@ public sealed partial class PlayerStateService
         };
     }
 
-    public (ShopBuyData Data, InventoryListData InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc)
+    public (int Err, List<PopupInfoData>? Pop, ShopBuyData Data, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc)
         BuyShopComItem(PlayerAccount acc, int shopDf, int sellId)
     {
         var catalog = Config.ShopCatalog;
-        var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf)
-            ?? catalog.FirstOrDefault(x => x.ShopDf == sellId)
-            ?? catalog[0];
+        var entry = catalog.FirstOrDefault(x => x.Enabled && x.ShopDf == shopDf)
+            ?? catalog.FirstOrDefault(x => x.Enabled && x.ShopDf == sellId);
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            var priceWthDf = (int)entry.PriceWealthDf;
-            var bal = s.Wealth.LIST?.FirstOrDefault(w => w.DF == priceWthDf)?.CHG.GVN ?? 0;
-            if (bal >= entry.PriceAmount)
+            if (entry is null)
             {
-                AddWealthLocked(s, df: priceWthDf, delta: -entry.PriceAmount);
+                return (1, MakeEnhanceErrorPop("購入エラー", "対象の商品が見つかりません。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
             }
+
+            var jstNow = DateTime.UtcNow.AddHours(9);
+            if (entry.LimitKind != AoShopLimitKind.None && entry.LimitNum > 0)
+            {
+                var used = GetShopLimitUsedLocked(s, entry, jstNow);
+                if (used >= entry.LimitNum)
+                {
+                    return (1, MakeEnhanceErrorPop("購入エラー", "購入上限に達しています。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                }
+            }
+
+            var priceWthDf = (int)entry.PriceWealthDf;
+            if (entry.PriceAmount > 0 && GetWealthAmountLocked(s, priceWthDf) < entry.PriceAmount)
+            {
+                return (1, MakeEnhanceErrorPop("購入エラー", "通貨が不足しています。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+            }
+
+            if (entry.PriceAmount > 0)
+            {
+                TrySpendWealthLocked(s, priceWthDf, entry.PriceAmount);
+            }
+            RecordShopPurchaseLocked(s, entry, jstNow);
+
             var added = new List<InventoryInfoData>();
             var getItems = new List<ShopBuyGetItemData>();
-            for (var i = 0; i < Math.Max(1, entry.Count); i++)
+            if (entry.ItemDf > 0)
             {
-                var item = CreateInventoryItem(++s.NextItemId, entry.ItemDf, GetItemCategory(entry.ItemDf), qty: entry.Qty, plc: 2, qtExp: entry.QtExp);
-                s.Inventory.RCK ??= [];
-                s.Inventory.RCK.Add(item);
-                added.Add(item);
-                getItems.Add(new ShopBuyGetItemData { ID = item.ID, DF = item.DF, QTY = item.QTY, TRT = item.TRT, CNT = 1 });
+                for (var i = 0; i < Math.Max(1, entry.Count); i++)
+                {
+                    var item = CreateInventoryItem(++s.NextItemId, entry.ItemDf, GetItemCategory(entry.ItemDf), qty: entry.Qty, plc: (int)AoInventoryPlace.Rucksack, qtExp: entry.QtExp);
+                    s.Inventory.RCK ??= [];
+                    s.Inventory.RCK.Add(item);
+                    added.Add(item);
+                    getItems.Add(new ShopBuyGetItemData { ID = item.ID, DF = item.DF, QTY = item.QTY, TRT = item.TRT, CNT = 1 });
+                }
             }
-            var alcUnlocked = UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
-            SyncInventoryCounts(s.Inventory);
+
+            if (entry.RewardWealthDf > 0 && entry.RewardWealthCnt > 0)
+            {
+                AddWealthLocked(s, entry.RewardWealthDf, entry.RewardWealthCnt);
+            }
+
+            var alcUnlocked = added.Count > 0 && UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
+            SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
-            return (new ShopBuyData { GET = [.. getItems] }, MakeInvAdd([.. added]), s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
+            return (0, null, new ShopBuyData { GET = [.. getItems] }, added.Count > 0 ? MakeInvAdd([.. added]) : null, s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
         }
     }
 }

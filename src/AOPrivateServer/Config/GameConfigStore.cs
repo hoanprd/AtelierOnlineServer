@@ -221,6 +221,9 @@ public sealed class GameConfigStore : IDisposable
         var treasureHunts = LoadTreasureHuntCatalog(TablePath("TreasureHuntCatalog.csv"), ref tables);
         var equipQualityTiers = LoadEquipQualityTiers(TablePath("EquipQualityTier.csv"), ref tables);
         var equipEnhanceFeeds = LoadEquipEnhanceFeeds(TablePath("EquipEnhanceFeed.csv"), ref tables);
+        var loginBonusCatalog = LoadLoginBonus(TablePath("LoginBonus.csv"), ref tables);
+        var fairyPickConfigs = LoadFairyPickConfigs(TablePath("FairyPickConfig.csv"), ref tables);
+        var restoreRules = LoadRestoreRules(TablePath("RestoreRule.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -266,6 +269,9 @@ public sealed class GameConfigStore : IDisposable
             TreasureHuntCatalog = treasureHunts,
             EquipQualityTiers = equipQualityTiers,
             EquipEnhanceFeeds = equipEnhanceFeeds,
+            LoginBonusCatalog = loginBonusCatalog,
+            FairyPickConfigs = fairyPickConfigs,
+            RestoreRules = restoreRules,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             AreaDetailOverrides = areaOv,
@@ -316,6 +322,9 @@ public sealed class GameConfigStore : IDisposable
                 TreasureHuntCatalog = snapshot.TreasureHuntCatalog,
                 EquipQualityTiers = snapshot.EquipQualityTiers,
                 EquipEnhanceFeeds = snapshot.EquipEnhanceFeeds,
+                LoginBonusCatalog = snapshot.LoginBonusCatalog,
+                FairyPickConfigs = snapshot.FairyPickConfigs,
+                RestoreRules = snapshot.RestoreRules,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
@@ -513,7 +522,14 @@ public sealed class GameConfigStore : IDisposable
             StealEtherMinAmount = Int("StealEtherMinAmount", d.StealEtherMinAmount),
 
             TreasureMaxSlots = Int("TreasureMaxSlots", d.TreasureMaxSlots),
-            TreasureTimeScale = Dbl("TreasureTimeScale", d.TreasureTimeScale)
+            TreasureTimeScale = Dbl("TreasureTimeScale", d.TreasureTimeScale),
+
+            GachaDuplicateCandyCount = Int("GachaDuplicateCandyCount", d.GachaDuplicateCandyCount),
+            BattleReviveTicketCost = Int("BattleReviveTicketCost", d.BattleReviveTicketCost),
+            BattleReviveColeCost = Int("BattleReviveColeCost", d.BattleReviveColeCost),
+            FairyPickTicketCost = Int("FairyPickTicketCost", d.FairyPickTicketCost),
+            RestoreEtherMultiplier = Dbl("RestoreEtherMultiplier", d.RestoreEtherMultiplier),
+            ProfileCommentMaxLength = Int("ProfileCommentMaxLength", d.ProfileCommentMaxLength)
         };
     }
 
@@ -754,7 +770,35 @@ public sealed class GameConfigStore : IDisposable
             r.GetInt("Qty", 50),
             r.GetInt("QtExp", 13090),
             r.GetEnum("PriceWealthDF", AoWealthType.Cole),
-            r.GetInt("PriceAmount", 100))).ToList();
+            r.GetInt("PriceAmount", 100),
+            r.HasColumn("RewardKind") ? r.GetEnum("RewardKind", AoShopRewardKind.Item) : AoShopRewardKind.Item,
+            r.HasColumn("RewardWealthDF") ? r.GetInt("RewardWealthDF", 0) : 0,
+            r.HasColumn("RewardWealthCnt") ? r.GetInt("RewardWealthCnt", 0) : 0,
+            r.HasColumn("LimitKind") ? r.GetEnum("LimitKind", AoShopLimitKind.None) : AoShopLimitKind.None,
+            r.HasColumn("LimitNum") ? r.GetInt("LimitNum", 0) : 0,
+            !r.HasColumn("Enabled") || r.GetBool("Enabled", true))).ToList();
+    }
+
+    private static GachaSellOptionRow[]? ParseGachaSellOptions(CsvRow row, string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var tokens = raw.Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var list = new List<GachaSellOptionRow>(tokens.Length);
+        foreach (var tok in tokens)
+        {
+            var seg = tok.Split(':');
+            if (seg.Length != 5
+                || !int.TryParse(seg[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var sellId)
+                || !int.TryParse(seg[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var grpId)
+                || !int.TryParse(seg[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var wthDf)
+                || !int.TryParse(seg[3].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var wthCnt)
+                || !int.TryParse(seg[4].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var lotCnt))
+            {
+                throw row.FormatErr("SellOptions", $"Expected 'sellId:grpId:wthDf:wthCnt:lotCnt', got '{tok}'.");
+            }
+            list.Add(new GachaSellOptionRow(sellId, grpId, wthDf, wthCnt, Math.Max(1, lotCnt)));
+        }
+        return list.Count > 0 ? [.. list] : null;
     }
 
     private static List<GachaBannerRow> LoadGachaBanners(string path, ref int tableCount)
@@ -778,7 +822,11 @@ public sealed class GameConfigStore : IDisposable
             r.GetInt("SellID", 1),
             r.GetInt("SellGrpID", 1),
             r.GetInt("LotCount", 1),
-            r.GetString("DispOrder", "1"))).ToList();
+            r.GetString("DispOrder", "1"),
+            r.HasColumn("SellOptions") ? ParseGachaSellOptions(r, r.GetString("SellOptions")) : null,
+            r.HasColumn("TutorialOnly") && r.GetBool("TutorialOnly", false),
+            !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
+            r.HasColumn("GuaranteedMinGrade") ? r.GetInt("GuaranteedMinGrade", 4) : 4)).ToList();
     }
 
     private static List<GachaPoolRow> LoadGachaPools(string path, ref int tableCount)
@@ -794,7 +842,8 @@ public sealed class GameConfigStore : IDisposable
             r.GetInt("Grade", 2),
             r.GetInt("Lv", 1),
             r.GetInt("TraitID", 0),
-            r.GetBool("IsPickup"))).ToList();
+            r.GetBool("IsPickup"),
+            r.HasColumn("EntryKind") ? r.GetEnum("EntryKind", AoGachaEntryKind.Item) : AoGachaEntryKind.Item)).ToList();
     }
 
     private static Dictionary<int, DungeonConfigRow> LoadDungeons(string path, ref int tableCount)
@@ -955,7 +1004,8 @@ public sealed class GameConfigStore : IDisposable
             MaxActiveCommissions = Int("MaxActiveCommissions", def.MaxActiveCommissions),
             AllowSoloOnlineBoss = Bool("AllowSoloOnlineBoss", def.AllowSoloOnlineBoss),
             EnableOfficialExams = Bool("EnableOfficialExams", def.EnableOfficialExams),
-            DailyResetHourJst = Int("DailyResetHourJst", def.DailyResetHourJst)
+            DailyResetHourJst = Int("DailyResetHourJst", def.DailyResetHourJst),
+            HardModeUnlockChapter = Int("HardModeUnlockChapter", def.HardModeUnlockChapter)
         };
     }
 
@@ -1191,6 +1241,70 @@ public sealed class GameConfigStore : IDisposable
                 r.GetInt("BaseExp", 30),
                 r.GetInt("ExpPerLv", 15),
                 r.GetDouble("MatchBonusMultiplier", 1.0)))
+            .ToList();
+    }
+
+    private static List<LoginBonusRow> LoadLoginBonus(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new LoginBonusRow(
+                r.GetInt("BonusID", 1),
+                r.GetEnum("BonusType", AoLoginBonusType.Normal),
+                r.GetInt("SheetID", 1),
+                r.GetInt("DayCnt", 1),
+                r.GetBool("IsRepeat", true),
+                r.GetString("OpenDate", "2020-01-01 00:00:00"),
+                r.GetString("CloseDate", "2099-12-31 23:59:59"),
+                r.GetInt("CharaDF", 3),
+                r.GetString("Adv"),
+                r.GetEnum("RewardType", AoRewardType.Wealth),
+                r.GetInt("RewardDF"),
+                r.GetInt("RewardCnt", 1),
+                r.GetInt("RewardQty", 50),
+                r.GetInt("RewardTrt", 0),
+                r.GetString("Desc"),
+                !r.HasColumn("Enabled") || r.GetBool("Enabled", true)))
+            .Where(x => x.BonusId > 0 && x.DayCnt > 0)
+            .OrderBy(x => x.BonusId)
+            .ThenBy(x => x.SheetId)
+            .ThenBy(x => x.DayCnt)
+            .ToList();
+    }
+
+    private static List<FairyPickConfigRow> LoadFairyPickConfigs(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new FairyPickConfigRow(
+                r.GetInt("AreaID"),
+                r.GetInt("DungeonID", 0),
+                Math.Max(1, r.GetInt("ItemsPerTicket", 5)),
+                r.GetString("QualityRuleKey", "GatherUnbuffed"),
+                r.GetInt("MinAreaUnlockChapter", 0),
+                !r.HasColumn("Enabled") || r.GetBool("Enabled", true)))
+            .Where(x => x.AreaId > 0 || x.DungeonId > 0)
+            .ToList();
+    }
+
+    private static List<RestoreRuleRow> LoadRestoreRules(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new RestoreRuleRow(
+                r.GetInt("ItemDF", 0),
+                r.GetInt("ItemCateg", 0),
+                r.GetInt("BonusEther", 0),
+                r.GetInt("ReturnItemDF", 0),
+                r.GetInt("ReturnItemCnt", 0),
+                r.GetInt("ReturnItemQty", 50),
+                !r.HasColumn("Enabled") || r.GetBool("Enabled", true)))
             .ToList();
     }
 

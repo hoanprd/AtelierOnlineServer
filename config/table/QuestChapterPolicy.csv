@@ -7,3 +7,4 @@ Gõ // hoặc # để ẩn dòng,Tên khóa chính sách hệ thống nhiệm v�
 ,AllowSoloOnlineBoss,true,Cho phép solo boss online OG (200002012 & 900000001..900000002); đổi false khi có Photon Multiplayer
 ,EnableOfficialExams,false,Bật/tắt bảng Khảo thí Học viện (CATEG=4; đặt true khi mở rộng bài thi Ch.2+)
 ,DailyResetHourJst,0,Giờ reset ủy thác hàng ngày theo giờ Nhật Bản (JST 0..23)
+,HardModeUnlockChapter,21,Chương chính tối thiểu phải hoàn thành để cấp danh hiệu DF=1001 (khóa mở 鏡界 / Hard Mode trong Profile.TTLS)

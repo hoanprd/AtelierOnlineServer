@@ -12,7 +12,12 @@ public sealed record MasterCharaEntry(
     int ExcWealthDf,
     MasterCharaGrowStar[] GrowStars,
     MasterCharaFoodStep[] FoodSteps,
-    MasterCharaBlazeEntry[] BlazeArts)
+    MasterCharaBlazeEntry[] BlazeArts,
+    int Categ = 1,
+    string Name = "",
+    string Desc = "",
+    int Gender = 2,
+    int[]? WeaponGens = null)
 {
     public int GetNeedLimitBreakCount(int currentGrade)
     {
@@ -119,7 +124,23 @@ public sealed class CharaMasterLookup
                     }
                 }
 
-                map[df] = new MasterCharaEntry(df, exc, [.. stars], [.. fdm], [.. bas]);
+                var categ = el.TryGetProperty("CATEG", out var cEl) && cEl.TryGetInt32(out var cv) ? cv : 0;
+                var name = el.TryGetProperty("NAME", out var nEl) ? (nEl.GetString() ?? string.Empty) : string.Empty;
+                var desc = el.TryGetProperty("DESC", out var dEl) ? (dEl.GetString() ?? string.Empty) : string.Empty;
+                var gender = el.TryGetProperty("GEN", out var gEl) && gEl.TryGetInt32(out var gv) ? gv : 2;
+                var wpnGens = new List<int>();
+                if (el.TryGetProperty("WEAPON", out var wArr) && wArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var w in wArr.EnumerateArray())
+                    {
+                        if (w.TryGetProperty("GEN", out var wgEl) && wgEl.TryGetInt32(out var wgv))
+                        {
+                            wpnGens.Add(wgv);
+                        }
+                    }
+                }
+
+                map[df] = new MasterCharaEntry(df, exc, [.. stars], [.. fdm], [.. bas], categ, name, desc, gender, [.. wpnGens]);
             }
         }
         catch { }

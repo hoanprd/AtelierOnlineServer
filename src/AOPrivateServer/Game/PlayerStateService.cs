@@ -38,6 +38,22 @@ public sealed class TreasureSlotState
     public DateTime? CompleteAtUtc { get; set; }
 }
 
+public sealed class ShopPurchaseCounter
+{
+    public int TotalUsed { get; set; }
+    public string DailyKey { get; set; } = string.Empty;
+    public int DailyUsed { get; set; }
+    public string MonthlyKey { get; set; } = string.Empty;
+    public int MonthlyUsed { get; set; }
+}
+
+public sealed class LoginBonusProgressState
+{
+    public string LastClaimedJstDate { get; set; } = string.Empty;
+    public int CurrentSheetId { get; set; } = 1;
+    public int CurrentDayCnt { get; set; }
+}
+
 public sealed class PlayerGameState
 {
     public long NextItemId { get; set; } = 1000;
@@ -66,6 +82,10 @@ public sealed class PlayerGameState
     public PlayerQuestStats Stats { get; set; } = new();
     public DailyMissionState DailyMission { get; set; } = new();
     public List<TreasureSlotState> TreasureSlots { get; set; } = [];
+    public Dictionary<int, ShopPurchaseCounter> ShopPurchases { get; set; } = [];
+    public LoginBonusProgressState LoginBonus { get; set; } = new();
+    public string ProfileComment { get; set; } = string.Empty;
+    public DegreeInfoData EquippedTitle { get; set; } = new() { DF = 1, STP = 1 };
 }
 
 /// <summary>
@@ -97,7 +117,8 @@ public sealed partial class PlayerStateService
         int Fire, int Water, int Wind, int Earth, int Light, int Dark,
         int AltCst, int AltLv, int AltExp,
         (int Df, int NeedCount)[] RecipeMaterials,
-        (int Thr, int[] SkillDfs)[] SpcSkills);
+        (int Thr, int[] SkillDfs)[] SpcSkills,
+        int RstMn = 0);
 
     private sealed record SkillMasterMeta(
         int Id,
@@ -536,10 +557,16 @@ public sealed partial class PlayerStateService
                             }
                         }
 
+                        int rstMn = 0;
+                        if (el.TryGetProperty("RST", out var rstEl) && rstEl.ValueKind == JsonValueKind.Object)
+                        {
+                            if (rstEl.TryGetProperty("MN", out var mnEl) && mnEl.TryGetInt32(out var mnVal)) rstMn = mnVal;
+                        }
+
                         byDf[df] = new ItemMasterData(
                             df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves,
                             fire, water, wind, earth, light, dark,
-                            altCst, altLv, altExp, [.. rspMats], [.. spcList]);
+                            altCst, altLv, altExp, [.. rspMats], [.. spcList], rstMn);
                         if (!string.IsNullOrEmpty(name) && !nameToDf.ContainsKey(name))
                         {
                             nameToDf[name] = df;
@@ -1001,6 +1028,10 @@ public sealed partial class PlayerStateService
                     loaded.DailyMission ??= new();
                     loaded.DailyMission.ProgressByNo ??= [];
                     loaded.TreasureSlots ??= [];
+                    loaded.ShopPurchases ??= [];
+                    loaded.LoginBonus ??= new();
+                    loaded.ProfileComment ??= string.Empty;
+                    loaded.EquippedTitle ??= new() { DF = 1, STP = 1 };
 
                     var invNewPatched = false;
                     foreach (var it in (loaded.Inventory.CON ?? [])
@@ -1284,7 +1315,7 @@ public sealed partial class PlayerStateService
             .Max();
     }
 
-    public (PartyInfoData Party, InventoryListData Inventory, WealthListData Wealth, UnlockGateListData Gates, UnlockAreaListData Areas, AlchemyUserInfoData Alchemy, PresentListData Presents, QuestSummaryData Quests, int MovedMaterialCount)
+    public (PartyInfoData Party, InventoryListData Inventory, WealthListData Wealth, UnlockGateListData Gates, UnlockAreaListData Areas, AlchemyUserInfoData Alchemy, PresentListData Presents, QuestSummaryData Quests, int MovedMaterialCount, LoginBonusResponseData LoginBonus, DegreeInfoData EquippedTitle)
         EnterHome(PlayerAccount acc)
     {
         lock (_lock)
@@ -1293,6 +1324,9 @@ public sealed partial class PlayerStateService
             var countBefore = s.Quests.Count;
             var presentFixed = NormalizePresentsLocked(s);
             var changed = ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore || presentFixed;
+
+            var (loginBonus, lbAwarded) = EvaluateLoginBonusLocked(acc, s);
+            if (lbAwarded) changed = true;
 
             var movedCount = 0;
             var returningFromField = _playerCurrentArea.TryRemove(acc.Id, out var prevArea) && prevArea > 0 && prevArea != 99;
@@ -1333,7 +1367,9 @@ public sealed partial class PlayerStateService
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
                 new QuestSummaryData { LIST = [.. s.Quests] },
-                movedCount
+                movedCount,
+                loginBonus,
+                s.EquippedTitle ?? new DegreeInfoData { DF = 1, STP = 1 }
             );
         }
     }

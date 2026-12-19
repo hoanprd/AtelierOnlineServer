@@ -865,45 +865,6 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public PlayerInfoData GetPlayerInfo(PlayerAccount acc)
-    {
-        lock (_lock)
-        {
-            var s = GetOrLoadLocked(acc);
-            var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == 1) ?? s.Party.MMB![0];
-            var cdv = new int[9];
-            if (mmb.CD_V is { Length: > 0 })
-            {
-                Array.Copy(mmb.CD_V, cdv, Math.Min(9, mmb.CD_V.Length));
-            }
-
-            return new PlayerInfoData
-            {
-                UID = acc.Id,
-                UCD = acc.Code,
-                NA = acc.Name,
-                TTL = new DegreeInfoData { DF = 1, STP = 1 },
-                CMT = string.Empty,
-                LAR = 1,
-                LAT = NowJstString(),
-                LLT = NowJstString(),
-                LV = mmb.LV,
-                LVCAP = mmb.LVCAP,
-                DF = mmb.DF,
-                MK = mmb.MK ?? new AppearanceInfoData(),
-                GRD = mmb.GRD,
-                EXP = mmb.EXP,
-                FDM = mmb.FDM,
-                EQU = mmb.EQU ?? new EquipDataModel(),
-                SUB = [],
-                INV = s.Inventory.EQU ?? [],
-                CD_EQU = mmb.CD_EQU ?? new EquipDataModel(),
-                CD_V = cdv,
-                TTLS = []
-            };
-        }
-    }
-
     public (PartyInfoData Party, WealthListData Wealth) HealParty(PlayerAccount acc)
     {
         lock (_lock)

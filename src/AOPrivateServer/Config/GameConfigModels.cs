@@ -123,6 +123,13 @@ public sealed record GlobalConfigValues
 
     public int TreasureMaxSlots { get; init; } = 3;
     public double TreasureTimeScale { get; init; } = 1.0;
+
+    public int GachaDuplicateCandyCount { get; init; } = 1;
+    public int BattleReviveTicketCost { get; init; } = 1;
+    public int BattleReviveColeCost { get; init; } = 10;
+    public int FairyPickTicketCost { get; init; } = 1;
+    public double RestoreEtherMultiplier { get; init; } = 1.0;
+    public int ProfileCommentMaxLength { get; init; } = 60;
 }
 
 public sealed record ExpTableRow(int Lv, int DeltaExp, int MinExp, int MaxExp);
@@ -269,7 +276,20 @@ public sealed record ShopCatalogRow(
     int Qty,
     int QtExp,
     AoWealthType PriceWealthDf,
-    int PriceAmount);
+    int PriceAmount,
+    AoShopRewardKind RewardKind = AoShopRewardKind.Item,
+    int RewardWealthDf = 0,
+    int RewardWealthCnt = 0,
+    AoShopLimitKind LimitKind = AoShopLimitKind.None,
+    int LimitNum = 0,
+    bool Enabled = true);
+
+public sealed record GachaSellOptionRow(
+    int SellId,
+    int SellGrpId,
+    int WealthDf,
+    int WealthCnt,
+    int LotCount);
 
 public sealed record GachaBannerRow(
     int CategoryNo,
@@ -288,7 +308,11 @@ public sealed record GachaBannerRow(
     int SellId,
     int SellGrpId,
     int LotCount,
-    string DispOrder);
+    string DispOrder,
+    GachaSellOptionRow[]? SellOptions = null,
+    bool TutorialOnly = false,
+    bool Enabled = true,
+    int GuaranteedMinGrade = 4);
 
 public sealed record GachaPoolRow(
     int GachaDf,
@@ -299,7 +323,43 @@ public sealed record GachaPoolRow(
     int Grade,
     int Lv,
     int TraitId,
-    bool IsPickup);
+    bool IsPickup,
+    AoGachaEntryKind EntryKind = AoGachaEntryKind.Item);
+
+public sealed record LoginBonusRow(
+    int BonusId,
+    AoLoginBonusType BonusType,
+    int SheetId,
+    int DayCnt,
+    bool IsRepeat,
+    string OpenDate,
+    string CloseDate,
+    int CharaDf,
+    string Adv,
+    AoRewardType RewardType,
+    int RewardDf,
+    int RewardCnt,
+    int RewardQty,
+    int RewardTrt,
+    string Desc,
+    bool Enabled = true);
+
+public sealed record FairyPickConfigRow(
+    int AreaId,
+    int DungeonId,
+    int ItemsPerTicket,
+    string QualityRuleKey,
+    int MinAreaUnlockChapter,
+    bool Enabled = true);
+
+public sealed record RestoreRuleRow(
+    int ItemDf,
+    int ItemCateg,
+    int BonusEther,
+    int ReturnItemDf,
+    int ReturnItemCnt,
+    int ReturnItemQty,
+    bool Enabled = true);
 
 public sealed record DungeonConfigRow(
     int DungeonId,
@@ -330,6 +390,7 @@ public sealed record QuestChapterPolicyValues
     public bool AllowSoloOnlineBoss { get; init; } = true;
     public bool EnableOfficialExams { get; init; } = false;
     public int DailyResetHourJst { get; init; } = 0;
+    public int HardModeUnlockChapter { get; init; } = 21;
 }
 
 public sealed record CharacterGrowthConfigValues
@@ -505,6 +566,9 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<TreasureHuntCatalogRow> TreasureHuntCatalog { get; init; } = [];
     public IReadOnlyList<EquipQualityTierRow> EquipQualityTiers { get; init; } = [];
     public IReadOnlyList<EquipEnhanceFeedRow> EquipEnhanceFeeds { get; init; } = [];
+    public IReadOnlyList<LoginBonusRow> LoginBonusCatalog { get; init; } = [];
+    public IReadOnlyList<FairyPickConfigRow> FairyPickConfigs { get; init; } = [];
+    public IReadOnlyList<RestoreRuleRow> RestoreRules { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }

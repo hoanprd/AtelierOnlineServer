@@ -1,6 +1,14 @@
-﻿//,No,Name
-Gõ // hoặc # để ẩn dòng,Số thứ tự tab cửa hàng (1..4),Tên tab hiển thị trong Shop
-,1,装備
-,2,アイテム
-,3,錬金材料
-,4,パック
+﻿//,No,Name
+Gõ // hoặc # để ẩn dòng,Số thứ tự tab cửa hàng (1..12 theo master/shop.json),Tên tab hiển thị trong Shop
+,1,装備
+,2,アイテム
+,3,錬金材料
+,4,パック
+,5,限界キャンディ
+,6,花の妖精姉妹
+,7,期間限定エーテル
+,8,常設イベント
+,9,チケット
+,10,注目イベント！
+,11,降臨バトル
+,12,ランキング

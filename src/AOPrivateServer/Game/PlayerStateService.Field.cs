@@ -1265,10 +1265,30 @@ public sealed partial class PlayerStateService
             if (itemIds.Length > 0)
             {
                 var set = itemIds.ToHashSet();
-                var removed = 0;
-                removed += s.Inventory.RCK?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0) ?? 0;
-                removed += s.Inventory.CON?.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0) ?? 0;
-                if (removed > 0) AddWealthLocked(s, df: 1, delta: Config.Global.DisposeColePerItem * removed);
+                var itemMasters = GetItemMasterLookup().ByDf;
+                var mult = Config.Global.RestoreEtherMultiplier > 0 ? Config.Global.RestoreEtherMultiplier : 1.0;
+                var removedItems = new List<InventoryInfoData>();
+
+                if (s.Inventory.RCK is not null)
+                {
+                    removedItems.AddRange(s.Inventory.RCK.Where(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0));
+                    s.Inventory.RCK.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0);
+                }
+                if (s.Inventory.CON is not null)
+                {
+                    removedItems.AddRange(s.Inventory.CON.Where(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0));
+                    s.Inventory.CON.RemoveAll(x => set.Contains(x.ID) && x.HLD == 0 && x.EC == 0);
+                }
+
+                var totalEther = 0;
+                foreach (var target in removedItems)
+                {
+                    itemMasters.TryGetValue(target.DF, out var master);
+                    var baseMn = master is { RstMn: > 0 } ? master.RstMn : 10;
+                    totalEther += Math.Max(1, (int)Math.Round(baseMn * mult));
+                }
+
+                if (totalEther > 0) AddWealthLocked(s, (int)AoWealthType.Ether, totalEther);
                 SyncInventoryCounts(s.Inventory, s);
                 SaveLocked(acc.Id, s);
             }

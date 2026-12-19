@@ -89,10 +89,47 @@ public enum AoWealthType
     LimitCandyAngelica = 10,
     ReviveTicket = 11,
     LimitCandyValerian = 12,
+    LimitCandyCatnip = 13,
+    LimitCandyTandorion = 14,
+    LimitCandyRorona = 15,
+    LimitCandyMarie = 16,
+    LimitCandyBergamot = 17,
+    LimitCandyMarjoram = 18,
     GachaTicket = 19,
     GachaTicket10 = 20,
+    GachaTicketStar4 = 21,
+    LimitCandyTotori = 31,
+    LimitCandyFragment = 32,
+    LimitCandyHazel = 33,
+    GachaTicketSpecial = 34,
+    LimitCandyAyesha = 35,
+    LimitCandyWilbell = 36,
+    LimitCandyRue = 37,
+    LimitCandyEscha = 40,
+    LimitCandyLogy = 41,
+    LimitCandyRadiata = 42,
+    LimitCandyLycoris = 43,
+    LimitCandyShunran = 47,
+    LimitCandyUme = 48,
+    LimitCandySterk = 50,
+    LimitCandyMimi = 51,
     InstantReturnTicket = 55,
+    LimitCandyLydie = 56,
+    LimitCandySuelle = 57,
+    LimitCandyNelke = 58,
+    AdventChallengeTicket = 59,
+    LimitCandyAmaryllis = 60,
+    LimitCandyVerbena = 61,
+    LimitCandySophie = 62,
+    LimitCandyRyza = 63,
+    LimitCandyLulua = 67,
+    LimitCandyAdultRorona = 68,
+    LimitCandyMeruru = 69,
+    LimitCandyOseille = 70,
+    LimitCandyPhonic = 72,
+    LimitCandyAurel = 74,
     LimitFlood = 86,
+    AdventMedal = 9000,
     AcademyPoint = 9999
 }
 
@@ -331,4 +368,41 @@ public enum AoDungeonUnlockMode
     None = 0,
     QuestCleared = 1,
     QuestOrderedOrCleared = 2
+}
+
+public enum AoShopLimitKind
+{
+    None = 0,
+    Once = 1,
+    Daily = 2,
+    Monthly = 3
+}
+
+public enum AoShopRewardKind
+{
+    Item = 1,
+    Wealth = 2,
+    Pack = 3
+}
+
+public enum AoGachaEntryKind
+{
+    Item = 1,
+    Chara = 2
+}
+
+public enum AoRewardType
+{
+    None = 0,
+    Item = 1,
+    Wealth = 2,
+    Chara = 3
+}
+
+public enum AoLoginBonusType
+{
+    None = 0,
+    Normal = 1,
+    Event = 2,
+    Special = 3
 }

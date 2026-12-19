@@ -100,6 +100,7 @@ public static class AoServerApp
         QuestAndPartyEndpoints.MapQuestAndPartyEndpoints(app, ctx);
         TreasureHuntEndpoints.MapTreasureHuntEndpoints(app, ctx);
         GrowEndpoints.MapGrowEndpoints(app, ctx);
+        EconomyEndpoints.MapEconomyEndpoints(app, ctx);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 
         return (app, ctx);

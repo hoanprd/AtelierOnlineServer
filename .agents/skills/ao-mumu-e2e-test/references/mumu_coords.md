@@ -8,8 +8,18 @@ Settings read automatically from `launcher_settings.json` in the workspace root 
 - **Title / Continue:** Tap center `(480, 270)` after `com/tuto/Summary` / title screen appears.
 - **Dialog / ADV Advance:** Tap lower-right text box `(820, 480)`; ADV `Skip` top-right `(885, 36)` (only use `Skip` when re-running already-verified cutscenes).
 - **Academy Startup Popups (Saves past Tutorial, e.g. `サイファ`):**
-  - Daily Mission popup close `[X]`: `(908, 56)`
+  - Daily Mission popup close `[X]`: **`(874, 28)`** (previously `(908, 56)` missed!)
   - News / Notice WebView close `[X]`: **`(932, 26)`** (top header bar ends around `y=48`; tapping `y=48` misses the `[X]` box!)
+- **Academy Top / Right Buttons (`960x540`):**
+  - Back `<` (top-left): `(38, 28)`
+  - Present Box (`プレゼント`): `(890, 28)`
+  - Other Menu (`その他`): `(932, 28)` -> `プレイヤー情報` `(480, 122)`
+  - Shop (`ショップ`): `(908, 188)` | Gacha (`ガチャ`): `(908, 290)`
+- **Shop / Gacha / Profile / Backpack Restore (`960x540`):**
+  - Shop tabs (`y=86`): `チケット` `(295, 86)`, `パック` `(480, 86)`, `限界キャンディ` `(660, 86)`; Buy `(735, 488)` -> Yes `(595, 365)`.
+  - Gacha banners (left list): Banner 1 `(160, 120)`, Banner 2 `(160, 200)`; 3-button row `y=468` (2nd button `10回`: `(560, 468)` -> Yes `(595, 365)`).
+  - Profile (`プレイヤー情報`): `称号変更` `(715, 480)` (row 1 left `見習い錬金術士` `(340, 210)`, `[X]` `(768, 36)`); `コメント編集` `(875, 480)` (`[X]` `(768, 36)`).
+  - Backpack `売却` (`home/inventory/Dispose`): open `Menu (480, 514)` -> `リュック (480, 478)` -> `売却 (896, 488)`; item 1 `(190, 215)`; green confirm `売却` `(890, 505)` -> Yes `(595, 365)` -> OK `(480, 395)`.
 - **Bottom Menu Bar (Academy / Home):**
   - `Menu` button (bottom-center): **`(480, 514)`** (NOT bottom-left `(72, 488)`!)
   - Opened 5-tile drawer (`y ≈ 478`): `コンテナ` `(296, 478)`, `調合` `(378, 478)`, `リュック` `(480, 478)`, `パーティ` `(572, 478)`, `強化` `(664, 478)`.

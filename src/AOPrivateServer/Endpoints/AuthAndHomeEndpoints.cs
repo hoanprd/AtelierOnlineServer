@@ -357,7 +357,7 @@ public static class AuthAndHomeEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (pty, inv, wth, gt, reg, alc, pnt, qst, mvd) = stateSvc.EnterHome(account);
+            var (pty, inv, wth, gt, reg, alc, pnt, qst, mvd, loginBonus, equippedTitle) = stateSvc.EnterHome(account);
             var dms = stateSvc.BuildDailyMission(account);
             var cfg = ctx.ConfigStore.Current;
             var g = cfg.Global;
@@ -386,10 +386,10 @@ public static class AuthAndHomeEndpoints
                     MVD = mvd,
                     EXP_COEF = new FormulaData { G = g.HomeExpCoefG, M = g.HomeExpCoefM, R = g.HomeExpCoefR, B = g.HomeExpCoefB },
                     LV_LIMIT = new HomeLevelLimit { MIN_LV = g.HomeLvLimitMin, MAX_LV = g.HomeLvLimitMax },
-                    LOGIN_BONUS = new LoginBonusResponseData { loginBonusList = [] },
+                    LOGIN_BONUS = loginBonus,
                     BNRS = [],
                     GB = new HomeGachaBadgeInfo { IS_UPDT = 0, GI = new Dictionary<string, List<object>>() },
-                    TTL = new DegreeInfoData()
+                    TTL = equippedTitle
                 }
             };
             ctx.Log($"    [RESP] HomeEnter -> ID={account.Id}, NA={account.Name}, PTY.MMB={pty.MMB?.Count}, INV.RCK={inv.RCK?.Count}, PNT={pnt.CNT}, QST_STORED={qst.LIST.Length} (QST=null), TUTO={tuto.LIST.Length}");
@@ -566,6 +566,44 @@ public static class AuthAndHomeEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 API = info
+            });
+        });
+
+        app.MapPost("/aoserver/nat/api/com/profile/Comment", async (HttpRequest req) =>
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<ProfileCommentRequest>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (err, pop) = stateSvc.UpdateProfileComment(account, parsed?.CMT);
+            ctx.Log($"    [RESP] ComProfileComment -> ID={account.Id}, ERR={err}");
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = err,
+                POP = pop,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account)
+            });
+        });
+
+        app.MapPost("/aoserver/nat/api/com/profile/Title", async (HttpRequest req) =>
+        {
+            ctx.Log($"\n[API] POST {req.Path}");
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<DegreeInfoData>(reqBytes);
+            var account = ctx.ResolveAccount(sesBytes);
+            var (_, scnt) = db.BumpSession(account.Id);
+            var (err, pop) = stateSvc.UpdateProfileTitle(account, parsed);
+            ctx.Log($"    [RESP] ComProfileTitle (DF={parsed?.DF}, STP={parsed?.STP}) -> ID={account.Id}, ERR={err}");
+            return AoEndpointContext.MsgPackResult(new ResponseDataCommon
+            {
+                ERR = err,
+                POP = pop,
+                SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                USER = AoEndpointContext.ToUserInfo(account)
             });
         });
 
