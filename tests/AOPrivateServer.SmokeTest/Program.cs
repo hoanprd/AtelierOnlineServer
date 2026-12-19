@@ -786,13 +786,120 @@ internal static class Program
                 qInitEnter.API?.GIM is not null
                 && qInitEnter.API.GIM.All(g => g.NO != 15001 && g.NO != 15002 && g.NO != 15004));
 
-            var d10001Info = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", qSes, new DungeonIdRequest { DF = 10001 });
-            var d10001Create = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Create", qSes, new DungeonIdRequest { DF = 10001 });
-            var d10002Info = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", qSes, new DungeonIdRequest { DF = 10002 });
-            Check("2G Dungeon 10001 gate blocked with ERR=1 + POP while 10002 succeeds",
-                d10001Info.ERR != 0 && (d10001Info.POP?.Count ?? 0) > 0
-                && d10001Create.ERR != 0 && (d10001Create.POP?.Count ?? 0) > 0
-                && d10002Info.ERR == 0);
+            foreach (var gatedDid in new[] { 10001, 10002, 100001, 100002, 100003, 20001 })
+            {
+                var dInfo = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", qSes, new DungeonIdRequest { DF = gatedDid });
+                var dCreate = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Create", qSes, new DungeonIdRequest { DF = gatedDid });
+                var dFloorEnter = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", qSes, new DungeonFloorRequest { DF = gatedDid, NO = 1 });
+                var dFloorCreate = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", qSes, new DungeonFloorCreateRequest { DF = gatedDid, NO = 1 });
+                Check($"2G Dungeon {gatedDid} blocked across Info/Create/FloorCreate/FloorEnter (Default-Deny)",
+                    dInfo.ERR != 0 && (dInfo.POP?.Count ?? 0) > 0
+                    && dCreate.ERR != 0 && (dCreate.POP?.Count ?? 0) > 0
+                    && dFloorCreate.ERR != 0 && (dFloorCreate.POP?.Count ?? 0) > 0
+                    && dFloorEnter.ERR != 0 && (dFloorEnter.POP?.Count ?? 0) > 0 && dFloorEnter.API is null,
+                    $"info={dInfo.ERR}, create={dCreate.ERR}, fCreate={dFloorCreate.ERR}, fEnter={dFloorEnter.ERR}");
+            }
+
+            // Isolated config test verifying AoDungeonUnlockMode (None / QuestOrderedOrCleared / QuestCleared) & Default-Deny when Enabled=1
+            var tempDunRoot = Path.Combine(Path.GetTempPath(), $"ao_dun_test_{Guid.NewGuid():N}");
+            var tempDunCfgDir = Path.Combine(tempDunRoot, "config");
+            var tempDunDbPath = Path.Combine(tempDunRoot, "test.db");
+            try
+            {
+                CopyDirectoryRecursive(Path.Combine(AoPathResolver.FindRepoRoot(), "config"), tempDunCfgDir);
+                var testDunCsv = Path.Combine(tempDunCfgDir, "table", "DungeonConfig.csv");
+                File.WriteAllText(
+                    testDunCsv,
+                    string.Join("\r\n",
+                        "//,DungeonID,Name,ReturnArea,MaxFloor,UnlockMode,UnlockQuestDF,EnemyPoolDFs,DifficultyNames,Enabled,LockedMessage",
+                        "Gõ // để ẩn,Mã Dungeon,Tên,Area trả về,MaxFloor,UnlockMode,UnlockQuestDF,EnemyPoolDFs,DifficultyNames,Enabled,LockedMessage",
+                        ",100001,煌めく小山,10,50,QuestOrderedOrCleared,100005003,501|204,初級|中級,1,Ch5 Ordering/Clear",
+                        ",100002,黄金の果樹園,10,2,QuestCleared,100005005,3101|501,初級|中級,1,Ch5 Cleared only",
+                        ",100003,キノコの大地,10,2,None,0,301|204,初級|中級,1,Always open") + "\r\n",
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+
+                using var dunHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                long dPlayerId;
+                SessionData dSes;
+
+                var (dunApp1, dunCtx1, dunUrl1, _) = await StartTestServerAsync(tempDunDbPath, configDirOverride: tempDunCfgDir, deleteExisting: true);
+                DungeonInfoResponse d100001Locked;
+                try
+                {
+                    var dCreateUser = await PostAoAsync<TitleUserCreateResponse>(
+                        dunHttp, dunUrl1, "/aoserver/nat/api/title/user/Create", anonSes,
+                        new CreateUserRequest { GUID = "dun-unlock-mode-guid", PLAT = 2, CV = 31503 });
+                    dPlayerId = dCreateUser.API!.USER.ID;
+                    dSes = new SessionData { ID = (int)dPlayerId, CNT = 2, CV = 31503 };
+                    await PostAoAsync<HomeEnterResponse>(dunHttp, dunUrl1, "/aoserver/nat/api/home/Enter", dSes);
+
+                    var d100003Info = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl1, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 100003 });
+                    var d100003Create = await PostAoAsync<ResponseDataCommon>(dunHttp, dunUrl1, "/aoserver/nat/api/explore/dungeon/Create", dSes, new DungeonIdRequest { DF = 100003 });
+                    var d100003Floor = await PostAoAsync<DungeonFieldDataResponse>(dunHttp, dunUrl1, "/aoserver/nat/api/explore/dungeon/floor/Enter", dSes, new DungeonFloorRequest { DF = 100003, NO = 1 });
+                    Check("2G Unlocked Dungeon 100003 (None) succeeds on Info/Create/FloorEnter",
+                        d100003Info.ERR == 0 && (d100003Info.API?.DTY?.Length ?? 0) > 0 && (d100003Info.API?.WPT?.Length ?? 0) > 0
+                        && d100003Create.ERR == 0
+                        && d100003Floor.ERR == 0 && d100003Floor.API?.DGN is not null);
+
+                    d100001Locked = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl1, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 100001 });
+                }
+                finally
+                {
+                    await dunApp1.StopAsync();
+                    await dunApp1.DisposeAsync();
+                }
+
+                // Phase 2: Set 100005003 & 100005005 to Ordering (CLR=0) -> 100001 MUST open (no deadlock), 100002 MUST stay locked
+                var dDb = new PlayerDatabase(tempDunDbPath);
+                var dState = JsonSerializer.Deserialize<PlayerGameState>(dDb.GetStateJson(dPlayerId))!;
+                dState.Quests.Add(new QuestDetailData { DF = 100005003, STT = (int)AoQuestState.Ordering, STP = (int)AoQuestStep.TryTarget, CLR = 0 });
+                dState.Quests.Add(new QuestDetailData { DF = 100005005, STT = (int)AoQuestState.Ordering, STP = (int)AoQuestStep.TryTarget, CLR = 0 });
+                dDb.SaveStateJson(dPlayerId, JsonSerializer.Serialize(dState));
+                SqliteConnection.ClearAllPools();
+
+                DungeonInfoResponse d100001Ordering;
+                DungeonInfoResponse d100002Ordering;
+                var (dunApp2, _, dunUrl2, _) = await StartTestServerAsync(tempDunDbPath, configDirOverride: tempDunCfgDir, deleteExisting: false);
+                try
+                {
+                    d100001Ordering = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl2, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 100001 });
+                    d100002Ordering = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl2, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 100002 });
+                }
+                finally
+                {
+                    await dunApp2.StopAsync();
+                    await dunApp2.DisposeAsync();
+                }
+
+                // Phase 3: Clear 100005005 -> 100002 MUST open, unlisted 20001 MUST stay blocked (Default-Deny)
+                dState.ClearedQuestDfs.Add(100005005);
+                dDb.SaveStateJson(dPlayerId, JsonSerializer.Serialize(dState));
+                SqliteConnection.ClearAllPools();
+
+                var (dunApp3, _, dunUrl3, _) = await StartTestServerAsync(tempDunDbPath, configDirOverride: tempDunCfgDir, deleteExisting: false);
+                try
+                {
+                    var d100002Cleared = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl3, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 100002 });
+                    var d20001Unlisted = await PostAoAsync<DungeonInfoResponse>(dunHttp, dunUrl3, "/aoserver/nat/api/explore/dungeon/Info", dSes, new DungeonIdRequest { DF = 20001 });
+                    Check("2G UnlockMode: QuestOrderedOrCleared avoids deadlock, QuestCleared blocks Ordering, Unlisted stays Default-Deny",
+                        d100001Locked.ERR != 0
+                        && d100001Ordering.ERR == 0
+                        && d100002Ordering.ERR != 0
+                        && d100002Cleared.ERR == 0
+                        && d20001Unlisted.ERR != 0 && (d20001Unlisted.POP?.Count ?? 0) > 0,
+                        $"100001_lock={d100001Locked.ERR}, 100001_ord={d100001Ordering.ERR}, 100002_ord={d100002Ordering.ERR}, 100002_clr={d100002Cleared.ERR}, 20001={d20001Unlisted.ERR}");
+                }
+                finally
+                {
+                    await dunApp3.StopAsync();
+                    await dunApp3.DisposeAsync();
+                }
+            }
+            finally
+            {
+                SqliteConnection.ClearAllPools();
+                try { if (Directory.Exists(tempDunRoot)) Directory.Delete(tempDunRoot, recursive: true); } catch { }
+            }
 
             var qShow = await PostAoAsync<QuestShowResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Show", qSes, new QuestShowRequest { DF = 200001004 });
             var qShowTalk = await PostAoAsync<QuestShowResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Show", qSes, new QuestShowRequest { DF = 200001001 });

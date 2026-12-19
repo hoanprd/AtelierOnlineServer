@@ -325,3 +325,10 @@ public enum AoSkillEffectKind
     BattleExpUp = 181,
     Composite = 201
 }
+
+public enum AoDungeonUnlockMode
+{
+    None = 0,
+    QuestCleared = 1,
+    QuestOrderedOrCleared = 2
+}

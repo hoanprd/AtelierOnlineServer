@@ -13,7 +13,7 @@ Use this skill automatically whenever analyzing a game mechanic, new chapter (Ch
 
 ## Mandatory 5+3 Source Checklist
 
-1. **Pre-flight context:** Check [HANDOFF.md](../../../../HANDOFF.md) and [docs/session_report.md](../../../../docs/session_report.md) so you don't repeat prior work.
+1. **Pre-flight context:** Check [HANDOFF.md](../../../../HANDOFF.md), [docs/session_report.md](../../../../docs/session_report.md), and [docs/feature_roadmap.md](../../../../docs/feature_roadmap.md) (mandatory for any roadmap phase/feature: verify status, available assets, and user-locked decisions) so you don't repeat prior work.
 2. **Use [re_lookup.py](./scripts/re_lookup.py)** instead of ad-hoc one-off search scripts to query:
    - `tools/dump_arm64/dump.cs` (`class` command)
    - `E:\ProjectAO\GhỉraExport\exportAOJP.c` (`formatter` command)
@@ -24,6 +24,7 @@ Use this skill automatically whenever analyzing a game mechanic, new chapter (Ch
 3. **Also cross-check when needed:**
    - SpawnLists: `E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\`
    - AssetRipper scripts/prefabs: `E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\`
+   - **EN OBB Archive (Read-Only):** `E:\PostGitHub\LastestAtelierOnlineDataJP\com.boltrend.atelieren-1.0.0.6` (`Unity 2017.4.30f1`, `33,427` files) — check here for missing JP PC Cache `Scene/MapArea/*`, `Game/TownMap/*`, `Dungeon/*`, `Game/Gimmick/*`, `Effect/Particle/*`, `Banner/*`, `Sound/Vo/ADV/*` (JP voices), or EN `Master/*.dat` cross-reference (`adventbattle`, `shop`, `hardmodeinfo`) before assuming an asset is unavailable. Never replace JP `Master/` or `ADV/` with EN!
    - Historical rebuilds & transcripts (`E:\PostGitHub\AO` and chat `b548421c...` / `77fc9913...` artifacts/logs)
    - User OG EN proof videos (`C:\Users\DELL\Videos\AtelierOnlineVideoDocument\`)
 
@@ -40,7 +41,7 @@ Before writing server or bundle code, produce this concrete contract from verifi
    - Run `re_lookup.py callers <FieldOrType>` on `E:\PostGitHub\AO\Assets\Scripts` AND `dump.cs`.
    - Identify every field the client dereferences without a null-check (like `PartyMember.ROLE.ROLETYPE`, `HomeGachaBadgeInfo.GI`, `HuntStatusData.STS`, `UserInfo.URL = ""`).
    - **CRITICAL `null` vs Empty Array `[]` & Parse Audit:** Check whether the client tests `arr != null` then immediately indexes `arr[0]` without checking `Length > 0` (e.g. `PresentListItem.Init` `CHR[0]`, `AlterExecuteWindow.UpdateConfirm` `TRC[0]`), or calls `float.Parse` / `DateTime.Parse` on strings (`LWP`, `QuestBase.TL`). When true, return `null` (never `[]`) or valid formatted strings!
-   - **Asset Completeness Check:** If a response triggers client `AssetBundleManager.IsLoad` without `ExistVersionInfo` guard (e.g. `BAL` -> `SkillCinema_*`, ADV voices -> `Sound/Vo/ADV/*`), verify the exact bundle path exists in `version.dat` / PC `Caches` / `CustomBundles`.
+   - **Asset Completeness Check:** If a response triggers client `AssetBundleManager.IsLoad` without `ExistVersionInfo` guard (e.g. `BAL` -> `SkillCinema_*`, ADV voices -> `Sound/Vo/ADV/*`, TownMap/Dungeon/MapArea transitions), verify the exact bundle path exists across `version.dat` / `PC Caches` / `CustomBundles` / **EN OBB Archive** (+ raw buildable audio/SpawnList in `atelier_online_data_unpack`).
 4. **OG MasterData & Progression Gating:**
    - Exact IDs from `master/*.json` (items, enemies, skills, charas, quests, gates, areas) — NEVER placeholder IDs.
    - Exact unlock triggers & tutorial flags (`eTutorial` in `dump.cs`), ensuring content beyond the active story chapter stays properly gated until earned.

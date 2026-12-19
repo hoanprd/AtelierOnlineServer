@@ -1,0 +1,224 @@
+# Bảng Kiểm toán Toàn diện Tính năng & Lộ trình Phát triển `AOPrivateServer` (Chuẩn OG JP `v3.15.3`)
+
+> **Cập nhật lúc:** 2026-12-18  
+> **Phạm vi đối chiếu:** Toàn bộ 5 nguồn OG JP `v3.15.3` (`dump.cs` **285 class API**, `exportAOJP.c`, **38 bảng MasterData**, `version.dat` **19,249 bundle**, `atelier_online_data_unpack`), `PC Caches` (**3,879/19,249** bundle gốc JP), `CustomBundles/` (**5,591** bundle đã build), kho bổ sung **EN OBB Archive** (`com.boltrend.atelieren-1.0.0.6`, **33,427** file), và toàn bộ mã nguồn `src/AOPrivateServer/` (**8** file Endpoint, **15** file Service, **34** bảng CSV).
+
+> [!IMPORTANT]
+> **QUY TẮC BẮT BUỘC VỀ ROADMAP (SYNC MANDATE):**  
+> Mọi Agent chính và Subagent **trước khi** nghiên cứu, lập `/plan` hoặc triển khai bất kỳ giai đoạn/tính năng nào thuộc lộ trình **BẮT BUỘC phải đọc kỹ file [feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md) này** để nắm đúng trạng thái hiện tại, kho tài nguyên khả dụng (`JP + EN OBB + unpack`), điều kiện mở khóa OG và các quyết định đã chốt. Sau khi hoàn tất & nghiệm thu từng hạng mục, **BẮT BUỘC cập nhật lại bảng trạng thái (`✅/🟡/🟠/🔒/❌`) và ghi chú ngay tại đây**.
+
+---
+
+## Quy ước Trạng thái & Chỉ số Độ phủ Hiện tại
+
+| Ký hiệu | Ý nghĩa |
+|---|---|
+| ✅ **Đã xong (Chuẩn OG)** | API, logic server, config CSV và luồng client hoạt động đầy đủ (đã qua SmokeTest / MuMu). |
+| 🟡 **Một phần / Giới hạn phạm vi** | Hệ thống lõi đã chạy đúng OG nhưng mới phủ một phần nội dung (vd: mới tới Chương 3, hoặc thiếu nhánh phụ). |
+| 🟠 **Stub / Tạm bợ** | Có route để client không rơi vào Catch-All / không crash, nhưng logic rỗng hoặc chỉ đủ vượt Tutorial. |
+| 🔒 **Khóa có chủ đích** | Đã cài cơ chế chặn sạch chuẩn OG (trả `ERR != 0` + `POP`) vì chưa hoàn thiện nội dung/asset bên trong. |
+| ❌ **Chưa triển khai** | Client có tính năng & API nhưng server chưa map route (rơi vào Catch-All) hoặc trả dữ liệu trống hoàn toàn. |
+
+**Chỉ số Tổng quan Hệ thống:**
+- **API Client (`dump.cs`):** **`230 / 283`** class API cụ thể (concrete leaf, trừ `APIBase`/`APISimple`) đã có route trên server (`53` API chưa map, tập trung ở `com/fairy/*`, `home/inventory/Restore`, `home/ranking/*`, `com/friend/*`, `com/chat/*`, `com/profile/{Comment,Title,takeover/*}`, `title/user/{Cancel,Coop,Logout,mapping/*}`, `com/product/*`, và vài alias root/common cũ như `quest/*`, `common/inventory/*`, `extra/quest/Finish`, `home/shop/Info`, `com/wealth/Info`, `forge/qualit/Enforcey`).
+- **MasterData Gốc (`38 / 38` bảng):** `2,471` quest (`CATEG 1..8`, tới Chương 52), `16` area (`areaInfo.json`), `8` làng (`townInfo.json`), `36` hầm ngục (`dungeonInfo.json`), `10` Extra Quest (`extraquest.json`), `103` nhân vật (`41` Playable trong `chara.json`), `1,568` vật phẩm (`item.json`), `4,282` skill (`skill.json`), `838` quái (`enemy.json`), `1,647` danh hiệu/mốc thành tựu (`degree.json`), `127` tiền tệ/vé (`wealth.json`), `18` slot shop (`12` danh mục hoạt động trong `shop.json`), `41` mục thám hiểm (`treasure.json`), `7` bảng điểm Giáng Lâm (`adventbattle.json`).
+- **Tài nguyên AssetBundles (`version.dat` `19,249` bundle):** Khi kết hợp `JP PC Caches` (`3,879`) + `EN OBB Archive` (`15,638` khớp `version.dat`), tổng độ phủ asset gốc đạt `15,833 / 19,249`; khi cộng thêm `CustomBundles` (`5,591` bundle đã build) đạt **`16,652 / 19,249` (86.5%)** và cộng tiếp dữ liệu thô sẵn sàng build từ `atelier_online_data_unpack` (audio thoại + `73/73` `SpawnList` + `1,498` ADV) đạt **`19,207 / 19,249` (99.8%)**.
+
+---
+
+## 1. Kiểm toán Tài nguyên Đa nguồn (`JP PC Caches` + `CustomBundles` + `EN OBB` + `unpack`)
+
+Việc bổ sung kho **EN OBB Archive** (`com.boltrend.atelieren-1.0.0.6`, đường dẫn nội bộ cấu hình qua `appsettings.Local.json` — **TUYỆT ĐỐI CHỈ ĐỌC**) giải quyết gần như toàn bộ nút thắt asset trước đây của `PC Caches` (**49.3% → 99.8%** tổng `version.dat`):
+
+| Mức độ phủ trên toàn bộ `19,249` bundle của `version.dat` | Số bundle khả dụng | Tỷ lệ |
+|---|---:|---:|
+| **Trước khi có EN OBB** (`JP PC Caches` + `CustomBundles`) | `9,497 / 19,249` | **49.3%** |
+| **Ngay sau khi gộp EN OBB** (`JP PC Caches` + `CustomBundles` + `EN OBB`) | `16,652 / 19,249` | **86.5%** |
+| **Tổng sẵn sàng build** (`+ unpack` audio thoại & `73/73` `SpawnList`) | **`19,207 / 19,249`** | **99.8%** |
+| **Còn thiếu thực tế** (`31` `Tutorial/_Texture` *(EN có `42` ảnh tại `Tutorial/Texture`)*, `8` `Scene/MapArea`, `2` `Game/Field`, `1` `ADV_Item_Texture`) | **`42 / 19,249`** | **0.2%** |
+
+| Nhóm Asset (`version.dat`) | JP `PC Caches` | EN OBB Archive | Tổng hợp `JP + EN` | Tổng `version.dat` | Kho bổ sung (`CustomBundles` / `unpack`) |
+|---|---:|---:|---:|---:|---|
+| **`Scene/MapArea` (Cảnh 3D)** | `17` | `55` | **`57`** | `65` | Đủ **100% 10 vùng thường** (`1, 2, 3, 4, 5, 6, 7, 10, 90, 99`) + `101`, `102 [8/8]`, `107_001` |
+| **`Game/TownMap` (Làng 2D + Spot)** | `0` | **`16`** | **`16`** | `16` | **100% cả 8 làng** (`townmap_map_01..08` & `townmap_spotdata_01..08`) |
+| **`Dungeon/` (Prefab sinh tầng)** | `9` | **`86`** | **`86`** | `86` | **100% cả 18 bộ hầm ngục** (gồm `10001` `7/7` Ch.4 & `100001` `8/8` Ch.5) |
+| **`SpawnList` (Dữ liệu điểm Map)** | `17` | `63` | **`65`** | `73` | `unpack/public/jp/export/SpawnList/` có đủ **`73 / 73`** file `.txt` gốc |
+| **`Game/Gimmick` (Cơ quan Map)** | `13` | **`37`** | **`37`** | `37` | **100%** (tường nứt, cột dịch chuyển, cổng hầm...) |
+| **`Effect/Particle` (Hiệu ứng VFX)** | `22` | **`224`** | **`224`** | `224` | **100%** (cộng thêm `7` custom FX trong `CustomBundles`) |
+| **`Direction/Skill` (`SkillCinema`)** | **`562`** | `495` | **`562`** | `562` | **100%** (`80 / 80` Blaze Arts tồn tại trong `version.dat`) |
+| **`Game/Chara` (Model nhân vật/đồ)** | **`1,304`** | **`1,304`** | **`1,304`** | `1,304` | **100%** |
+| **`Game/Enemy` (Model quái vật)** | **`121`** | `120` | **`121`** | `121` | **100%** |
+| **`ADV/` (Kịch bản hội thoại)** | `30` | `1,144` | `1,157` | `1,498` | `unpack` + `CustomBundles` có đủ **`1,498 / 1,498`** bản JP |
+| **`Sound/Vo/ADV` (Lồng tiếng Nhật)** | `50` | **`7,805`** | **`7,805`** | `10,352` | Bản EN dùng **nguyên lồng tiếng Nhật**; `unpack/public/audios` có `12,571` file |
+| **`Sound/Music` (Nhạc nền BGM)** | `22` | `53` | `53` | `57` | `CustomBundles` đã build đủ **`57 / 57`** |
+| **`Icon/`** | `1,338` | `3,677` | `3,773` | `4,153` | `PC + CustomBundles` đạt **`4,148 / 4,153`** |
+| **`Banner/`** | `2` | **`15`** | **`15`** | `15` | EN chứa chữ tiếng Anh — dùng làm tham chiếu bố cục/Việt-Nhật hóa khi cần |
+| **`Master/` (38 bảng MasterData)** | **`38`** | `38` | **`38`** | `38` | **Luôn dùng bản JP gốc** |
+
+### Danh sách 8 Cảnh 3D Còn Thiếu Sau Khi Gộp `JP + EN` (`57 / 65`)
+Toàn bộ 8 cảnh thiếu chỉ thuộc các biến thể **Hard Mode endgame (`106_*`, `107_*`)**:
+- Area `106` (`鏡界フラーレス`): `maparea_106_001`, `maparea_106_002`, `maparea_106_003`, `maparea_106_101_dun`, `maparea_106_102_dun`
+- Area `107` (`鏡界カヌス`): `maparea_107_002`, `maparea_107_003`, `maparea_107_101_dun`
+
+*(Ghi chú: Hình học gốc của 8 cảnh này là `06_001..003`, `06_101..102_dun`, `07_002..003`, `07_101_dun` đều **đã có 100%** trong EN OBB, và cả 8 file `SpawnList` tương ứng đều đã có đủ trong `unpack`.)*
+
+### Quy tắc Tương thích Nhị phân & Bản địa hóa (`Unity 2017.4.30f1` EN → `2017.4.40f1` JP)
+Đã kiểm tra trực tiếp cấu trúc `UnityFS` (`v6 / 5.x.x`) bằng `UnityPy` giữa JP (`2017.4.40f1`) và EN (`2017.4.30f1`):
+1. **Dùng trực tiếp không sửa nội dung (Trung lập ngôn ngữ):**
+   - `Scene/MapArea/*`, `Dungeon/*`, `Game/Gimmick/*`, `Effect/Particle/*` (cùng `Assembly-CSharp.dll` MonoScript, cùng key lowercase `m_Container`).
+   - `Game/TownMap/Data/townmap_spotdata_01..08`: chỉ chứa ID cấu trúc (`m_linkSpotId`, `m_spotKind`, `m_NpcId`, `m_advName` như `village_0101`), **không chứa chữ tiếng Anh**.
+   - `Sound/Vo/ADV/*`: EN giữ nguyên âm thanh lồng tiếng Nhật (`seiyuu` JP).
+   - *(Lưu ý kỹ thuật GĐ 2: Cần kiểm chứng runtime trên MuMu Player 12 lần đầu khi APK JP `2017.4.40f1` nạp bundle `2017.4.30f1` đối với `Shader` / `MonoBehaviour` của `townmap_map_01`, `Dungeon_00010001`, `maparea_03_001`.)*
+2. **Bắt buộc vá text EN → JP qua `UnityPy` vào `CustomBundles/` trước khi cấp cho client:**
+   - `Game/TownMap/townmap_map_01..08`: chứa đúng `1` `UILabel` chữ `"leave"` → vá sang nhãn JP tương ứng trước khi build.
+   - `Game/UI/MapArea/UI_Field_Title/00..10_field_title`: chứa chữ tiếng Anh (`Fairyland`, `Olbius`...) → chỉ dùng bản JP hoặc tự động ghép text từ `master/fieldName.json`.
+   - `Banner/*`: ảnh banner chứa chữ tiếng Anh → chỉ dùng bản JP sẵn có hoặc thay ảnh đã Việt/Nhật hóa.
+3. **TUYỆT ĐỐI KHÔNG lấy từ EN thay thế cho JP:**
+   - `Master/*` (`38/38` đã đủ ở JP PC Caches) và `ADV/*` (đã đủ `1,498/1,498` bản JP trong `unpack` + `CustomBundles`).
+4. **Đường dẫn Portable (`AGENTS.md §4.5`):** Không hardcode đường dẫn ổ đĩa EN OBB vào code/script commit lên Git; luôn cấu hình qua `EnObbAssetsPath` trong `appsettings.Local.json` (gitignored) hoặc biến môi trường.
+
+---
+
+## 2. Kiểm toán 9 Nhóm Tính năng Toàn Game (`AO v3.15.3`)
+
+### Nhóm 1 — Thế giới & Khám phá (World, Field, Town, Dungeon, Hard Mode)
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Bản đồ Dã ngoại (`MapArea`) & Thu thập (`spot/Pick`)** | 🟡 **2/10 vùng thường** | Mở dần qua Main Quest (`GateInfo`, `AreaUnlock`). Hiện mở Area `99` (Tuto), `1` (Albus), `10` (Fairy Land). | Vòng lặp gameplay cốt lõi: di chuyển, thu thập 6 loại điểm (`Hand/Pickaxe/Fishing/CatchNet/Tree` + Rương), đụng quái, hoàn thành quest `ARA/PIC/REG`. | `JP + EN` đã đủ **100% 10 vùng thường**. Còn cần xây `FieldEnemyZone` + `GatherDropPool` + `QuestEnemySpawn` qua CSV cho từng Area Ch.4–52. |
+| **Cột dịch chuyển (`Gate` — 55 cổng) & World Map** | ✅ **Đã xong** | Chạm cột `Gimmick` (`gate/Stamp`) để kích hoạt; nhảy nhanh qua `gate/Jump`; chặn tràn túi `CNT > SZ` (`explore/field/Enter`). | Mở rộng không gian khám phá và rút ngắn di chuyển giữa các điểm. | Đã khớp OG cho Area `1` và `10`; mở vùng mới chỉ cần khai báo điều kiện mở cổng & gate data. |
+| **Mê cung `迷いの森` (`fairyRoute.json`) & Gimmick** | ✅ **Đã xong** | Side Quest Ch.1 `200001018` (`Field_Fairy DF=32`). | Giải đố theo ánh sáng Peppermint (`fx_field002`), đi sai warp về cửa rừng; mở đường sang Đầm Sen & Fairy Land. | Đã build đủ 4 FX Peppermint và xử lý `QuestArea` Type 12 (`15001..`). |
+| **Chu kỳ Ngày/Đêm & Thời tiết (`eWeather`: Sun/Rain/AfterRain/Snow/Wind)** | 🟡 **Ngày/Đêm ✅, Thời tiết chưa động** | Tự động theo đồng hồ (`TimeMask12`, `eSunlightKind`: Area 3 hoàng hôn, Area 10 xuân cố định). | Quyết định quái ngày/đêm & nguyên liệu chỉ xuất hiện khi mưa/sau mưa/tuyết (`RainWater`, `ToadOil`, `WEA_RAI/SNO/AFR`, `ShiningFishing`). | Đã có guard ngày/đêm ở `FieldEnemyZone`; cần thêm vòng xoay thời tiết động theo giờ & phản ánh đúng lên điểm thu thập/chiến đấu. |
+| **Ngôi làng / Thị trấn (`Village / TownMap` — 8 làng)** | 🟠 **Stub + Chưa vá EN→JP** | Làng đầu (`VIL=1` — Albus) mở tại **Chương 4 (`100004002`)**; tổng `8` làng trong `townInfo.json`. | Hồi phục HP miễn phí (`village/Heal`), mua đặc sản vùng (`village/shop/com/*`), xem hội thoại dân làng (`ADV/village_*` `26` file), trả quest `VIL`. | EN OBB có đủ `16/16` bundle `Game/TownMap/*`; cần vá `"leave"` trên `townmap_map_01..08` sang JP và viết logic `village/{Info,Heal,shop/*}` thật trên server. |
+| **Hầm ngục (`Dungeon` — 36 hầm ngục, tới 50 tầng)** | 🔒 **Đang khóa (Default-Deny) + Stub** | `10001 ゴブリンの巣穴` mở ở **Ch.4 `100004003`**; `100001 煌めく小山` mở ở **Ch.5 `100005003`**; `100002 黄金の果樹園` / `100003 キノコの大地` gắn vé `DF=24/25` sau Ch.5 `100005005`; `10002 花の妖精郷` (Event `800014006`). | PVE leo nhiều tầng, phòng sinh ngẫu nhiên (`RuntimeDungeon`/`DungeonFlow`), mở khóa điểm warp tầng, rương/boss tầng sâu, cày đồ hiếm & EXP lớn. | EN OBB có đủ **`86/86`** prefab sinh dungeon. Server đã khóa sạch đồng bộ **Default-Deny** qua `DungeonConfig.csv` + `AoDungeonUnlockMode` cho `10001`, `10002` (`花の妖精郷`), `100001` (`煌めく小山`), `100002` (`黄金の果樹園`), `100003` (`キノコの大地`) và chặn `Info/Create/floor/*` đối với mọi `DungeonID` chưa khai báo; `QuestOrderedOrCleared` tránh deadlock cho `100004003`/`100005003` khi mở GĐ 2. |
+| **Thế giới Gương / Hard Mode (`鏡界` — Area 101, 102, 106, 107 + `8020001`)** | ❌ **Chưa triển khai** | `MasterHardModeInfo` kiểm tra `Profile.TTLS` chứa `DF=1001` + `Flag 59` (chi tiết phân tích ở Mục 3). | Nội dung Endgame độ khó cao (`iLevel=60`), quái Lv cao, nguyên liệu hiếm, chuỗi cốt truyện `800028010..120` (119 quest) & `ExtraQuest` (`850001xxx`). | Cần cổng kiểm soát riêng để không mở quá sớm ở Chương 1–2; cần nhân bản có điều chỉnh 8 scene `106_*`/`107_*` thiếu hoặc cấu hình theo `101/102/107_001`. |
+
+### Nhóm 2 — Cốt truyện & Hệ thống Nhiệm vụ (`quest.json`: 2,471 quest)
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Chính tuyến (`CATEG=1` — 52 Chương, 211 quest)** | 🟡 **Xong Ch.1–3 / 52** | Từng chương mở khi đạt bộ `Degree` trong `quest.json` `UNLOCK` (Key Side Quest `2002..2052` + mốc chiến đấu/giả kim/thu thập). | Xương sống cốt truyện, mở vùng đất mới, mở khóa Container (Ch.5), Village & Dungeon (Ch.4). | Ch.1–3 đã đủ ADV + Voice JP. Ch.4+ đụng `VIL` & `DUN`, Ch.6+ cần mở rộng `areaInfo` & voice/SpawnList các vùng sau. |
+| **Nhiệm vụ Phụ (`CATEG=2` — 360 quest)** | 🟡 **Xong Ch.1–3** | Khóa theo chương + chuỗi tiên quyết `SideQuestPrerequisite.csv`. | **Key Side Quest** bắt buộc để mở Chương chính; chiêu mộ đồng đội cốt truyện (`Sorel 3`, `Anise 4`, `Cresson 5`, `Angelica 6`, `Valerian 7`); mở công thức. | Đã hoàn thiện ổ khóa, auto-nhận tiếp chuỗi nhiều part, hỗ trợ `REG/ARA/ENM/DLV/TALK/GET/PIC/MIX/BTL`. |
+| **Nhiệm vụ Nhân vật (`CATEG=5` — 334 quest)** | 🟡 **Hoạt động cơ bản** | Mở sau `100001001` + sở hữu nhân vật trong `Party.MMB` + đạt Degree cấp nhân vật (`3010..3042`). | Mở khóa câu chuyện riêng và thưởng trang bị/Ether/tài nguyên cho 41 Playable Charas. | Đã lọc theo `MMB` & Degree; một số quest cao hơn cần bản đồ vùng sau & kiểm tra bổ sung `CQ_*` voice từ EN OBB. |
+| **Ủy thác (`CATEG=3` — 391 quest)** | 🟡 **20 bài Ch.1–2 + 2 Special** | Tutorial: `3` bài (`300001001..003`); sau `100001001`: mở +10 Ch.1 & `900000001`; lên Ch.2: mở +7 Ch.2 & `900000002`. | Cày **Academy Point (`9999`)**, Cole, Ether, nguyên liệu nấu ăn (`310xxx`) vô hạn (tối đa 5 nhận cùng lúc). | Cần bổ sung nhóm `310xxx` (Ủy thác thưởng nguyên liệu nấu ăn) và mở rộng Ủy thác Ch.3–Ch.52 qua `CommissionPool.csv`. |
+| **Khảo thí Học viện (`CATEG=4` — 8 bài thi)** | 🔒 **Đang tắt (`EnableOfficialExams=false`)** | Mở dần ở các mốc Ch.4, 5, 10, 15, 16, 20 (`400004001..400020001`); thắng hoặc hủy phải đợi sang ngày hôm sau (`1 lần/ngày`). | Đánh Boss thử thách (`公認試験 1..5`, `超級試験 1..3`) để nhận thưởng lớn & tiến độ danh hiệu. | Cần bật & kiểm tra bộ đếm giới hạn 1 lần/ngày JST + dữ liệu Boss thử thách (`enemy.json`). |
+| **Nhiệm vụ Sự kiện / Đột kích / Vé (`CATEG=6, 7, 8` — 1,174 quest)** | ❌ **Chưa triển khai** | `強化/スプーン` mở sau **Ch.5** (dùng vé `DF=24/25`); Sự kiện & `降臨バトル` mở theo lịch Event / điều kiện `UNLOCK` (`DF=1001` v.v.). | Chiếm ~47% tổng quest toàn game; nguồn cày nguyên liệu nâng cấp, Muỗng Tiên, nhân vật Event (`Radiata 3012`, `Lycoris 3013`), và chiến dịch theo mùa. | Sẽ xây dựng trong GĐ 2 (mở `強化/スプーン` Ch.5) và GĐ 4 (Event Scheduler CSV). |
+
+### Nhóm 3 — Nhân vật & Đội hình (`chara.json`: 103 nhân vật, 41 Playable)
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Hệ thống Nhân vật (`41` Playable: `2` Main, `7` Học viện/Sự kiện, `32` Gacha/Collab)** | 🟡 **Mới mở đường cốt truyện Ch.1–2 (`Sorel/Anise/Cresson`)** | 5 nhân vật cốt truyện qua `PARTY_IN`; 2 chị em Tiên hoa (`Radiata 3012`, `Lycoris 3013`) qua Event `800014xxx`; ~32 nhân vật Atelier qua **Gacha / Event / Đổi quà**. | Quyết định toàn bộ chiều sâu chiến thuật, role, passive nội tại & `Blaze Arts`. | Model 3D đủ `1,304/1,304`; cần hoàn thiện Gacha (GĐ 1) & Event (GĐ 4) để người chơi sở hữu được đầy đủ 41 nhân vật. |
+| **Đội hình (`FRM` 4 slot), Khay Item Trận (`MANU/AUTO`), Đề xuất & Yêu thích (`Recommend/Fav`)** | ✅ **Đã xong** | Mở dần trong Tutorial (`Main10_Equip`, `Main13_ManualItem`, `First_PartyEdit 48`). | Tổ chức đội ra trận 4 người, trang bị bom/thuốc hồi máu, lưu bộ đồ yêu thích. | Hoạt động ổn định, không tự nhét đồng đội mới vào `FRM`. |
+| **Trang bị Chính (`WR/WL/HD/BD/AC`), Ngoại trang (`CD_EQU/CD_V`) & Khóa giới tính/cấp** | ✅ **Đã xong** | `Main10_Equip`; thân áo khóa giới tính chuẩn `MasterItem.IsEnableOK` (136/136 mũ Unisex); đồ `QTYLM=120` yêu cầu Lv 50. | Tăng chỉ số, cung cấp Kỹ năng Vũ khí (`SPC`) & Trait (`TRT`); thay áo thời trang không mất chỉ số. | Hoạt động ổn định. |
+| **Trang bị Phụ (`サブ装備` — `party/equip/sub/*`)** | ✅ **Đã có API & logic** | Có sẵn trong màn `パーティ -> 装備` (`SubEquip`). | Lắp thêm trang bị phụ để cộng dồn phần trăm chỉ số mà không đổi ngoại hình. | Đã có `GetSubEquipInfo`/`ChooseSubEquip`; cần đối chiếu lại số slot mở theo cấp & công thức tỷ lệ chỉ số phụ cho giai đoạn giữa-cuối game. |
+| **Thẩm mỹ viện (`キャラエディット / Salon`)** | ✅ **Đã xong** | Sau cờ `Flag 39` → `Flag 45` (`First_Unlock_CharaEdit`) trong Menu phụ. | Đổi giới tính, tóc, màu tóc, da, mặt, mắt cho nhân vật chính. | Đã sửa triệt để lỗi đơ sau lưu. |
+
+### Nhóm 4 — Chiến đấu & Kỹ năng (`enemy.json`: 838 quái, `skill.json`: 4,282 skill)
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Vòng lặp Chiến đấu (`Start / Finish / Escape / Annihilated`)** | ✅ **Đã xong (Solo)** | Từ Field Tutorial (`Main04_Battle*`). | Chiến đấu ATB thời gian thực (client tính toàn bộ 74 `EBattleEffectKind`), server xử lý wave, EXP, rương rơi, điều kiện quest. | Hoạt động ổn định trên cả Field & Quest Boss. |
+| **Passive Hậu chiến (`USSKL -> SKL`: `181`, `117`, `118`)** | ✅ **Đã xong** | Kích hoạt khi đội hình `FRM` mang `181` (EXP), `117` (Trộm Ether), `118` (Nhân đôi rương thường). | Giúp Trait `戦闘経験値増加` & nội tại nhân vật có hiệu lực thật sau trận. | Đã xác thực sở hữu trên server + SmokeTest Suite 8. |
+| **Hồi sinh khi Toàn diệt (`battle/Revive`)** | 🟠 **Stub (Chưa trừ phí)** | Khi cả đội bị tiêu diệt hoàn toàn trong trận. | Tiêu `復活チケット` (`DF=11`) hoặc Cole để hồi sinh đánh tiếp tại chỗ. | Cần hoàn thiện kiểm số dư & trừ vé `DF=11` / Cole (GĐ 1). |
+| **Tuyệt kỹ `Blaze Arts` (`SkillCinema_*`)** | 🟡 **Đã xong & bảo vệ theo bundle** | Mở theo cấp `BA` trong `chara.json` và tồn tại `SkillCinema_*` trong `version.dat`. | Tung tuyệt kỹ có cắt cảnh 3D. | `80/80` `SkillCinema` trong `version.dat` đều đã có sẵn trong `PC Caches`. |
+| **Vật phẩm dùng ngoài Field (`item/{Heal,Cure,Sprinkle}`)** | ✅ **Đã xong** | Vật phẩm `fieldItem.json` (17 loại) / Bột Tiên `10510001`. | Hồi HP/giải trạng thái ngoài trận & rắc Bột Tiên tăng phẩm chất thu thập. | Đã hỗ trợ qua `GatherToolRule.csv`. |
+| **Chiến đấu Nhảy vào Hỗ trợ (`battle/Join`)** | 🟠 **Stub (Solo)** | Chế độ Multiplayer (`MultiPlay`). | Đồng đội trong phòng vào phụ đánh Boss. | Thu thập tài liệu cho **GĐ 5 (Project AO)**; giữ solo ở bản Offline. |
+
+### Nhóm 5 — Tăng trưởng, Giả kim & Cường hóa
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Điều chế Giả kim (`調合` — `/alchemy/*`)** | ✅ **Đã xong (Chuẩn OG)** | Từ Tutorial (`Main06_Alter001`); mở rộng công thức khi nhặt nguyên liệu/đạt mốc. | Chế trang bị & vật phẩm chiến đấu; tính phẩm + `品質上昇 (127)` chỉ `MAT`, kế thừa/tăng bậc/tổ hợp Trait, Đại Thành Công `GRT=1`, `EXN = LV * 20`. | Đã kiểm chứng cả Unit/SmokeTest & Live MuMu 12. |
+| **Nấu ăn (`料理` — `CATEG=16`, 39 món)** | 🟡 **Chạy cơ bản, chờ mở tự nhiên Lv 5** | **Giả kim đạt Lv 5** → `Flag 52` (`First_Unlock_Cooking`) mở tab `料理` ở cả Điều chế & Tăng trưởng. | Nấu thức ăn phẩm chất cao để cho nhân vật ăn tăng chỉ số vĩnh viễn (`FDM` 80 bậc). | Cần bổ sung Ủy thác `310xxx` & vùng mới để người chơi có đủ nguyên liệu nấu đa dạng món ăn. |
+| **Cường hóa Trang bị (`強化メニュー` — 4 nhánh)** | ✅ **Đã xong (Chuẩn OG)** | `装備強化`, `特性変更`, `品質上限突破`: **Giả kim Lv 7** (`Flag 53, 54`). `材料強化` (`/respire/*`): **Giả kim Lv 10** (`Flag 37`). | Nâng cấp trang bị `Lv 1..99`, `QTEXP`/`LVCAP` `20..80`, nâng phẩm nguyên liệu/dụng cụ Tiên (`QUA`), ép Trait (`2x` Muỗng), đột phá phẩm `100 -> 120` bằng `リミットフラッド (86)`. | Đủ 100% logic & SmokeTest + MuMu. |
+| **Tăng trưởng Nhân vật (`キャラ育成` — `home/grow/*`, 4 tab)** | ✅ **Đã xong (10 API)** | Nhân vật **Lv >= 2** (`Flag 51`); tab Food thêm **Giả kim Lv 5** (`Flag 52`). | EXP Potion, Food, Limit Break (`GROW` 7 bậc dùng Đá `6..10`), Blaze Arts (`56010001..003`). | Hoạt động đầy đủ 10/10 API. |
+| **Hoàn nguyên / Phân giải Vật phẩm (`還元 / Restore` — `home/inventory/Restore`)** | ❌ **Chưa triển khai** | `eTutorial.First_Unlock_Restore = 41`. | Hoàn nguyên trang bị/vật phẩm thừa lấy lại nguyên liệu / Ether thay vì vứt (`Dispose`) mất trắng. | **API chưa map (Catch-All)** — triển khai ở **GĐ 1** với bảng quy đổi CSV `RestoreRule.csv`. |
+
+### Nhóm 6 — Hoạt động Thường nhật & Chơi mạng
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Nhiệm vụ Hàng ngày (`デイリー` — 42 bài) & Thành tựu (`ノーマル / Degree` — 1,647 mốc)** | 🟡 **Daily ✅ 100%, Degree ~98/1,647** | Daily mở sau `100001001` (reset 00:00 JST); Degree mở ngay và là chìa khóa mở chương chính (`2002..2052`). | Thưởng đăng nhập & cày mỗi ngày qua Hộp Quà; danh hiệu & khóa mở chương mới. | Khi mở Ch.4–52 (GĐ 2–3), cần bổ sung các `DegreeMissionRules.csv` tương ứng từ `degree.json`. |
+| **Thám hiểm Tự động (`トレジャーハント` — `com/hunt/*`)** | ✅ **Đã xong (9 tuyến thường trực)** | Sau `100001001` (`Flag 56`, `3` slot `FID=1..3`). | Cử nhân vật đi tự động tìm nguyên liệu/Ether/EXP; hỗ trợ `即帰還チケット (55)` & Cole. | Còn `10` tuyến Suối Nước Nóng (`1001..1010`) đang `Enabled=false` để mở trong Event ở **GĐ 4**. |
+| **Nhờ Tiên Thu thập (`妖精さんのお手伝い` — `com/fairy/{Area,Item,Pick}`)** | ❌ **Chưa triển khai** | Nút tại Học viện kích hoạt khi có `妖精チケット` (`Wealth DF=3 > 0`). | Tiêu vé Tiên để nhận ngay lượt rương thu thập của vùng/hầm đã mở. | **3 API chưa map (Catch-All)** — triển khai ở **GĐ 1** với bảng CSV & tái sử dụng `GatherDropPool.csv`. |
+| **Chơi mạng Co-op (`マルチプレイ` — `explore/room/*`, `ExqRoom`, `Photon`)** | 🟠 **Stub cục bộ (Tách sang Project AO)** | World Map sau `Flag 46` → `Flag 39` (`First_Unlock_MultiPlay`). | Lập phòng 4 người cùng đi Field/Dungeon/Boss. | Theo chốt mới: **không triển khai server Photon vào bản Offline này**, giữ `AllowSoloOnlineBoss=true` và tổng hợp tài liệu giao thức ở **GĐ 5**. |
+
+### Nhóm 7 — Sự kiện, Đua top & Truyền thông In-game
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Chiến dịch Sự kiện (`イベント` — `CATEG=6/7/8`, `456` ADV `EV_*`)** | ❌ **Chưa triển khai** | Lịch Event + một số quest có `UNLOCK DF=1001` / Bond Degree / Ch.5 vé `24, 25`. | Nguồn nội dung khổng lồ: cốt truyện mùa, nhân vật sự kiện (`3012/3013`), trang bị giới hạn, điểm đổi thưởng Shop. | Cần `EventSchedule.csv` + Event Shop + Ticket Runner ở **GĐ 4**. |
+| **Đột kích Giáng Lâm (`降臨バトル` — `adventbattle.json`) & Xếp hạng (`ランキング` — `home/ranking/*`)** | ❌ **Chưa triển khai** | Chu kỳ mở mùa `eRankingState.Opening` (`GetCycle > 0`), vé `DF=59`, 3 tầng quest `810xxx` (Intro / Daily 1x / Ticket). | Đánh Boss chấm điểm theo `adventbattle.json` (`eKind 1..7`) lấy `降臨メダル (9000)` đổi đồ hiếm; xem bảng điểm Mini Ranking ở Học viện (`MMRI`). | **6 API `home/ranking/*` chưa map (Catch-All)** — triển khai ở **GĐ 4** theo hướng **Solo Score Attack / Bảng điểm cục bộ**. |
+| **Quà Đăng nhập Hàng ngày (`ログインボーナス` — `HomeEnter.LOGIN_BONUS`)** | ❌ **Trả `[]`** | Bật tự động khi vào Học viện lần đầu trong ngày JST. | Tặng Cole, Ether, Vé Gacha, Muỗng Tiên theo lịch 7/14 ngày / Event (`LG_*`). | Triển khai ngay ở **GĐ 1** qua `LoginBonus.csv`. |
+| **Banner (`HomeEnter.BNRS`, `com/banner/Info`) & Tin tức (`お知らせ`)** | 🟠 **Trả `[]`** | Tự bật sau Tutorial; mở lại bằng nút `i`. | Hiển thị chiến dịch đang chạy & link nhanh tới Gacha/Event/Shop. | Bổ sung từng bước từ **GĐ 1 & GĐ 4**. |
+
+### Nhóm 8 — Tài nguyên & Quản lý Kho đồ
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Ba-lô (`リュック` `100..500` ô) & Hold/Drop/Dispose** | ✅ **Đã xong** | Mở ngay từ đầu (`+50` ô / `10` Cole). | Đựng đồ đi dã ngoại, khóa item (`HLD=1`), bán lấy Ether. | Đã đồng bộ `NEW=0` chuẩn OG. |
+| **Kho Học viện (`コンテナ` `500..3,000` ô, `Bring/Reposit/Enlarge`)** | ✅ **Đã xong (chờ Ch.5 mở tự nhiên)** | **Xong Ch.5 `100005005`** (`Flag 57`, `ContainerAutoMoveMinChapter=5`). | Tích trữ số lượng lớn nguyên liệu & phôi Trait (`+100` ô / `100` Cole). | Toàn bộ API đã hoàn thiện; sẽ tự mở khóa tự nhiên khi qua **GĐ 2 (Ch.5)**. |
+| **Hộp Quà (`ギフト` — `home/present/*`)** | ✅ **Đã xong** | Mở sau Ch.1 (`Flag 30`). | Nhận thưởng Daily, quà mở đầu, Login Bonus, Ranking mà không sợ tràn túi. | Đã xử lý `CHR=null` chống NRE. |
+| **Tiền tệ & Vé (`wealth.json` — 127 loại)** | 🟡 **Hoạt động nhóm cốt lõi** | Quản lý qua `WealthListData`. | Lưu giữ mọi loại tiền/vé/đá (`1, 2, 3, 4, 6..10, 11, 19..25, 55, 59, 86, 9000, 9999`...). | Nguồn phát và nơi tiêu cho vé/đá hiếm sẽ được mở dần qua GĐ 1 → GĐ 4. |
+| **Dụng cụ Tiên (`CATEG=15`) & Bột Tiên (`10510001`)** | ✅ **Đã xong** | Nhận/mua/điều chế; tiêu độ bền `QUA`. | Tăng phẩm nguyên liệu thu thập & câu cá. | Đã cấu hình trong `GatherToolRule.csv`. |
+
+### Nhóm 9 — Kinh tế, Xã hội & Hệ thống
+
+| Tính năng | Trạng thái | Điều kiện mở khóa `[Xác minh OG]` | Công dụng & Tác động tới game | Ghi chú hiện trạng & Rủi ro |
+|---|---|---|---|---|
+| **Cửa hàng (`ショップ` — `shop.json`: 12 danh mục)** | 🟠 **Thiếu kiểm tiền, gói `WTH` & tab 5–12** | Mở sau Tutorial (`First_Shop 32`). | Mua trang bị/item/nguyên liệu (`1–3`), Pack (`4`), Kẹo Limit Break (`5`), Đổi Vé/Event/Giáng Lâm (`6–12`). | **Bug hiện tại:** `BuyShopComItem` không chặn khi thiếu tiền (`bal < Price` vẫn cấp hàng miễn phí!). Sửa toàn diện ở **GĐ 1**. |
+| **Quay thưởng (`ガチャ` — `home/shop/gacha/*`)** | 🟠 **Stub Tutorial** | Từ Tutorial (`Main07_Gacha000/001`). | Chiêu mộ **30+ nhân vật Gacha/Collab** + trang bị ★4–★5 + đổi trùng lấy Kẹo Limit Break + `Disassemble`. | Hiện chỉ có 1 banner tutorial giá `0`; chưa trừ tiền/vé, chưa quay ra `CHR`. Hoàn thiện toàn bộ ở **GĐ 1**. |
+| **Nạp tiền thật (`IAP / com/product/*`)** | ❌ **Không cần cho Offline** | Dấu `+` cạnh Cole. | Thanh toán Google Play mua Cole trả phí. | Trên Private Server giữ vô hiệu hóa hoặc trả thông báo sạch; tặng Cole miễn phí qua gameplay. |
+| **Hồ sơ (`プロフィール` — `com/profile/*`)** | 🟡 **Xem OK, Sửa Comment/Title chưa làm** | Menu phụ (`OtherMenuManager`). | Xem chỉ số/danh hiệu; đổi slogan & danh hiệu hiển thị. | Hoàn thiện `Comment`/`Title` trong **GĐ 1**. |
+| **Bạn bè (`com/friend/*`), Chat (`com/chat/*`) & Chuyển tài khoản (`takeover/*`)** | ❌ **Stub rỗng / Tách sang Project AO** | Bạn bè sau `Flag 46`; Chat trong Multi. | Tương tác cộng đồng & chuyển thiết bị. | Chuyển sang tài liệu tham khảo cho **Project AO** ở **GĐ 5** (cân nhắc làm `takeover` chỉ nếu mở nhiều máy sau này). |
+
+---
+
+## 3. Phân tách Minh bạch `[Xác minh OG]` vs `[Thiếu Data OG / Server-Only]` (`AGENTS.md §4.9`)
+
+### A. Điều kiện Mở khóa Đặc thù Đã Xác minh Chắc chắn từ 5+1 Nguồn
+1. **Thế giới Gương / Hard Mode (`鏡界`):**
+   - **`[Xác minh OG]`:** Trong cả bản JP `v3.15.3` lẫn EN `1.0.0.6`, hàm `Game_UI_GateMap__CheckDegreeOFHardMode` gọi `MasterHardModeInfo.IsOpendHardMode(Profile.TTLS)` đối chiếu với bảng `master/hardModeInfo.json`. Đáng chú ý: `hardModeInfo.json` bản cuối chỉ chứa `[{"iDF": 1001}]` (`オルビュースの冒険` — *vào Albus lần đầu*, khác với nội dung endgame `iLevel=60`, chuỗi `800028010..120` & `ExtraQuest` `850001xxx`, danh hiệu `8008 鏡界の挑戦者`). Ngoài ra `Academy_Manager__StartTutorial` cũng có cờ `eTutorial.First_Unlock_HardMode = 59` (hướng dẫn trên client khi mở `鏡界`).
+   - **`[Thiếu Data OG / Server-Only]`:** Tiêu chuẩn phân phát `DF=1001` vào `Profile.TTLS` trên server gốc để người chơi không bị spoiler/mở `鏡界` ngay từ Chương 1. **Phương án đã chốt cho GĐ 3:** Thiết lập khóa song song cấu hình qua CSV (`QuestChapterPolicy.csv` / `HardModeConfig.csv`: `HardModeUnlockChapter` + `HardModeUnlockQuestDF`), **chỉ** đưa `DF=1001` vào `Profile.TTLS` và bật `Flag 59` khi người chơi đạt mốc đó *(mặc định khóa hết Season 1; có thể đổi tự do qua CSV sang `Ch.31` Kết Mùa 1 thật sự hoặc `Ch.21` nếu muốn thử sớm)*.
+4. **Phân đoạn Cốt truyện Chính tuyến 52 Chương (`[Xác minh OG]` từ `quest.json` & `adv/MQ_21..33`):**
+   - **Ch.1 – 21:** Chặng thu thập 4 thuật Giả kim cơ bản tại 4 vùng đầu (`Albus Ch.1–6` → `Ribrum Ch.7–10` → `Arteria Ch.12–15` → `Elreum Ch.17–21` `人魚との恋`).
+   - **Ch.22 – 31:** Cao trào & **Kết thúc thật sự của Season 1 (`31` chương)** (`Ch.22 四属性の錬金術` → `Ch.25` *Huy Thạch Trí Tuệ* → `Ch.26–29` 4 Boss Tai Ương `Lv 45–55` tại Arteria/Elreum/Ribrum/Albus → `Ch.30 叡智の頂` quyết chiến Calendula → **`Ch.31 未来に進むために` `MQ_31_040`** mừng về Học viện & after-credit).
+   - **Ch.32 (`さらなるチカラを`):** Chương đệm gặp nữ kiếm sĩ Erika để chuyển tiếp sang Mùa 2.
+   - **Ch.33 – 52:** **Season 2 (*アトリエオンライン2*)**, mở màn bằng **`Ch.33 いざ新天地へ！`** sang Area 6 `フラーレス` → Area 7 `カヌス` → đại kết cục `Ch.51 来たりし決戦` & `Ch.52 ブレセイルの錬金術士`.
+2. **Sự kiện (`イベント` — `CATEG=6/7/8`, `1,062` quest ngoài Giáng Lâm):**
+   - **`[Xác minh OG]`:** Toàn bộ 1,062 quest sự kiện có sẵn trong `quest.json` + 456 kịch bản `EV_*`. Trong đó `117` quest có trường `UNLOCK` trực tiếp trong MasterData (đa phần yêu cầu `DF=1001` tức đã qua bước đầu tại Albus, cộng thêm `Degree` thân thiết nhân vật như `3181 ロジーとの絆MAX`, hoặc đạt mốc quest trước trong chuỗi); nhóm `強化/スプーン` (`800001xxx`, `800020xxx`) ghi rõ yêu cầu **hoàn thành Chương 5** (`wealth.json` `DF=24/25`) và tiêu tốn vé thử thách (`COST.WTH`). Việc xuất hiện đúng thời điểm và đóng khi hết hạn do server điều phối qua danh sách `QuestSummary` + hạn `QuestBase.TL`.
+   - **`[Thiếu Data OG / Server-Only]`:** Lịch quay vòng sự kiện theo mùa, danh sách đổi quà Event Shop chi tiết, và bộ đếm lượt vé mỗi ngày → đưa vào `EventSchedule.csv` & `EventShop.csv`.
+3. **Đột kích Giáng Lâm (`降臨バトル`) & Xếp hạng (`ランキング`):**
+   - **`[Xác minh OG]`:** Có **7** mùa chấm điểm chuẩn trong `master/adventbattle.json` (7 loại tiêu chí `eKind 1..7`: hạ Boss, tổng sát thương, sát thương 1 đòn >= ngưỡng, số turn <= ngưỡng, mang nhân vật bonus...) và **112** quest `810xxx` chia thành 3 tầng rõ rệt:
+     - `CATEG=6` **Intro** (hội thoại mở đầu, thưởng `1` `降臨挑戦チケット` `DF=59`);
+     - `CATEG=8` **Daily** (`1日1回クリア可` — 1 lần/ngày JST miễn phí);
+     - `CATEG=7` **Ticket** (tiêu `1` vé `DF=59` mỗi lượt đánh lại).
+     - Phần thưởng dùng để đổi `降臨メダル (DF=9000)` tại Shop tab `11 降臨バトル` và tab `12 ランキング`. Trên client, `RankingUIManager__InitTab` khóa/mở tab dựa vào `GetCycle > 0` từ server, và `HomeEnter.MMRI` cập nhật widget Mini Ranking ở Học viện.
+   - **`[Thiếu Data OG / Server-Only]`:** Ngưỡng điểm → số lượng `降臨メダル (9000)` & bậc hạng (do server gốc tổng hợp từ người chơi online) → đưa toàn bộ bảng mốc điểm Solo/Offline qua CSV ở GĐ 4.
+
+### B. Tổng hợp Các Bảng Dữ liệu Server-Only (Luôn tham số hóa CSV & Chờ chốt trước khi code)
+- Tỉ lệ, banner pickup, chi phí & lượng Kẹo Limit Break khi trùng nhân vật của **Gacha**.
+- Danh mục hàng hóa chi tiết cho **12 tab Shop** (Pack, Kẹo Limit Break, Vé, Đổi Event, Giáng Lâm).
+- Lịch quà **Login Bonus** 7/14 ngày.
+- Bảng rớt của **Fairy Pick** (`com/fairy/*`) & công thức hoàn nguyên **Restore** (`home/inventory/Restore`).
+- Cấp độ quái từng bãi & pool drop chi tiết cho Area `2..7`, `Dungeon`, `Hard Mode` (vì `SpawnList` gốc không ghi Lv quái và bảng drop nằm trên server NHN).
+
+---
+
+## 4. Lộ trình 5 Giai đoạn Phát triển (`AOPrivateServer` Offline & Tham chiếu `Project AO`)
+
+| Giai đoạn | Mục tiêu chính | Đầu việc trọng tâm | Nút thắt / Kiểm chứng bắt buộc |
+|---|---|---|---|
+| **GĐ 1 — Kinh tế, Gacha, Đăng nhập & Tiện ích** | Hoàn thiện 100% vòng lặp kinh tế & mở khóa toàn bộ 41 Playable Charas mà không cần mở thêm bản đồ. | • Sửa & mở rộng **Shop** (`BuyShopComItem` kiểm tra tiền, bán `WTH` Kẹo/Vé/Muỗng/Limit Flood, giới hạn mua `LMT`, cấu trúc 12 tab CSV).<br>• Hoàn thiện **Gacha** (`GachaBanner.csv`/`GachaPool.csv`, trừ Cole/Vé `19,20,21,34`, quay ra **Nhân vật `CHR`** & đồ, trùng nhân vật đổi thành Kẹo Limit Break `6..10`, `Disassemble`).<br>• Triển khai **Login Bonus** (`LoginBonus.csv`), **Fairy Pick** (`com/fairy/*`), **Restore (`還元`)**, **Battle Revive** (trừ `DF=11`/Cole) & **Profile Edit** (`Comment`/`Title`). | Toàn bộ tỉ lệ Gacha, giá Shop, bảng Login/Restore/FairyPick cấu hình qua CSV và chốt thông số với người dùng trước khi code; Tier-1 SmokeTest + Tier-2 MuMu test Shop/Gacha/LoginBonus/FairyPick/Restore. |
+| **GĐ 2 — Tích hợp EN OBB + Làng + Hầm ngục → Chương 4 & Chương 5** | Khai thác tài nguyên EN OBB đúng chuẩn OG để hoàn chỉnh Làng (`TownMap`), Hầm ngục (`Dungeon`) và mở khóa tự nhiên **`コンテナ`** cuối Chương 5. | • Nạp `EnObbAssetsPath` từ `appsettings.Local.json` (portable) + tool build `CustomBundles`: vá `"leave"` EN → JP trong `townmap_map_01..08`, lấy nguyên `townmap_spotdata_01..08`, `Dungeon_00010001`/`00100001`, `maparea_04_001`, giọng Nhật `Sound/Vo/ADV`.<br>• Triển khai **Village** (`explore/village/{Info,Heal,shop/*}`, hỗ trợ điều kiện `VIL`).<br>• Triển khai **Dungeon Floor Generator** (`explore/dungeon/*` leo tầng, warp tầng, boss tầng, hỗ trợ `DUN`).<br>• Mở **Chương 4 & Chương 5** (`Main` + `Side` + `CQ` + `CATEG=4` Khảo thí 1 lần/ngày + tự động mở `コンテナ` `Flag 57` & vé Quest Cường hóa `DF=24/25`). | **Test tương thích bắt buộc trên MuMu:** kiểm chứng APK JP `2017.4.40f1` tải và render chuẩn Shader/UI đối với bundle `2017.4.30f1` (`townmap_map_01`, `Dungeon_00010001`, `maparea_04_001`). |
+| **GĐ 3 — Mở rộng Thế giới Toàn phần (`Ch.6–52`) + `鏡界` + Thời tiết** | Phủ trọn bộ bản đồ thường (`Area 2, 3, 4, 5, 6, 7, 90`) và Thế giới Gương (`Area 101..107`) đúng thứ tự cốt truyện & điều kiện mở khóa. | • Chia 5 chặng rõ ràng:<br>  - `3A`: **Area 2** (`リブルム`, Ch.6–10, chiêu mộ `Angelica`, Dungeon `20001..003`).<br>  - `3B`: **Area 3** (`アーテリア`, Ch.11–16, chiêu mộ `Valerian`, ánh sáng hoàng hôn).<br>  - `3C`: **Area 5 & 4** (`エルレウム`/`ルーゲント`, Ch.17–21 kết 4 vùng cơ bản + Ch.22–31 **Kết Season 1** + Ch.32 chuyển tiếp Mùa 2, Dungeon `40001..50102`).<br>  - `3D`: **Area 6 & 7** (`フラーレス`/`カヌス`, Ch.33–52 **Season 2**, Dungeon `60001..70004`).<br>  - `3E`: **Thế giới Gương (`鏡界` `101/102/106/107`)** với điều kiện mở CSV an toàn (chưa cấp `DF=1001` trước khi hết mốc khóa), `ExtraQuest`, nhân bản có chú thích cho 8 scene `106/107` thiếu, **Thời tiết động (`eWeather`)**, & Ủy thác nguyên liệu nấu ăn `310xxx`. | Dữ liệu Spawn/Drop từng Area & Level quái tham số hóa CSV theo từng chặng; build bổ sung Voice JP cho `MQ_04..52` từ EN OBB / `unpack`. |
+| **GĐ 4 — Sự kiện, Đột kích Giáng Lâm (`降臨バトル`) & Xếp hạng (`Ranking` Offline)** | Biến 1,174 quest sự kiện, nhân vật Event & chế độ chấm điểm thành nội dung chơi lại bền vững cho bản Offline. | • **Event Manager (CSV):** Bật/tắt các chiến dịch lớn (`EventSchedule.csv`), `Banner`, Event Shop (`CATEG=6/7/8`, `456` ADV `EV_*`), chiêu mộ `Radiata (3012)` & `Lycoris (3013)`, mở `10` tuyến Treasure Suối Nước Nóng (`1001..1010`), kiểm soát đúng `UNLOCK DF=1001`/Bond/Ticket.<br>• **Advent Battle & Ranking (Offline Solo Score Attack):** Chấm điểm đủ `7` mùa `adventbattle.json`, mở khóa đủ 3 tầng `810xxx` (Intro / Daily 1x / Ticket `DF=59`), phát `降臨メダル (9000)` đổi tại Shop `11/12`, nạp `home/ranking/*` & widget `HomeEnter.MMRI`. | Đóng gói sạch không cần kết nối Photon hay bảng xếp hạng global online. |
+| **GĐ 5 — Thu thập Tư liệu Online cho `Project AO` *(Chỉ Tài liệu, Không code vào Offline)*** | Phục vụ định hướng tách riêng bản Online ở repo `Project AO` (giữ `AOPrivateServer` gọn sạch 100% Offline). | • Trích xuất `exportAOJP.c` + `dump.cs` thành `docs/online_protocol_reference.md`:<br>  - Toàn bộ MessagePack schema 0-based của `ExqRoom` (`explore/room/*`), `PhotonManager` RPC/Room properties (`MultiPlay_*Data`), `battle/Join`, `field/Join`.<br>  - Hệ thống `com/friend/*` (8 API), `com/chat/*` (`Lobby/Message/CheckWord`, `chat.json`), `roomPlan.json`/`roomMemberNum.json`.<br>  - Luồng chuyển thiết bị `com/profile/takeover/*` & `title/user/{Coop,mapping/*}`. | Không làm phức tạp server Offline hiện tại; sẵn sàng cho đội `Project AO` triển khai máy chủ Photon/Multi riêng khi cần. |
+
+---
+
+## 5. Quyết định Đã Chốt & Trạng thái Tạm dừng (Chờ Lệnh Bắt đầu GĐ 1)
+1. **Phạm vi & Thông số GĐ 1 (ĐÃ CHỐT PHẠM VI — đang tạm dừng, chờ lệnh):** Đồng ý lập bảng thông số CSV chi tiết cho **Shop 12 tab**, **Gacha** (`CHR` + Limit Candy + `Disassemble`), **`LoginBonus`**, **`FairyPick`**, **`Restore`**, **`Battle Revive`** và **`Profile Edit`** (`Comment`/`Title`) để duyệt trước khi sửa code C#. *(Không triển khai code khi chưa có lệnh mới của người dùng.)*
+2. **Ngưỡng mở khóa `鏡界` Hard Mode (GĐ 3E & guard chống mở sớm GĐ 1–2):** Đã chốt mặc định khóa bằng CSV trước khi hết Season 1 rồi mới cấp `DF=1001` vào `Profile.TTLS` (tham số hóa hoàn toàn qua `HardModeUnlockChapter` / `HardModeUnlockQuestDF` để chọn linh hoạt `Ch.31` Kết Season 1 thực tế hoặc `Ch.21` theo ý muốn mà không phải sửa C#).
+3. **Quản lý Git tài liệu hiện tại:** Giữ [AGENTS.md](file:///e:/PostGitHub/AOPrivateServer/AGENTS.md), [feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md) (và các cập nhật `/learn` sau khi được phê duyệt) tại local để commit gộp cùng GĐ 1.

@@ -8,6 +8,7 @@
 Trước khi phân tích, thêm API, sửa protocol hay chỉnh sửa dữ liệu gameplay:
 1. Đọc kỹ [HANDOFF.md](file:///e:/PostGitHub/AOPrivateServer/HANDOFF.md) để nắm trạng thái mới nhất của server `.NET 9`, script Frida hook, cấu hình MuMu Player 12 và các cạm bẫy kỹ thuật đã xử lý.
 2. Kiểm tra [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md) và [docs/next_session_plan.md](file:///e:/PostGitHub/AOPrivateServer/docs/next_session_plan.md) để tránh lặp lại lỗi đã fix hoặc làm sai lệch kiến trúc đã chốt.
+3. **BẮT BUỘC đối chiếu & cập nhật Roadmap ([docs/feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md)):** Đọc trước khi nghiên cứu, lập `/plan` hoặc triển khai bất kỳ giai đoạn/tính năng nào thuộc lộ trình để nắm đúng độ phủ (`✅/🟡/🟠/🔒/❌`), kho asset (`JP + EN OBB + unpack`) và quyết định đã chốt; **và bắt buộc cập nhật lại trạng thái trong file này ngay sau khi hoàn tất & kiểm chứng**.
 
 ---
 
@@ -17,9 +18,10 @@ Mọi tác vụ phát triển tính năng, thêm endpoint, dựng dữ liệu ga
 ### Nhóm A — 5 Nguồn Dữ liệu & RE Gốc (`v3.15.3`)
 1. **Workspace hiện tại (`E:\PostGitHub\AOPrivateServer`)**: Code server (`src\AOPrivateServer\`), hook (`hooks\ao_frida_hook.js`), và `tools\dump_arm64\` (`dump.cs`, `script.json`, `il2cpp.h`, `stringliteral.json`).
 2. **Full JP Export từ AssetRipper (`E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal`)**: Prefab, scene, script gốc và `ExportedProject\Assets\Resources\tutorialserverdata\`.
-3. **Lastest JP (AssetStudio + Raw APK + Phone Cache)**:
+3. **Lastest JP (AssetStudio + Raw APK + Phone Cache) & Kho bổ sung EN OBB:**
    - `E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches` (`3,946` file cache gốc — **TUYỆT ĐỐI CHỈ ĐỌC, CẤM XÓA/SỬA**).
    - `E:\PostGitHub\LastestAtelierOnlineDataJP\AOFullJPData`, `AssetStudioExport`, APK gốc `E:\ProjectAO\ProjectAOJP\APK\ｱﾄﾘｴｵﾝﾗｲﾝ2_3.15.3.apk`.
+   - **Kho EN OBB (`E:\PostGitHub\LastestAtelierOnlineDataJP\com.boltrend.atelieren-1.0.0.6` — TUYỆT ĐỐI CHỈ ĐỌC, đường dẫn cấu hình portable qua `EnObbAssetsPath` trong `appsettings.Local.json`):** Bản Unity `2017.4.30f1` (`33,427` file, khớp `15,638` bundle `version.dat`, đưa độ phủ tổng `JP + Custom + EN + unpack` lên `99.8%` = `19,207/19,249`). Dùng trực tiếp các bundle trung lập ngôn ngữ (`Scene/MapArea` `57/65`, `Dungeon/*` `86/86`, `Game/Gimmick` `37/37`, `Effect/Particle` `224/224`, `townmap_spotdata_01..08`, giọng Nhật `Sound/Vo/ADV` `7,805`); bắt buộc vá chữ EN→JP qua `UnityPy` khi dùng `townmap_map_01..08`, `UI_Field_Title` hoặc `Banner`; có thể đọc đối chiếu bảng EN `Master/*.dat` để kiểm tra chéo tên/nhãn nhưng **TUYỆT ĐỐI KHÔNG** dùng `Master/` hay `ADV/` từ EN thay thế bản JP gốc.
 4. **Repo Data Unpack (`E:\PostGitHub\atelier_online_data_unpack`)**: `38` bảng MasterData JSON, `1,496` file ADV script, `73` SpawnList, Voice, BGM, ảnh gốc.
 5. **Ghidra RE / Logic Dump (`E:\ProjectAO\GhỉraExport\exportAOJP.c`, `dump.txt`, `part_*.txt`)**: Chân lý cao nhất cho `*Formatter__Serialize/__Deserialize` (key 0-based, kế thừa cha-con), luồng gọi API, enum và công thức gốc.
 
@@ -66,7 +68,7 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
      - Nếu ủy quyền kiểm thử cho subagent/worker, dùng `Gemini 4 Hydrogen (Low)` theo Global Rule §3.
-7. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) hay làm mất save active của user mà chưa backup; không `git add` file cục bộ/tự sinh (`appsettings.Local.json`, `config/compiled/`, `launcher_settings.json`, `*.db`); không `git commit` / `git push` trừ khi user yêu cầu.
+7. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) và **kho EN OBB (`com.boltrend.atelieren-1.0.0.6`, `33,427` file)**, không làm mất save active của user mà chưa backup; không `git add` file cục bộ/tự sinh (`appsettings.Local.json`, `config/compiled/`, `launcher_settings.json`, `*.db`); không `git commit` / `git push` trừ khi user yêu cầu.
 8. **Kiểm toán Tác động Chéo & Chống Thoái lui Hệ thống (Mandatory Cross-System Regression Audit):**
    - Trước và sau khi sửa bất kỳ luồng dùng chung nào (Quest, Recipe, Inventory, Tutorial, AssetBundles/`version.dat`), **bắt buộc** đối chiếu xem thay đổi có làm hỏng:
      (a) **New Game & Tutorial:** Giữ nguyên `3` công thức tân thủ (`10350001`, `10490001`, `20090001`), `3` ủy thác đầu (`300001001..003`), trang phục tân thủ `30029999`, party `1` người chơi, khay vật phẩm trận `LIM=2` rỗng;

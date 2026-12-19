@@ -38,3 +38,15 @@ python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --ch
 ```
 
 All manifest MD5/sizes and regression checks on `00_field_title.dat`, `fx_aura_0001.dat`, `spawnlist_99_001.dat`, and `maparea_99_001.dat` must return exit code `0`.
+
+## 4. Sourcing & Patching Bundles from EN OBB Archive (Read-Only)
+
+- **Portable Source Path:** Read EN OBB from `EnObbAssetsPath` in `appsettings.Local.json` (gitignored) or an env var — **NEVER** hardcode `E:\...` inside `scripts/build_tutorial_bundles.py` or Git-tracked files, and **NEVER** write/modify anything inside `com.boltrend.atelieren-1.0.0.6`.
+- **Compatibility (`Unity 2017.4.30f1` EN -> `2017.4.40f1` JP):** Both share Unity `2017.4` LTS `UnityFS` (`5.x.x`), `Assembly-CSharp.dll` MonoScripts, and lowercase `m_Container` keys. Classify strictly:
+  1. **Drop-in / Language-Neutral (direct copy or manifest register):** `Scene/MapArea/*` (`57/65` combined), `Dungeon/*` (`86/86`), `Game/Gimmick/*` (`37/37`), `Effect/Particle/*` (`224/224`), `Game/TownMap/Data/townmap_spotdata_01..08` (IDs & `village_*` ADV keys only, zero EN text), and `Sound/Vo/ADV/*` (`7,805` original JP voices).
+  2. **MUST Patch EN -> JP via `UnityPy` before placing in `CustomBundles/`:**
+     - `Game/TownMap/townmap_map_01..08`: translate the `"leave"` `UILabel.mText` to JP before writing.
+     - `Game/UI/MapArea/UI_Field_Title/00..10_field_title`: localize labels from `master/fieldName.json` JP (or use JP `CustomBundles` builds).
+     - `Banner/*`: use JP banner art or localized JP/VI textures (EN banners bake English text).
+  3. **NEVER Use from EN:** `Master/*` (`38/38` already in JP `Caches`) and `ADV/*` (always build JP scripts from `atelier_online_data_unpack/public/jp/export/adv/`).
+- **First-Load Runtime Gate:** Whenever first introducing a new category of `2017.4.30f1` EN bundles (`townmap_map_*`, `Dungeon_*`, `maparea_03+`) to the JP APK, run a Tier-2 MuMu check to confirm shaders/materials render with zero pink textures or `MonoBehaviour` errors.

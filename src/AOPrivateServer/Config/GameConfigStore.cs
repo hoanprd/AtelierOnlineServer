@@ -806,15 +806,16 @@ public sealed class GameConfigStore : IDisposable
         {
             var id = r.GetInt("DungeonID");
             dict[id] = new DungeonConfigRow(
-                id,
-                r.GetString("Name"),
-                r.GetInt("ReturnArea", 1),
-                r.GetInt("MaxFloor", 5),
-                r.GetInt("UnlockQuestDF"),
-                r.GetIntArray("EnemyPoolDFs"),
-                r.GetStringArray("DifficultyNames"),
-                !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
-                r.HasColumn("LockedMessage") ? r.GetString("LockedMessage") : string.Empty);
+                DungeonId: id,
+                Name: r.GetString("Name"),
+                ReturnArea: r.GetInt("ReturnArea", 1),
+                MaxFloor: r.GetInt("MaxFloor", 5),
+                UnlockQuestDf: r.GetInt("UnlockQuestDF"),
+                EnemyPoolDfs: r.GetIntArray("EnemyPoolDFs"),
+                DifficultyNames: r.GetStringArray("DifficultyNames"),
+                Enabled: !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
+                LockedMessage: r.HasColumn("LockedMessage") ? r.GetString("LockedMessage") : string.Empty,
+                UnlockMode: r.HasColumn("UnlockMode") ? r.GetEnum("UnlockMode", AoDungeonUnlockMode.QuestCleared) : AoDungeonUnlockMode.QuestCleared);
         }
         return dict;
     }

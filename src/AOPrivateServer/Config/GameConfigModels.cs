@@ -310,7 +310,8 @@ public sealed record DungeonConfigRow(
     int[] EnemyPoolDfs,
     string[] DifficultyNames,
     bool Enabled = true,
-    string LockedMessage = "");
+    string LockedMessage = "",
+    AoDungeonUnlockMode UnlockMode = AoDungeonUnlockMode.QuestCleared);
 
 public sealed record EnemyMasterOverrideRow(
     int EnemyDf,

@@ -9,7 +9,7 @@ description: >-
 
 # AO Private Server Implementation Workflow
 
-Before writing code, ensure a Spec Contract exists via the [ao-og-research](../ao-og-research/SKILL.md) skill and review [protocol_pitfalls.md](./references/protocol_pitfalls.md).
+Before writing code, read [docs/feature_roadmap.md](../../../../docs/feature_roadmap.md) (align with locked phase scope & EN OBB/server-only notes), ensure a Spec Contract exists via [ao-og-research](../ao-og-research/SKILL.md), and review [protocol_pitfalls.md](./references/protocol_pitfalls.md).
 
 ## 1. Where New Code Belongs (Modular Rules)
 
@@ -29,7 +29,7 @@ Before writing code, ensure a Spec Contract exists via the [ao-og-research](../a
    - Note: New Game rookie outfit before Academy enrollment is `30029999`; Academy uniforms `30020001`/`30020002` unlock via progression.
    - **Idempotent Legacy Save Migration:** Whenever changing persisted state invariants (equipment ownership, `QTEXP`/`LVCAP`, `ALC.EXN`, `NEW` flags, `BAL`, Presents), add a named one-time migration token to `PlayerGameState.AppliedMigrations` in `GetOrLoadLocked` (and pre-mark it in `CreateInitialState`), preserving player progress/items and locking a migration test in `AOPrivateServer.SmokeTest`.
 4. **Data-Driven Sync (Source + Config):** Never hardcode new gameplay tables (drops, zones, quests, companions, shops, gacha, recipes, stats) in C#. Extend existing `config\table\*.csv` for new content, or add new CSV + C# enum (`GameConfigEnums.cs`) + `GameConfigModels`/`GameConfigStore` wiring (preserving auto-compile to `config\compiled\game_config.json` & `FileSystemWatcher` hot-reload) for new features.
-5. **Portable Paths Only:** Never hardcode machine-local drive paths (`E:\...`) in Git-tracked C#, JSON, or scripts; resolve via `AoPathResolver` + `appsettings.json` / gitignored `appsettings.Local.json`.
+5. **Portable Paths Only:** Never hardcode machine-local drive paths (`E:\...`) in Git-tracked C#, JSON, or scripts; resolve via `AoPathResolver` + `appsettings.json` / gitignored `appsettings.Local.json` (including read-only asset roots such as `EnObbAssetsPath` for `com.boltrend.atelieren-1.0.0.6`).
 6. **Update Tier-1 SmokeTest:** Whenever adding a new endpoint, protocol field, quest, mechanic, or CSV table/enum/override, add an assertion in `tests\AOPrivateServer.SmokeTest\Program.cs`!
 
 ## 3. Mandatory Tier-1 Verification Gate (Before ANY MuMu Test)
@@ -46,3 +46,4 @@ dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.c
 
 ## Cross-System Regression Impact Audit (Mandatory)
 - Before & after editing shared code/config (`Quest`, `Recipe`, `Inventory`, `Tutorial`, `MasterData`, `AssetStore`), audit impact on New Game/Tutorial invariants, legacy SQLite auto-migration, and client bundle completeness (`SQ_*`/`CQ_*` ADV voices in `version.dat`), and lock invariants with assertions in `AOPrivateServer.SmokeTest`.
+- After completing and verifying any roadmap feature or phase step, update its status symbol (`✅/🟡/🟠/🔒/❌`) and notes in [docs/feature_roadmap.md](../../../../docs/feature_roadmap.md).

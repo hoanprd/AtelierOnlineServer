@@ -459,3 +459,34 @@
   6. [ao_hook.py](file:///e:/PostGitHub/AOPrivateServer/.agents/hooks/ao_hook.py): Mở rộng regex tự động định tuyến cho cường hóa, điều chế, passive, trait, daily, treasure, grow, túi/kho, spawn, level, csv/config/migration.
   7. **Mở rộng kỹ thuật:** Bổ sung tự động bật `frida-server` trong [ao_e2e.py](file:///e:/PostGitHub/AOPrivateServer/scripts/ao_e2e.py) `cmd_start`, và gỡ đường dẫn `E:\PostGitHub\AOPrivateServer\` trong [ao-bundle-builder/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-bundle-builder/SKILL.md).
 - **Kiểm chứng:** `python -m py_compile .agents\hooks\ao_hook.py scripts\ao_e2e.py` (`exit 0`), kiểm tra `ao_hook.py` cả `pre-invocation` (khớp đúng JSON skill cho `cường hóa trang bị`, `passive 181`, `thêm cột csv vào GlobalConfig`, `spawn fairy land`) lẫn `pre-tool` (`deny` xóa `Caches`), `AGENTS.md` `11,352` bytes, `0` đường dẫn `E:\PostGitHub\AOPrivateServer\` còn sót trong 3 file skill/coords; chưa `git commit`/`git push`.
+
+---
+
+## 17. Chặn Đồng Bộ Dungeon Fairy Land (`100001`/`100002`/`100003`), Sửa `10001`/`10002` & Default-Deny (2026-12-19)
+
+> **Trạng thái:** **HOÀN TẤT CHẶN ĐỒNG BỘ 5 DUNGEON OG + DEFAULT-DENY + `AoDungeonUnlockMode` (`None`/`QuestCleared`/`QuestOrderedOrCleared`), TIER-1 `SmokeTest PASS=114, FAIL=0` (`0` Warning/Error, `CatchAllCount=0`), TIER-2 LIVE MUMU 12 PASS 100% CHO CẢ `DungeonEnter` (`100001`) LẪN `FieldDungeonEnter` (`100003` — `POP` rõ trên màn loading & về Học viện mượt, không treo).** Save `ao_private.db` (`sha256: 0A8D30DA45B0B42235C34FCF0E82696F0B73A8F3C1ACE664D2E1ED97CCE6E8ED`) giữ nguyên vẹn từng byte; chưa commit/push Git.
+
+### 1. Kết Quả Đối Chiếu 5+1 Nguồn (`MapArea_10_001.dat`, `dungeonInfo.json`, `mapInfo.json`, `exportAOJP.c`)
+- **3 cổng Dungeon sống (`active=True`) tại Fairy Land (`妖精郷`, Area `10`):**
+  - `100001` (`煌めく小山`, `50F`, `Game_Gimmick_DungeonEnter`): gọi `POST /explore/dungeon/Info`; mốc OG là Ch.5 **`100005003 助言3`** (`DUN=100001`).
+  - `100002` (`黄金の果樹園`, `2F`, `Game_MA_FieldDungeonEnter`, `bPopup=0`): gọi thẳng `POST /explore/dungeon/Create` trước khi tải `maparea_10_101_dun`; gắn chuỗi quest vé `DF=24` (*mở sau khi clear Ch.5 `100005005`*).
+  - `100003` (`キノコの大地`, `2F`, `Game_MA_FieldDungeonEnter`, `bPopup=0`): gọi thẳng `POST /explore/dungeon/Create` trước khi tải `maparea_10_201_dun`; gắn chuỗi quest vé `DF=25` (*mở sau khi clear Ch.5 `100005005`*).
+- **2 lỗi thiết kế cũ đã phát hiện & xử lý:**
+  1. `TryGetDungeonInfo` dùng mặc định **Default-Open** (`dCfg?.Enabled ?? true`), khiến `100001`/`100002`/`100003` và `31` dungeon khác chưa khai báo đều mở toang, đồng thời các route `explore/dungeon/*` fallback ngầm `?? 10002`.
+  2. `10001` (`ゴブリンの巣穴`) và `100001` (`煌めく小山`) đều có điều kiện clear `DUN=DungeonID` — kiểm `CLR == 1` sẽ gây deadlock 1 bước khi bật `Enabled=1` ở GĐ 2; dòng `10002` ghi nhầm tên `妖精の塔 / Albus Dungeon` và để `Enabled=1` (đúng OG là `花の妖精郷`, Event `800014006`).
+
+### 2. Các Thay Đổi Đã Thực Hiện
+1. **Enum, Model, Loader & CSV ([GameConfigEnums.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs), [DungeonConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonConfig.csv), [EnumReference.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnumReference.csv), [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md)):**
+   - Thêm enum `AoDungeonUnlockMode` (`None=0`, `QuestCleared=1`, `QuestOrderedOrCleared=2`), thêm cột `UnlockMode` vào `DungeonConfig.csv` (UTF-8 BOM) và khai báo đầy đủ 5 dòng OG (`Enabled=0`): `10001` (`35F`, `QuestOrderedOrCleared`, `100004003`), `10002` (`花の妖精郷`, `5F`, `QuestOrderedOrCleared`, `800014006`), `100001` (`50F`, `QuestOrderedOrCleared`, `100005003`), `100002` (`2F`, `QuestCleared`, `100005005`), `100003` (`2F`, `QuestCleared`, `100005005`).
+2. **Server Guards ([PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs), [FieldAndDungeonEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/FieldAndDungeonEndpoints.cs)):**
+   - Thêm helper dùng chung `EvaluateDungeonAccessLocked` áp dụng **Default-Deny** cho mọi `DungeonID` chưa khai báo, gỡ bỏ toàn bộ fallback `?? 10002`, bảo vệ đồng bộ `explore/dungeon/{Info,Create,floor/Create,floor/Enter,floor/Reload}` và ghi log rõ lý do (`Disabled` / `QuestLocked` / `Unlisted`).
+3. **SmokeTest & Roadmap ([Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs), [feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md)):**
+   - Mở rộng check `2G` kiểm chặn `10001`, `10002`, `100001`, `100002`, `100003`, `20001` trên đủ 4 API `Info`/`Create`/`floor/Create`/`floor/Enter`, thêm test config cô lập cho cả 3 chế độ `AoDungeonUnlockMode` (chứng minh không deadlock khi `100005003` đang `Ordering`, vẫn chặn `100002` khi `100005005` chưa clear, và vẫn Default-Deny `20001`).
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:** `dotnet build AOPrivateServer.sln --no-restore` (`0 Warning(s), 0 Error(s)`); `AOPrivateServer.SmokeTest` **`PASS=114, FAIL=0 (15.21s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên bản sao DB `サイファ`, đã hoàn nguyên từng byte & khớp SHA-256):**
+  - **Test A (`100001` `煌めく小山` — `Game_Gimmick_DungeonEnter`):** Đi bộ về phía Đông cổng `100001` -> server log `[RESP] DungeonInfo (DF=100001) -> ERR=1 (Disabled)` -> client hiện POP `メインクエスト第5章「助言3」進行中に解放されます（現在ダンジョン準備中）。` (`fl_08_100001_pop.png`) -> bấm `OK` quay lại đi lại bình thường tại Fairy Land (`fl_09_100001_after_ok.png`).
+  - **Test B (`100003` `キノコの大地` — `Game_MA_FieldDungeonEnter`, cùng luồng với `100002`):** Leo cầu thang cây qua ngã rẽ `→：キノコの大地` (sau khi dọn `BT=102009`) -> server log `[RESP] DungeonCreate (DF=100003) -> ERR=1 (Disabled)` -> client gọi ngay `/explore/room/Leave` (không tải thiếu `maparea_10_201_dun`) -> POP `メインクエスト第5章クリア後に解放されます（現在ダンジョン準備中）。` hiển thị rõ nét **phía trên** màn `LoadingManager` đen (`fl_17_100003_pop.png`) -> bấm `OK` -> `RequestAcademy()` (`HomeEnter`/`Quest2Summary`/`HuntStatus`) về thẳng Học viện (`fl_18_100003_post_ok.png`) -> mở `Menu` phản hồi mượt (`fl_19_academy_responsive.png`, `0` treo).
+  - **`AO E2E AUDIT`:** `Server lines=191`, `[CATCH-ALL]=0`, `HTTP 5xx=0`, `Server Ex=0`, `Unity/Fatal Err=0`, `Frida Patch OK=True`.
+  - **Toàn vẹn DB:** `POST_E2E_DB_SHA256 = 0A8D30DA45B0B42235C34FCF0E82696F0B73A8F3C1ACE664D2E1ED97CCE6E8ED` (khớp tuyệt đối bản gốc).

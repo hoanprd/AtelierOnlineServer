@@ -181,3 +181,6 @@ SkillEffectKind,118,TreasureAdd,eTREASURE_ADD — Nhân đôi rương drop trậ
 SkillEffectKind,127,QualityUp,eQUALITY_UP — Tăng phẩm chất nguyên liệu khi đặt trong MAT điều chế (品質上昇/調合品質上昇)
 SkillEffectKind,181,BattleExpUp,eBATTLE_EXP_UP — Tăng % EXP nhận được sau trận đấu (戦闘経験値増加/若き秀才の手腕 USSKL)
 SkillEffectKind,201,Composite,eCOMPOSITE — Trait tổ hợp ghép nhiều chỉ số từ combSkillList (vd 物理・攻防強化)
+DungeonUnlockMode,0,None,Không kiểm tra quest (luôn đạt điều kiện mở khóa quest khi Enabled=1)
+DungeonUnlockMode,1,QuestCleared,Yêu cầu UnlockQuestDF đã hoàn thành (CLR=1 / ClearedQuestDfs)
+DungeonUnlockMode,2,QuestOrderedOrCleared,Cho phép khi UnlockQuestDF đang thực hiện (STT=Ordering) hoặc đã hoàn thành (tránh deadlock với quest DUN=DungeonID)

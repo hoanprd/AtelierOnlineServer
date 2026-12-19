@@ -521,8 +521,9 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (data, err, pop) = stateSvc.TryGetDungeonInfo(account, parsed?.DF ?? 10002);
-            ctx.Log($"    [RESP] DungeonInfo (DF={parsed?.DF}) -> ERR={err}");
+            var df = parsed?.DF ?? 0;
+            var (data, err, pop, reason) = stateSvc.TryGetDungeonInfo(account, df);
+            ctx.Log($"    [RESP] DungeonInfo (DF={df}) -> ERR={err} ({reason})");
             return AoEndpointContext.MsgPackResult(new DungeonInfoResponse
             {
                 ERR = err,
@@ -541,7 +542,9 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (err, pop) = stateSvc.CreateDungeon(account, parsed?.DF ?? 10002);
+            var df = parsed?.DF ?? 0;
+            var (err, pop, reason) = stateSvc.CreateDungeon(account, df);
+            ctx.Log($"    [RESP] DungeonCreate (DF={df}) -> ERR={err} ({reason})");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
                 ERR = err,
@@ -575,13 +578,14 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonFloorRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var df = parsed?.DF ?? 0;
             return AoEndpointContext.MsgPackResult(new DungeonFloorInfoResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.GetDungeonFloorInfo(account, parsed?.DF ?? 10002, parsed?.NO ?? 1)
+                API = stateSvc.GetDungeonFloorInfo(account, df, parsed?.NO ?? 1)
             });
         });
 
@@ -592,10 +596,13 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonFloorCreateRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            stateSvc.CreateDungeonFloor(account, parsed);
+            var df = parsed?.DF ?? 0;
+            var (err, pop, reason) = stateSvc.CreateDungeonFloor(account, parsed);
+            ctx.Log($"    [RESP] DungeonFloorCreate (DF={df}, NO={parsed?.NO ?? 1}) -> ERR={err} ({reason})");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account)
@@ -609,6 +616,23 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<DungeonFloorRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var df = parsed?.DF ?? 0;
+            var flr = parsed?.NO ?? 1;
+            var (data, err, pop, reason) = stateSvc.EnterDungeonFloor(account, df, flr);
+            ctx.Log($"    [RESP] DungeonFloorEnter (DF={df}, NO={flr}) -> ERR={err} ({reason})");
+            if (err != 0)
+            {
+                return AoEndpointContext.MsgPackResult(new DungeonFieldDataResponse
+                {
+                    ERR = err,
+                    POP = pop,
+                    SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                    SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                    USER = AoEndpointContext.ToUserInfo(account),
+                    API = null
+                });
+            }
+
             var (pty, inv, wth, gt, reg, alc, pnt, _) = stateSvc.GetHomeSnapshot(account);
             return AoEndpointContext.MsgPackResult(new DungeonFieldDataResponse
             {
@@ -623,7 +647,7 @@ public static class FieldAndDungeonEndpoints
                 ALC = alc,
                 REG = reg,
                 INV = inv,
-                API = stateSvc.EnterDungeonFloor(account, parsed?.DF ?? 10002, parsed?.NO ?? 1)
+                API = data
             });
         }
         app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Enter", HandleDungeonFloorEnter);
@@ -643,7 +667,7 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 INV = stateSvc.GetInventory(account),
-                API = stateSvc.LeaveDungeonFloor(account, parsed?.DF ?? 10002)
+                API = stateSvc.LeaveDungeonFloor(account, parsed?.DF ?? 0)
             });
         });
 

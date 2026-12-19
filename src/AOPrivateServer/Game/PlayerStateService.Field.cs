@@ -1280,47 +1280,72 @@ public sealed partial class PlayerStateService
 
     #region Dungeon & Village
 
-    public (DungeonInfoData? Data, int Err, List<PopupInfoData>? Pop) TryGetDungeonInfo(PlayerAccount acc, int dungeonId)
+    private (bool Allowed, DungeonConfigRow? Cfg, int Err, List<PopupInfoData>? Pop, string Reason)
+        EvaluateDungeonAccessLocked(PlayerGameState s, int dungeonId)
+    {
+        if (!Config.Dungeons.TryGetValue(dungeonId, out var dCfg))
+        {
+            var cap = "ダンジョン";
+            var msg = "このダンジョンはまだ解放されていません（現在準備中）。";
+            return (false, null, 1, [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], "Unlisted");
+        }
+
+        var questUnlocked = dCfg.UnlockMode switch
+        {
+            AoDungeonUnlockMode.None => true,
+            AoDungeonUnlockMode.QuestOrderedOrCleared => dCfg.UnlockQuestDf <= 0
+                || s.ClearedQuestDfs.Contains(dCfg.UnlockQuestDf)
+                || s.Quests.Any(q => q.DF == dCfg.UnlockQuestDf && (q.CLR == 1 || q.STT == (int)AoQuestState.Ordering)),
+            _ => dCfg.UnlockQuestDf <= 0
+                || s.ClearedQuestDfs.Contains(dCfg.UnlockQuestDf)
+                || s.Quests.Any(q => q.DF == dCfg.UnlockQuestDf && q.CLR == 1)
+        };
+
+        if (!dCfg.Enabled || !questUnlocked)
+        {
+            var cap = !string.IsNullOrWhiteSpace(dCfg.Name) ? dCfg.Name : "ダンジョン";
+            var msg = !string.IsNullOrWhiteSpace(dCfg.LockedMessage)
+                ? dCfg.LockedMessage
+                : "このダンジョンはまだ解放されていません。";
+            var reason = !dCfg.Enabled ? "Disabled" : "QuestLocked";
+            return (false, dCfg, 1, [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], reason);
+        }
+
+        return (true, dCfg, 0, null, "Allowed");
+    }
+
+    public (DungeonInfoData? Data, int Err, List<PopupInfoData>? Pop, string Reason) TryGetDungeonInfo(PlayerAccount acc, int dungeonId)
     {
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            Config.Dungeons.TryGetValue(dungeonId, out var dCfg);
-            var isEnabled = dCfg?.Enabled ?? true;
-            var unlockQuestDf = dCfg?.UnlockQuestDf ?? 0;
-            var questUnlocked = unlockQuestDf <= 0 || s.ClearedQuestDfs.Contains(unlockQuestDf) || s.Quests.Any(q => q.DF == unlockQuestDf && q.CLR == 1);
-
-            if (!isEnabled || !questUnlocked)
+            var (allowed, dCfg, err, pop, reason) = EvaluateDungeonAccessLocked(s, dungeonId);
+            if (!allowed || dCfg is null)
             {
-                var cap = !string.IsNullOrWhiteSpace(dCfg?.Name) ? dCfg.Name : "ダンジョン";
-                var msg = !string.IsNullOrWhiteSpace(dCfg?.LockedMessage)
-                    ? dCfg.LockedMessage
-                    : "このダンジョンはまだ解放されていません。";
-                return (null, 1, [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }]);
+                return (null, err, pop, reason);
             }
 
-            var diffNames = dCfg?.DifficultyNames is { Length: >= 2 } ? dCfg.DifficultyNames : ["初級", "中級"];
+            var diffNames = dCfg.DifficultyNames is { Length: >= 2 } ? dCfg.DifficultyNames : ["初級", "中級"];
             var data = new DungeonInfoData
             {
                 DTY =
                 [
                     new DungeonDifficultyData { NO = 1, NAME = diffNames[0], ULK = 1, QST = [] },
-                    new DungeonDifficultyData { NO = 2, NAME = diffNames[1], ULK = questUnlocked ? 1 : 0, QST = [] }
+                    new DungeonDifficultyData { NO = 2, NAME = diffNames[1], ULK = 1, QST = [] }
                 ],
                 WPT = [new DungeonWayPointData { FLR = 1, DTY = 1 }],
                 REACH_FLR_MAX = 1
             };
-            return (data, 0, null);
+            return (data, 0, null, "Allowed");
         }
     }
 
-    public (int Err, List<PopupInfoData>? Pop) CreateDungeon(PlayerAccount acc, int dungeonId)
+    public (int Err, List<PopupInfoData>? Pop, string Reason) CreateDungeon(PlayerAccount acc, int dungeonId)
     {
-        var did = dungeonId > 0 ? dungeonId : 10002;
-        var (_, err, pop) = TryGetDungeonInfo(acc, did);
-        if (err != 0) return (err, pop);
-        _activeDungeon[acc.Id] = (did, 1);
-        return (0, null);
+        var (_, err, pop, reason) = TryGetDungeonInfo(acc, dungeonId);
+        if (err != 0) return (err, pop, reason);
+        _activeDungeon[acc.Id] = (dungeonId, 1);
+        return (0, null, reason);
     }
 
     public void LeaveDungeon(PlayerAccount acc)
@@ -1333,16 +1358,27 @@ public sealed partial class PlayerStateService
         return new DungeonFloorInfoData { OPN = 1, AET = 0 };
     }
 
-    public void CreateDungeonFloor(PlayerAccount acc, DungeonFloorCreateRequest? req)
+    public (int Err, List<PopupInfoData>? Pop, string Reason) CreateDungeonFloor(PlayerAccount acc, DungeonFloorCreateRequest? req)
     {
-        var did = req?.DF > 0 ? req.DF : 10002;
+        var did = req?.DF ?? 0;
         var flr = req?.NO > 0 ? req.NO : 1;
+        DungeonConfigRow? dCfg;
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            var access = EvaluateDungeonAccessLocked(s, did);
+            if (!access.Allowed)
+            {
+                return (access.Err, access.Pop, access.Reason);
+            }
+            dCfg = access.Cfg;
+        }
+
         _activeDungeon[acc.Id] = (did, flr);
 
-        var parentArea = GetDungeonMasterLookup().TryGetValue(did, out var dinfo) ? dinfo.ReturnArea : 1;
+        var parentArea = GetDungeonMasterLookup().TryGetValue(did, out var dinfo) ? dinfo.ReturnArea : (dCfg?.ReturnArea ?? 1);
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
-        var questAreas = new List<GimmickSpotData>();
         var ens = new List<EnemySpotData>();
 
         var idx = 1;
@@ -1360,7 +1396,7 @@ public sealed partial class PlayerStateService
                 gim.Add(new GimmickSpotData { NO = idx++, POS = g.POS, DF = 1, STA = 0 });
         }
         idx = 1;
-        var dgnEnemies = Config.Dungeons.TryGetValue(did, out var dCfg) && dCfg.EnemyPoolDfs.Length > 0
+        var dgnEnemies = dCfg?.EnemyPoolDfs is { Length: > 0 }
             ? dCfg.EnemyPoolDfs
             : [3101, 401, 301];
         foreach (var e in req?.PI?.ENS ?? [])
@@ -1386,25 +1422,39 @@ public sealed partial class PlayerStateService
             NPC = [],
             EXPR = ResolveFairyPowderExpr(acc.Id)
         };
+        return (0, null, "Allowed");
     }
 
-    public DungeonFieldData EnterDungeonFloor(PlayerAccount acc, int dungeonId, int floorNo)
+    public (DungeonFieldData? Data, int Err, List<PopupInfoData>? Pop, string Reason) EnterDungeonFloor(PlayerAccount acc, int dungeonId, int floorNo)
     {
-        var did = dungeonId > 0 ? dungeonId : 10002;
         var flr = floorNo > 0 ? floorNo : 1;
-        _activeDungeon[acc.Id] = (did, flr);
-        if (!_dungeonFloorCache.TryGetValue((acc.Id, did, flr), out var payload))
+        lock (_lock)
         {
-            CreateDungeonFloor(acc, new DungeonFloorCreateRequest { DF = did, NO = flr });
-            payload = _dungeonFloorCache[(acc.Id, did, flr)];
+            var s = GetOrLoadLocked(acc);
+            var access = EvaluateDungeonAccessLocked(s, dungeonId);
+            if (!access.Allowed)
+            {
+                return (null, access.Err, access.Pop, access.Reason);
+            }
         }
-        return new DungeonFieldData
+
+        _activeDungeon[acc.Id] = (dungeonId, flr);
+        if (!_dungeonFloorCache.TryGetValue((acc.Id, dungeonId, flr), out var payload))
+        {
+            var createRes = CreateDungeonFloor(acc, new DungeonFloorCreateRequest { DF = dungeonId, NO = flr });
+            if (createRes.Err != 0)
+            {
+                return (null, createRes.Err, createRes.Pop, createRes.Reason);
+            }
+            payload = _dungeonFloorCache[(acc.Id, dungeonId, flr)];
+        }
+        return (new DungeonFieldData
         {
             DGN = payload,
             DTY = 1,
             ULK = [new DungeonUnlockData { DTY = 1 }],
             REACH_FLR_MAX = Math.Max(1, flr)
-        };
+        }, 0, null, "Allowed");
     }
 
     public FieldDataPayload LeaveDungeonFloor(PlayerAccount acc, int dungeonId)

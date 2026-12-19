@@ -5,7 +5,8 @@ Antigravity Workspace Lifecycle Hook for AOPrivateServer.
 1) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
    automatically to the relevant .agents/skills/<skill>/SKILL.md files based on task context.
 2) pre-tool: Fail-safe safety guard blocking destructive shell operations against
-   jp.nhnpa.SJAO/files/Caches (the 3,946 read-only JP cache files).
+   jp.nhnpa.SJAO/files/Caches (3,946 read-only JP cache files) and
+   com.boltrend.atelieren-1.0.0.6 (33,427 read-only EN OBB archive files).
 
 Contract note: Antigravity strictly parses stdout as protojson camelCase;
 any extra stdout breaks parsing, so catch all exceptions and emit valid JSON only.
@@ -34,7 +35,11 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"shop|dungeon|cường hóa|cuong hoa|enhance|forge|respire|overwrite|limit\s*flood|"
             r"trait|đặc tính|dac tinh|passive|skill|kỹ năng|ky nang|equip|trang bị|trang bi|"
             r"daily|mission|treasure|hunt|raid|grow|tăng trưởng|tang truong|kho đồ|túi đồ|"
-            r"container|ruck|spawn|level|cấp độ|cap do|fairy\s*land|妖精郷)",
+            r"container|ruck|spawn|level|cấp độ|cap do|fairy\s*land|妖精郷|"
+            r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|en\s*obb|boltrend|"
+            r"town\s*map|village|làng|lang|hầm ngục|ham nguc|thế giới gương|the gioi guong|"
+            r"鏡界|hard\s*mode|login\s*bonus|fairy\s*pick|restore|hoàn nguyên|hoan nguyen|"
+            r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ)",
             re.IGNORECASE,
         ),
     ),
@@ -46,7 +51,9 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"messagepack|msgpack|sqlite|ao_private\.db|c#|dotnet|smoke\s*test|smoketest|"
             r"catch-all|response|request|trien khai|triển khai|code|fix\s*bug|sua loi|sửa lỗi|"
             r"csv|config|enum|globalconfig|migrate|migration|cường hóa|cuong hoa|điều chế|dieu che|"
-            r"passive|trait|daily|treasure|túi đồ|kho đồ)",
+            r"passive|trait|daily|treasure|túi đồ|kho đồ|"
+            r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|shop|gacha|login\s*bonus|"
+            r"fairy\s*pick|restore|village|townmap|dungeon|鏡界|hard\s*mode|advent|ranking|revive|profile)",
             re.IGNORECASE,
         ),
     ),
@@ -56,7 +63,8 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"(bundle|custombundles|assetbundle|unitypy|build_tutorial_bundles|fx_aura|"
             r"00_field_title|splash|aura|vfx|particle|effect|shader|sprite|texture|adv|"
-            r"spawnlist|maparea|voice|bgm|audio|icon|prefab|animation)",
+            r"spawnlist|maparea|voice|bgm|audio|icon|prefab|animation|"
+            r"en\s*obb|boltrend|town\s*map|townmap|dungeon|field_title|banner|gimmick)",
             re.IGNORECASE,
         ),
     ),
@@ -77,6 +85,16 @@ DESTRUCTIVE_RE = re.compile(
     r"move-item|rename-item|set-content|out-file|\bunlink\b|\brmtree\b|\btruncate\b)",
     re.IGNORECASE,
 )
+
+ROADMAP_RE = re.compile(
+    r"(roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|"
+    r"shop|gacha|login\s*bonus|fairy\s*pick|restore|revive|village|townmap|"
+    r"dungeon|hard\s*mode|鏡界|event|sự kiện|advent|giáng lâm|ranking|"
+    r"chương\s*(?:[4-9]|[1-5]\d)|chapter\s*(?:[4-9]|[1-5]\d)|ch\.?\s*(?:[4-9]|[1-5]\d))",
+    re.IGNORECASE,
+)
+
+ROADMAP_PATH = str(Path(__file__).resolve().parent.parent.parent / "docs" / "feature_roadmap.md")
 
 
 def handle_pre_invocation(payload: dict) -> dict:
@@ -101,6 +119,11 @@ def handle_pre_invocation(payload: dict) -> dict:
         "Read their SKILL.md BEFORE researching, editing code/bundles, or testing on MuMu:\n"
         + "\n".join(matched)
     )
+    if ROADMAP_RE.search(user_input):
+        msg += (
+            f"\n[AO Roadmap Sync] Read {ROADMAP_PATH} BEFORE planning/implementing "
+            "and update feature statuses inside it upon completion."
+        )
     return {
         "injectSteps": [
             {
@@ -125,6 +148,14 @@ def handle_pre_tool(payload: dict) -> dict:
             "reason": (
                 "Blocked by AO workspace policy: "
                 "jp.nhnpa.SJAO/files/Caches (3,946 original JP cache files) is strictly READ-ONLY."
+            ),
+        }
+    if "com.boltrend.atelieren" in low and DESTRUCTIVE_RE.search(cmd):
+        return {
+            "decision": "deny",
+            "reason": (
+                "Blocked by AO workspace policy: "
+                "com.boltrend.atelieren-1.0.0.6 (33,427 EN OBB archive files) is strictly READ-ONLY."
             ),
         }
     return {"decision": "allow"}
