@@ -114,29 +114,160 @@ public sealed class CustomManifestEntry
 /// <summary>
 /// Resolves HTTP requests under /assets/... against:
 ///   1) Dynamically generated encrypted assetHeader.dat & AssetVersion\version.dat overlay
-///   2) CustomBundles directory (E:\PostGitHub\AOPrivateServer\CustomBundles)
-///   3) Original local Android cache directory (files/Caches)
+///   2) CustomBundles directory (patched / synthesized overrides)
+///   3) Original local Android cache directory (files/Caches, read-only)
+///   4) Optional EN OBB assets directory (strict language-neutral whitelist fallback, read-only)
 /// </summary>
 public sealed class AoAssetStore
 {
+    private static readonly string[] EnObbBlacklistPrefixes =
+    [
+        "Master/",
+        "ADV/",
+        "Banner/",
+        "Game/UI/MapArea/UI_Field_Title/",
+        "Game/TownMap/townmap_map_"
+    ];
+
+    private static readonly string[] EnObbWhitelistPrefixes =
+    [
+        "Dungeon/",
+        "Scene/MapArea/",
+        "Game/Field/BattleArea/",
+        "Game/Gimmick/",
+        "Effect/Particle/",
+        "Game/TownMap/Data/",
+        "Sound/Vo/ADV/"
+    ];
+
+    private sealed class EnObbIndexCache
+    {
+        public string? RootDir { get; set; }
+        public Dictionary<string, EnObbIndexEntry> Entries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class EnObbIndexEntry
+    {
+        public string ContentHash { get; set; } = string.Empty;
+        public long Size { get; set; }
+        public long LastWriteTicks { get; set; }
+    }
+
     private readonly object _manifestLock = new();
     private volatile Dictionary<string, byte[]> _inMemoryByMd5 = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, string> _enObbPathByMd5 = new(StringComparer.OrdinalIgnoreCase);
     private volatile HashSet<string> _versionPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public string CacheDir { get; }
     public string? CustomBundlesDir { get; }
-    public bool Exists => Directory.Exists(CacheDir) || (!string.IsNullOrEmpty(CustomBundlesDir) && Directory.Exists(CustomBundlesDir));
+    public string? EnObbAssetsDir { get; }
+    private readonly string? _enObbIndexCachePath;
+
+    public bool Exists =>
+        Directory.Exists(CacheDir)
+        || (!string.IsNullOrEmpty(CustomBundlesDir) && Directory.Exists(CustomBundlesDir))
+        || (!string.IsNullOrEmpty(EnObbAssetsDir) && Directory.Exists(EnObbAssetsDir));
     public string? HeaderLastUpdate { get; private set; }
     public string? VersionListRelativePath { get; private set; }
     public int VersionListEntryCount { get; private set; }
     public int LocalCacheFileCount { get; private set; }
     public int CustomBundleCount { get; private set; }
+    public int EnObbWhitelistCount { get; private set; }
 
-    public AoAssetStore(string cacheDir, string? customBundlesDir = null)
+    public AoAssetStore(
+        string cacheDir,
+        string? customBundlesDir = null,
+        string? enObbAssetsDir = null,
+        string? enObbIndexCachePath = null)
     {
         CacheDir = cacheDir;
         CustomBundlesDir = string.IsNullOrWhiteSpace(customBundlesDir) ? null : customBundlesDir;
+        EnObbAssetsDir = ResolveEnObbAssetsRoot(enObbAssetsDir);
+        _enObbIndexCachePath = string.IsNullOrWhiteSpace(enObbIndexCachePath) ? null : enObbIndexCachePath;
         InspectAndBuildManifest();
+    }
+
+    private static string? ResolveEnObbAssetsRoot(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (!Directory.Exists(raw)) return null;
+        if (Directory.Exists(Path.Combine(raw, "Dungeon")) || Directory.Exists(Path.Combine(raw, "Scene")))
+            return raw;
+        var nested = Path.Combine(
+            raw, "sdcard", "Android", "obb", "com.boltrend.atelieren",
+            "main.6.com.boltrend.atelieren", "assets");
+        if (Directory.Exists(nested))
+            return nested;
+        return null;
+    }
+
+    public static bool IsEnObbAllowedRelativePath(string rawRelPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawRelPath)) return false;
+        var norm = rawRelPath.Replace('\\', '/').TrimStart('/');
+        if (norm.StartsWith("Android/", StringComparison.OrdinalIgnoreCase))
+            norm = norm["Android/".Length..];
+        else if (norm.StartsWith("Common/", StringComparison.OrdinalIgnoreCase))
+            norm = norm["Common/".Length..];
+        if (norm.Contains("..", StringComparison.Ordinal)) return false;
+
+        foreach (var bad in EnObbBlacklistPrefixes)
+        {
+            if (norm.StartsWith(bad, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        foreach (var good in EnObbWhitelistPrefixes)
+        {
+            if (norm.StartsWith(good, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private string? TryFindEnObbFile(string relPath)
+    {
+        if (string.IsNullOrEmpty(EnObbAssetsDir) || !IsEnObbAllowedRelativePath(relPath))
+            return null;
+        var norm = relPath.Replace('\\', '/').TrimStart('/');
+        var nativeRel = norm.Replace('/', Path.DirectorySeparatorChar);
+        var withDat = nativeRel.EndsWith(".dat", StringComparison.OrdinalIgnoreCase) ? nativeRel : nativeRel + ".dat";
+        var p1 = Path.Combine(EnObbAssetsDir, withDat);
+        if (File.Exists(p1)) return p1;
+        var p2 = Path.Combine(EnObbAssetsDir, nativeRel);
+        if (File.Exists(p2)) return p2;
+        return null;
+    }
+
+    private EnObbIndexCache LoadEnObbIndexCache()
+    {
+        if (string.IsNullOrEmpty(_enObbIndexCachePath) || !File.Exists(_enObbIndexCachePath))
+            return new EnObbIndexCache { RootDir = EnObbAssetsDir };
+        try
+        {
+            var cached = JsonSerializer.Deserialize<EnObbIndexCache>(File.ReadAllText(_enObbIndexCachePath, Encoding.UTF8));
+            if (cached is not null && string.Equals(cached.RootDir, EnObbAssetsDir, StringComparison.OrdinalIgnoreCase))
+                return cached;
+        }
+        catch { }
+        return new EnObbIndexCache { RootDir = EnObbAssetsDir };
+    }
+
+    private void SaveEnObbIndexCache(EnObbIndexCache cache)
+    {
+        if (string.IsNullOrEmpty(_enObbIndexCachePath)) return;
+        try
+        {
+            var dir = Path.GetDirectoryName(_enObbIndexCachePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(_enObbIndexCachePath, JsonSerializer.Serialize(cache), Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    private static string ComputeFileMd5Hex(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(MD5.HashData(fs)).ToLowerInvariant();
     }
 
     public void ReloadManifest()
@@ -251,10 +382,15 @@ public sealed class AoAssetStore
 
             var filteredList = new JsonArray();
             var nextVersionPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var nextEnObbByMd5 = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var enObbCache = LoadEnObbIndexCache();
+            bool enObbCacheDirty = false;
+            int enObbAddedCount = 0;
             int omittedMissingCount = 0;
             int overriddenCount = 0;
 
+            var missingEnPaths = new List<(string KeyNorm, string FullPath, long Size, long Ticks)>();
             foreach (var itemNode in origEntries)
             {
                 if (itemNode is not JsonObject obj) continue;
@@ -283,9 +419,53 @@ public sealed class AoAssetStore
                     || File.Exists(Path.Combine(CacheDir, AoFileCrypto.Md5Hex(relPath)))
                     || File.Exists(Path.Combine(CacheDir, Path.GetFileName(relPath)));
 
+                if (inCache)
+                {
+                    filteredList.Add(obj.DeepClone());
+                    nextVersionPaths.Add(relPath.Replace('\\', '/'));
+                    continue;
+                }
+
+                var enPath = TryFindEnObbFile(relPath);
+                if (enPath is not null)
+                {
+                    var fi = new FileInfo(enPath);
+                    var keyNorm = relPath.Replace('\\', '/');
+                    if (!enObbCache.Entries.TryGetValue(keyNorm, out var idxEntry)
+                        || idxEntry.Size != fi.Length
+                        || idxEntry.LastWriteTicks != fi.LastWriteTimeUtc.Ticks
+                        || string.IsNullOrEmpty(idxEntry.ContentHash))
+                    {
+                        missingEnPaths.Add((keyNorm, enPath, fi.Length, fi.LastWriteTimeUtc.Ticks));
+                    }
+
+                    // Placeholder cloned object updated after parallel MD5 pass (or immediately if cached)
+                    var cloned = obj.DeepClone().AsObject();
+                    if (enObbCache.Entries.TryGetValue(keyNorm, out var curIdx)
+                        && curIdx.Size == fi.Length
+                        && curIdx.LastWriteTicks == fi.LastWriteTimeUtc.Ticks
+                        && !string.IsNullOrEmpty(curIdx.ContentHash))
+                    {
+                        cloned["hash"] = curIdx.ContentHash;
+                        cloned["size"] = curIdx.Size;
+                    }
+                    cloned["update"] = false;
+                    cloned["download"] = false;
+                    filteredList.Add(cloned);
+                    nextVersionPaths.Add(keyNorm);
+
+                    nextEnObbByMd5[md5Dat] = enPath;
+                    nextEnObbByMd5[AoFileCrypto.Md5Hex(keyNorm + ".dat")] = enPath;
+                    nextEnObbByMd5[AoFileCrypto.Md5Hex(keyNorm)] = enPath;
+                    nextEnObbByMd5[AoFileCrypto.Md5Hex(keyNorm.Replace('/', '\\'))] = enPath;
+                    nextEnObbByMd5[AoFileCrypto.Md5Hex(keyNorm.Replace('/', '\\') + ".dat")] = enPath;
+                    enObbAddedCount++;
+                    continue;
+                }
+
                 // Omit missing timing==0 optional bundles (Sound/Vo/*, optional SFX/Music, etc.) so client
                 // gets GetVersionInfo == null and skips cleanly instead of looping on HTTP 404!
-                if (inCache || timing != 0 || required != 0)
+                if (timing != 0 || required != 0)
                 {
                     filteredList.Add(obj.DeepClone());
                     nextVersionPaths.Add(relPath.Replace('\\', '/'));
@@ -295,6 +475,44 @@ public sealed class AoAssetStore
                     omittedMissingCount++;
                 }
             }
+
+            if (missingEnPaths.Count > 0)
+            {
+                var computed = new EnObbIndexEntry[missingEnPaths.Count];
+                Parallel.For(0, missingEnPaths.Count, i =>
+                {
+                    var item = missingEnPaths[i];
+                    computed[i] = new EnObbIndexEntry
+                    {
+                        ContentHash = ComputeFileMd5Hex(item.FullPath),
+                        Size = item.Size,
+                        LastWriteTicks = item.Ticks
+                    };
+                });
+                for (var i = 0; i < missingEnPaths.Count; i++)
+                {
+                    enObbCache.Entries[missingEnPaths[i].KeyNorm] = computed[i];
+                }
+                enObbCacheDirty = true;
+
+                foreach (var n in filteredList)
+                {
+                    if (n is not JsonObject fo) continue;
+                    var pKey = fo["path"]?.GetValue<string>()?.Replace('\\', '/');
+                    if (pKey is not null && enObbCache.Entries.TryGetValue(pKey, out var entry) && !string.IsNullOrEmpty(entry.ContentHash))
+                    {
+                        fo["hash"] = entry.ContentHash;
+                        fo["size"] = entry.Size;
+                    }
+                }
+            }
+
+            if (enObbCacheDirty)
+            {
+                SaveEnObbIndexCache(enObbCache);
+            }
+            EnObbWhitelistCount = enObbAddedCount;
+            _enObbPathByMd5 = nextEnObbByMd5;
 
             // Append any custom bundle path not present in original manifest
             foreach (var kv in customByPath)
@@ -325,8 +543,18 @@ public sealed class AoAssetStore
             HeaderLastUpdate = effectiveLastUpdate;
             VersionListEntryCount = filteredList.Count;
 
-            if (customByPath.Count > 0 || omittedMissingCount > 0)
+            if (customByPath.Count > 0 || enObbAddedCount > 0 || omittedMissingCount > 0)
             {
+                // Bump deterministic lastupdate by +1s when EN OBB whitelist is active so format stays valid DateTime
+                if (enObbAddedCount > 0
+                    && DateTime.TryParseExact(effectiveLastUpdate, "M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var bumpDt))
+                {
+                    effectiveLastUpdate = bumpDt.AddSeconds(1).ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
+                }
+                vlNode["lastupdate"] = effectiveLastUpdate;
+                firstHeader["lastupdate"] = effectiveLastUpdate;
+                HeaderLastUpdate = effectiveLastUpdate;
+
                 var updatedHeaderBytes = AoFileCrypto.EncryptString(headerNode!.ToJsonString());
                 var updatedVlBytes = AoFileCrypto.EncryptString(vlNode.ToJsonString());
                 nextInMemory[headerHash] = updatedHeaderBytes;
@@ -334,7 +562,7 @@ public sealed class AoAssetStore
                 nextInMemory[AoFileCrypto.Md5Hex(VersionListRelativePath.Replace('\\', '/'))] = updatedVlBytes;
 
                 Console.WriteLine(
-                    $"[ASSET OVERLAY] lastupdate=\"{effectiveLastUpdate}\" | entries={VersionListEntryCount} (custom={overriddenCount}, omittedMissing={omittedMissingCount})");
+                    $"[ASSET OVERLAY] lastupdate=\"{effectiveLastUpdate}\" | entries={VersionListEntryCount} (custom={overriddenCount}, enObb={enObbAddedCount}, omittedMissing={omittedMissingCount})");
             }
             else
             {
@@ -395,10 +623,8 @@ public sealed class AoAssetStore
             }
         }
 
-        if (!Directory.Exists(CacheDir)) return null;
-
         // 3) Direct filename match (e.g. cached banner .jpg files or direct hash requests)
-        if (!string.IsNullOrEmpty(fileName))
+        if (Directory.Exists(CacheDir) && !string.IsNullOrEmpty(fileName))
         {
             var direct = Path.Combine(CacheDir, fileName);
             if (File.Exists(direct))
@@ -406,11 +632,27 @@ public sealed class AoAssetStore
         }
 
         // 4) MD5 matches inside original files/Caches
-        foreach (var (mode, hash) in candidateMd5s)
+        if (Directory.Exists(CacheDir))
         {
-            var cachePath = Path.Combine(CacheDir, hash);
-            if (File.Exists(cachePath))
-                return new AoAssetResolveResult(cachePath, mode, hash);
+            foreach (var (mode, hash) in candidateMd5s)
+            {
+                var cachePath = Path.Combine(CacheDir, hash);
+                if (File.Exists(cachePath))
+                    return new AoAssetResolveResult(cachePath, mode, hash);
+            }
+        }
+
+        // 5) Read-only EN OBB whitelist fallback (never serves blacklisted Master/, ADV/, Banner/, UI_Field_Title/, townmap_map_*)
+        if (!string.IsNullOrEmpty(EnObbAssetsDir) && IsEnObbAllowedRelativePath(rel))
+        {
+            foreach (var (mode, hash) in candidateMd5s)
+            {
+                if (_enObbPathByMd5.TryGetValue(hash, out var enMapped) && File.Exists(enMapped))
+                    return new AoAssetResolveResult(enMapped, $"enobb:{mode}", hash);
+            }
+            var enDirect = TryFindEnObbFile(rel);
+            if (enDirect is not null)
+                return new AoAssetResolveResult(enDirect, "enobb:direct", AoFileCrypto.Md5Hex(rel));
         }
 
         return null;

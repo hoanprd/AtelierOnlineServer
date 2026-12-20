@@ -224,6 +224,8 @@ public sealed class GameConfigStore : IDisposable
         var loginBonusCatalog = LoadLoginBonus(TablePath("LoginBonus.csv"), ref tables);
         var fairyPickConfigs = LoadFairyPickConfigs(TablePath("FairyPickConfig.csv"), ref tables);
         var restoreRules = LoadRestoreRules(TablePath("RestoreRule.csv"), ref tables);
+        var villages = LoadVillages(TablePath("VillageConfig.csv"), ref tables);
+        var dungeonFloorRules = LoadDungeonFloorRules(TablePath("DungeonFloorRule.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -272,6 +274,8 @@ public sealed class GameConfigStore : IDisposable
             LoginBonusCatalog = loginBonusCatalog,
             FairyPickConfigs = fairyPickConfigs,
             RestoreRules = restoreRules,
+            Villages = villages,
+            DungeonFloorRules = dungeonFloorRules,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             AreaDetailOverrides = areaOv,
@@ -325,6 +329,8 @@ public sealed class GameConfigStore : IDisposable
                 LoginBonusCatalog = snapshot.LoginBonusCatalog,
                 FairyPickConfigs = snapshot.FairyPickConfigs,
                 RestoreRules = snapshot.RestoreRules,
+                Villages = snapshot.Villages,
+                DungeonFloorRules = snapshot.DungeonFloorRules,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
@@ -865,9 +871,56 @@ public sealed class GameConfigStore : IDisposable
                 DifficultyNames: r.GetStringArray("DifficultyNames"),
                 Enabled: !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
                 LockedMessage: r.HasColumn("LockedMessage") ? r.GetString("LockedMessage") : string.Empty,
-                UnlockMode: r.HasColumn("UnlockMode") ? r.GetEnum("UnlockMode", AoDungeonUnlockMode.QuestCleared) : AoDungeonUnlockMode.QuestCleared);
+                UnlockMode: r.HasColumn("UnlockMode") ? r.GetEnum("UnlockMode", AoDungeonUnlockMode.QuestCleared) : AoDungeonUnlockMode.QuestCleared,
+                Kind: r.HasColumn("Kind") ? r.GetEnum("Kind", AoDungeonKind.PartsProcedural) : AoDungeonKind.PartsProcedural,
+                WayPointEtherCost: r.HasColumn("WayPointEtherCost") ? r.GetInt("WayPointEtherCost", 0) : 0,
+                WayPointFloors: r.HasColumn("WayPointFloors") ? r.GetIntArray("WayPointFloors") : null);
         }
         return dict;
+    }
+
+    private static Dictionary<int, VillageConfigRow> LoadVillages(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, VillageConfigRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var id = r.GetInt("TownID");
+            if (id <= 0) continue;
+            dict[id] = new VillageConfigRow(
+                TownId: id,
+                Name: r.GetString("Name"),
+                AreaId: r.GetInt("AreaID", 1),
+                InnCostCole: r.GetInt("InnCostCole", 0),
+                ShopCategMask: r.HasColumn("ShopCategMask") ? r.GetInt("ShopCategMask", 0) : 0,
+                Enabled: !r.HasColumn("Enabled") || r.GetBool("Enabled", true));
+        }
+        return dict;
+    }
+
+    private static List<DungeonFloorRuleRow> LoadDungeonFloorRules(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows.Select(r => new DungeonFloorRuleRow(
+            DungeonId: r.GetInt("DungeonID"),
+            FloorMin: r.GetInt("FloorMin", 1),
+            FloorMax: r.GetInt("FloorMax", 1),
+            DifficultyNo: r.GetInt("DifficultyNo", 1),
+            DifficultyName: r.GetString("DifficultyName"),
+            UnlockQuestDf: r.GetInt("UnlockQuestDF", 0),
+            TierUnlockMode: r.HasColumn("TierUnlockMode") ? r.GetEnum("TierUnlockMode", AoDungeonUnlockMode.QuestCleared) : AoDungeonUnlockMode.QuestCleared,
+            EnemyLvMin: r.GetInt("EnemyLvMin", 1),
+            EnemyLvMax: r.GetInt("EnemyLvMax", 1),
+            NormalEnemyDfs: r.GetIntArray("NormalEnemyDFs"),
+            BossEnemyDf: r.GetInt("BossEnemyDF", 0),
+            BossLevel: r.GetInt("BossLevel", 1),
+            GatherAreaId: r.GetInt("GatherAreaID", 1),
+            GatherQualityBonusPerFloor: r.HasColumn("GatherQualityBonusPerFloor") ? r.GetInt("GatherQualityBonusPerFloor", 0) : 0,
+            IsWayPointFloor: r.HasColumn("IsWayPointFloor") && r.GetBool("IsWayPointFloor", false))).ToList();
     }
 
     private static Dictionary<int, EnemyMasterOverrideRow> LoadEnemyOverrides(string path, ref int tableCount)

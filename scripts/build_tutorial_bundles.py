@@ -75,6 +75,7 @@ VALID_ONLY_GROUPS = (
     "spawn01",
     "map01",
     "townmap01",
+    "townmap",
     "fx",
     "voice",
     "bgm",
@@ -1482,6 +1483,71 @@ def build_maparea_01_001(
         "required": 0,
     }
     print(f"  MapArea_01_001.dat built: deactivated {hidden} (preserving Goblin Lair 10001 & Ch.3 Fairy Ring)")
+
+
+def build_townmap_en_obb_patched(
+    en_obb_assets_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+    jp_leave_label: str = "出る",
+) -> int:
+    """Patch Game/TownMap/townmap_map_01..08.dat from read-only EN OBB ('leave' -> JP) into CustomBundles/
+    and remove the stale synthetic townmap_spotdata_01 override so real OG spotdata_01..08 serve from EN OBB."""
+    built = 0
+    for i in range(1, 9):
+        rel_no_ext = f"Game/TownMap/townmap_map_{i:02d}"
+        vl_key = vl_all_paths.get(rel_no_ext.lower(), rel_no_ext)
+        rel_dat = f"{vl_key}.dat"
+        src_path = en_obb_assets_dir / "Game" / "TownMap" / f"townmap_map_{i:02d}.dat"
+        if not src_path.exists():
+            print(f"  [WARN] Missing EN OBB townmap: {src_path}")
+            continue
+
+        env = UnityPy.load(src_path.read_bytes())
+        patched_count = 0
+        for obj in env.objects:
+            if obj.type.name != "MonoBehaviour":
+                continue
+            try:
+                tt = obj.read_typetree()
+            except Exception:
+                continue
+            if "mText" in tt and str(tt.get("mText", "")).strip().lower() == "leave":
+                tt["mText"] = jp_leave_label
+                obj.save_typetree(tt)
+                patched_count += 1
+
+        if patched_count == 0:
+            print(f"  [WARN] No 'leave' UILabel found in {src_path.name}")
+
+        out_bytes = env.file.save(packer="lz4")
+        out_name = md5_hex(rel_dat)
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[vl_key] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        built += 1
+        print(f"  Patched {rel_dat} -> {out_name} ({len(out_bytes):,}B, labels_patched={patched_count}, text='{jp_leave_label}')")
+
+    # Remove stale synthetic Game/TownMap/Data/townmap_spotdata_01 override so AoAssetStore serves real EN OBB spotdata_01..08
+    for stale_key in [k for k in list(manifest.keys()) if k.lower() == "game/townmap/data/townmap_spotdata_01"]:
+        stale_md5 = manifest.pop(stale_key).get("md5File")
+        if stale_md5:
+            stale_file = out_dir / stale_md5
+            if stale_file.exists():
+                stale_file.unlink()
+                print(f"  Removed stale synthetic spotdata bundle: {stale_key} ({stale_md5})")
+    stale_fallback = out_dir / md5_hex("Game/TownMap/Data/townmap_spotdata_01.dat")
+    if stale_fallback.exists():
+        stale_fallback.unlink()
+        print(f"  Removed stale synthetic spotdata file: {stale_fallback.name}")
+
+    return built
 
 
 def build_townmap_01_bundles(
@@ -3092,8 +3158,14 @@ def main() -> None:
     if "map01" in selected:
         build_maparea_01_001(args.cache_dir, args.out_dir, manifest)
 
-    if "townmap01" in selected:
-        build_townmap_01_bundles(args.cache_dir, DEFAULT_MAP_TOWN_DIR, args.out_dir, vl_all_paths, manifest)
+    if "townmap01" in selected or "townmap" in selected:
+        en_obb_assets_dir = resolve_en_obb_assets_dir(args.en_obb_dir)
+        if en_obb_assets_dir is not None:
+            tm_count = build_townmap_en_obb_patched(en_obb_assets_dir, args.out_dir, vl_all_paths, manifest)
+            print(f"Built {tm_count} patched OG TownMap bundles (townmap_map_01..08, 'leave' -> '出る').")
+        else:
+            print("  [WARN] EnObbAssetsPath unavailable; falling back to synthetic townmap_01.")
+            build_townmap_01_bundles(args.cache_dir, DEFAULT_MAP_TOWN_DIR, args.out_dir, vl_all_paths, manifest)
 
     if "fx" in selected:
         fx_count = build_fx_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)

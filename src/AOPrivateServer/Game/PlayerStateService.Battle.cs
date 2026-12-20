@@ -315,7 +315,7 @@ public sealed partial class PlayerStateService
             var starterPuniQuestActive = s.Quests.Any(q => q.DF == 300001003 && q.STT == 3);
             GetEnemyLookup().ByDf.TryGetValue(leadDf, out var leadMaster);
 
-            var questSpawn = !isDungeon ? ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf) : null;
+            var questSpawn = ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf);
             var zone = !isDungeon ? FindMatchingEnemyZone(areaId, battleSpotNo, leadDf) : null;
             var forceSolo = areaId == 99
                 || (questSpawn is { WaveCount: <= 1 })
@@ -358,7 +358,14 @@ public sealed partial class PlayerStateService
                 waveEnemies[pick] = chosen with { DropTier = 1 };
             }
 
-            _activeBattleSessions[acc.Id] = new ActiveBattleSession(battleSpotNo, areaId, isDungeon, waveEnemies);
+            var dCfgFloor = isDungeon && _activeDungeon.TryGetValue(acc.Id, out var dunSpot)
+                ? Config.Dungeons.GetValueOrDefault(dunSpot.DungeonId)
+                : null;
+            var spotMetaArea = isDungeon && _activeDungeon.TryGetValue(acc.Id, out var dmKey)
+                && Config.DungeonFloorRules.FirstOrDefault(r => r.DungeonId == dmKey.DungeonId && dmKey.FloorNo >= r.FloorMin && dmKey.FloorNo <= r.FloorMax) is { GatherAreaId: > 0 } dRule
+                    ? dRule.GatherAreaId
+                    : (dCfgFloor?.ReturnArea ?? areaId);
+            _activeBattleSessions[acc.Id] = new ActiveBattleSession(battleSpotNo, spotMetaArea, isDungeon, waveEnemies);
 
             var pt = new List<BattlePlayerInfoData>();
             foreach (var f in frmList.OrderBy(x => x.NO))

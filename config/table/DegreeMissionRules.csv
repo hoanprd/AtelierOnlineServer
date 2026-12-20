@@ -99,3 +99,10 @@ Gõ // hoặc # để ẩn dòng,Mã danh hiệu (degree.json),Bước bậc (ST
 ,3042,2,Other,3,OwnedCharaLevel,6,60,,,,,アンゼリカ推しLv2
 ,3042,3,Other,3,OwnedCharaLevel,6,65,,,,,アンゼリカ推しLv3
 ,3042,4,Other,3,OwnedCharaLevel,6,70,,,,,アンゼリカ推しLv4
+,2005,1,Other,1,KeySideQuestsCleared,5,1,,,,,5章の鍵 (Hoàn thành Key Side Quest Ch.4: 200004001)
+,2006,1,Other,1,KeySideQuestsCleared,6,1,,,,,6章の鍵 (Hoàn thành Key Side Quest Ch.5: 200005001)
+,12,1,Subjugation,1,EnemyKindKillCount,4,1,,,,,新人ウーズ狩人 (Diệt 1 Ooze - eKind=4)
+,12,2,Subjugation,1,EnemyKindKillCount,4,10,,,,,新人ウーズ狩人Lv2 (Diệt 10 Ooze - Khóa mở Ch.6)
+,12,3,Subjugation,1,EnemyKindKillCount,4,20,,,,,新人ウーズ狩人Lv3 (Diệt 20 Ooze)
+,12,4,Subjugation,1,EnemyKindKillCount,4,30,,,,,新人ウーズ狩人Lv4 (Diệt 30 Ooze)
+,12,5,Subjugation,1,EnemyKindKillCount,4,40,,,,,新人ウーズ狩人皆伝 (Diệt 40 Ooze)

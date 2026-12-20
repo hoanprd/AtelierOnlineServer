@@ -150,7 +150,7 @@ public static class FieldAndDungeonEndpoints
             });
         });
 
-        async Task<IResult> HandleSpotPick(HttpRequest req)
+        async Task<IResult> HandleSpotPick(HttpRequest req, bool isDungeon)
         {
             ctx.Log($"\n[API] POST {req.Path}");
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
@@ -158,12 +158,14 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, invAdd, _, qstDelta, alc, wth) = stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
+            var (data, invAdd, _, qstDelta, alc, wth) = isDungeon
+                ? stateSvc.PickDungeonSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0)
+                : stateSvc.PickSpot(account, parsed?.PP ?? 1, parsed?.US ?? 0);
             var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
             var droppedSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
-            ctx.Log($"    [RESP] SpotPick (PP={parsed?.PP}, US={parsed?.US}) -> count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
+            ctx.Log($"    [RESP] SpotPick (PP={parsed?.PP}, US={parsed?.US}, dun={isDungeon}) -> count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
             return AoEndpointContext.MsgPackResult(new SpotPickResponse
             {
                 ERR = 0,
@@ -181,10 +183,10 @@ public static class FieldAndDungeonEndpoints
                 API = data
             });
         }
-        app.MapPost("/aoserver/nat/api/explore/field/spot/Pick", HandleSpotPick);
-        app.MapPost("/aoserver/nat/api/explore/dungeon/spot/Pick", HandleSpotPick);
+        app.MapPost("/aoserver/nat/api/explore/field/spot/Pick", (HttpRequest req) => HandleSpotPick(req, false));
+        app.MapPost("/aoserver/nat/api/explore/dungeon/spot/Pick", (HttpRequest req) => HandleSpotPick(req, true));
 
-        async Task<IResult> HandleGimmickActivate(HttpRequest req)
+        async Task<IResult> HandleGimmickActivate(HttpRequest req, bool isDungeon)
         {
             ctx.Log($"\n[API] POST {req.Path}");
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
@@ -192,11 +194,13 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var (data, invAdd, qstDelta, alc, wth) = stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
+            var (data, invAdd, qstDelta, alc, wth) = isDungeon
+                ? stateSvc.ActivateDungeonGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0)
+                : stateSvc.ActivateGimmick(account, parsed?.GI ?? 0, parsed?.ITEM ?? 0);
             var droppedSummary = invAdd.RCK is { Count: > 0 }
                 ? string.Join(", ", invAdd.RCK.Select(x => $"{x.DF}(Q{x.QTY}/T{x.TRT})"))
                 : "none";
-            ctx.Log($"    [RESP] GimmickActivate (GI={parsed?.GI}, ITEM={parsed?.ITEM}) -> ACT={data.ACT}, count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
+            ctx.Log($"    [RESP] GimmickActivate (GI={parsed?.GI}, ITEM={parsed?.ITEM}, dun={isDungeon}) -> ACT={data.ACT}, count={invAdd.RCK?.Count ?? 0} [{droppedSummary}]");
             return AoEndpointContext.MsgPackResult(new GimmickActivateResponse
             {
                 ERR = 0,
@@ -210,8 +214,8 @@ public static class FieldAndDungeonEndpoints
                 API = data
             });
         }
-        app.MapPost("/aoserver/nat/api/explore/field/gimmick/Activate", HandleGimmickActivate);
-        app.MapPost("/aoserver/nat/api/explore/dungeon/gimmick/Activate", HandleGimmickActivate);
+        app.MapPost("/aoserver/nat/api/explore/field/gimmick/Activate", (HttpRequest req) => HandleGimmickActivate(req, false));
+        app.MapPost("/aoserver/nat/api/explore/dungeon/gimmick/Activate", (HttpRequest req) => HandleGimmickActivate(req, true));
 
         async Task<IResult> HandleNpcQuestTalk(HttpRequest req)
         {
@@ -618,8 +622,8 @@ public static class FieldAndDungeonEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
             var df = parsed?.DF ?? 0;
             var flr = parsed?.NO ?? 1;
-            var (data, err, pop, reason) = stateSvc.EnterDungeonFloor(account, df, flr);
-            ctx.Log($"    [RESP] DungeonFloorEnter (DF={df}, NO={flr}) -> ERR={err} ({reason})");
+            var (data, qstDelta, invAdd, err, pop, reason) = stateSvc.EnterDungeonFloor(account, df, flr);
+            ctx.Log($"    [RESP] DungeonFloorEnter (DF={df}, NO={flr}) -> ERR={err} ({reason}), QST_DELTA={qstDelta?.LIST?.Length ?? 0}");
             if (err != 0)
             {
                 return AoEndpointContext.MsgPackResult(new DungeonFieldDataResponse
@@ -641,12 +645,14 @@ public static class FieldAndDungeonEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 PTY = pty,
+                QST = qstDelta,
                 WTH = wth,
                 GT = gt,
                 PNT = pnt,
                 ALC = alc,
                 REG = reg,
                 INV = inv,
+                INV_ADD = invAdd,
                 API = data
             });
         }
@@ -674,15 +680,20 @@ public static class FieldAndDungeonEndpoints
         app.MapPost("/aoserver/nat/api/explore/dungeon/floor/Stamp", async (HttpRequest req) =>
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<DungeonFloorRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var (err, pop, wth, info) = stateSvc.StampDungeonFloor(account, parsed?.DF ?? 0, parsed?.NO ?? 1);
+            ctx.Log($"    [RESP] DungeonFloorStamp (DF={parsed?.DF}, NO={parsed?.NO}) -> ERR={err}, OPN={info.OPN}");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
-                USER = AoEndpointContext.ToUserInfo(account)
+                USER = AoEndpointContext.ToUserInfo(account),
+                WTH = wth
             });
         });
 
@@ -693,32 +704,49 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<VillageIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var townId = parsed?.DF ?? 1;
+            var (info, qstDelta, invAdd, wth, alc, pty) = stateSvc.OnEnterVillage(account, townId);
+            var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
+            ctx.Log($"    [RESP] VillageInfo (DF={townId}) -> CNT={info.CNT}, QST_DELTA={qstDelta?.LIST?.Length ?? 0}");
             return AoEndpointContext.MsgPackResult(new VillageInfoResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = new VillageInfoData { DF = parsed?.DF ?? 1, CNT = 0 }
+                QST = qstDelta,
+                INV_ADD = invAdd,
+                WTH = wth,
+                ALC = alc,
+                PTY = pty,
+                DMS = dms,
+                PNT = pnt,
+                REG = reg,
+                GT = gt,
+                API = info
             });
         });
 
         app.MapPost("/aoserver/nat/api/explore/village/Heal", async (HttpRequest req) =>
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<VillageIdRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (party, wealth) = stateSvc.HealParty(account);
+            var townId = parsed?.DF ?? 1;
+            var (err, pop, party, wealth, heal) = stateSvc.HealAtVillage(account, townId);
+            ctx.Log($"    [RESP] VillageHeal (DF={townId}) -> ERR={err}, HEAL={heal.HEAL}");
             return AoEndpointContext.MsgPackResult(new VillageHealResponse
             {
-                ERR = 0,
+                ERR = err,
+                POP = pop,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 PTY = party,
                 WTH = wealth,
-                API = new VillageHealData { HEAL = 1 }
+                API = heal
             });
         });
     }

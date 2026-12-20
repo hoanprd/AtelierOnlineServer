@@ -233,7 +233,13 @@ public sealed partial class PlayerStateService
                 continue;
             }
 
-            var targetStt = IsOnlineOnlyBlockedLocked(m, policy)
+            var todayJst = DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
+            s.ExamLastAttemptJst ??= [];
+            var examOnCooldown = poolRow.Cycle == AoCommissionCycle.Daily
+                && m.Categ == (int)AoQuestCategory.SubExtra
+                && s.ExamLastAttemptJst.TryGetValue(poolRow.QuestDf, out var lastExamDay)
+                && lastExamDay == todayJst;
+            var targetStt = (IsOnlineOnlyBlockedLocked(m, policy) || examOnCooldown)
                 ? (int)AoQuestState.Impossible
                 : (int)AoQuestState.Orderable;
             if (targetStt == (int)AoQuestState.Orderable || byDf.ContainsKey(m.Df))
@@ -345,6 +351,48 @@ public sealed partial class PlayerStateService
                 EnsureArea10UnlockedLocked(s);
             }
 
+            // Ch.5 Clear (100005005): natural コンテナ (Flag 57) unlock + one-time starter ticket gift into Present Box
+            if (q.DF == 100005005)
+            {
+                s.UnlockedFlags[57] = 1;
+                s.AppliedMigrations ??= [];
+                if (s.AppliedMigrations.Add("ch5_clear_starter_tickets_v1"))
+                {
+                    s.Presents ??= [];
+                    s.Presents.Add(new PresentInfoData
+                    {
+                        ID = ++s.NextItemId,
+                        TTL = "第5章クリア報酬",
+                        MSG = "強化クエストチケット×3を受け取ってください。",
+                        ICON = (int)AoWealthType.EnhanceQuestTicket,
+                        EPR = "2099-12-31 23:59:59",
+                        SND = NowJstString(),
+                        ITEM = null,
+                        WTH = [new PresentWealthInfoData { DF = (int)AoWealthType.EnhanceQuestTicket, CNT = 3 }],
+                        CHR = null
+                    });
+                    s.Presents.Add(new PresentInfoData
+                    {
+                        ID = ++s.NextItemId,
+                        TTL = "第5章クリア報酬",
+                        MSG = "スプーンクエストチケット×2を受け取ってください。",
+                        ICON = (int)AoWealthType.SpoonQuestTicket,
+                        EPR = "2099-12-31 23:59:59",
+                        SND = NowJstString(),
+                        ITEM = null,
+                        WTH = [new PresentWealthInfoData { DF = (int)AoWealthType.SpoonQuestTicket, CNT = 2 }],
+                        CHR = null
+                    });
+                }
+            }
+
+            // Official Exam (CATEG=4): 1x/day JST cooldown on Clear
+            if (q.CATEG == (int)AoQuestCategory.SubExtra)
+            {
+                s.ExamLastAttemptJst ??= [];
+                s.ExamLastAttemptJst[q.DF] = DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
+            }
+
             if (q.TYPE is (int)AoQuestType.Delivery or (int)AoQuestType.TalkDelivery)
             {
                 RecordDailyProgressLocked(s, AoDailyMissionMetricKind.DeliveryQuestClear, 1);
@@ -392,7 +440,11 @@ public sealed partial class PlayerStateService
 
             if (isRepeatable)
             {
-                q.STT = (int)AoQuestState.Orderable;
+                var examCooldown = q.CATEG == (int)AoQuestCategory.SubExtra
+                    && s.ExamLastAttemptJst is not null
+                    && s.ExamLastAttemptJst.TryGetValue(q.DF, out var exDay)
+                    && exDay == DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
+                q.STT = examCooldown ? (int)AoQuestState.Impossible : (int)AoQuestState.Orderable;
                 q.STP = (int)AoQuestStep.BeforeOrder;
                 q.CLR = 0;
                 q.CC = cc;
@@ -801,7 +853,17 @@ public sealed partial class PlayerStateService
             var q = s.Quests.FirstOrDefault(x => x.DF == questDf);
             if (q is not null && q.CATEG != (int)AoQuestCategory.Main && q.STT == (int)AoQuestState.Ordering)
             {
-                q.STT = (int)AoQuestState.Orderable;
+                if (q.CATEG == (int)AoQuestCategory.SubExtra)
+                {
+                    // Official Exam (CATEG=4): 1x/day JST cooldown also triggered on Giveup (OG DESC)
+                    s.ExamLastAttemptJst ??= [];
+                    s.ExamLastAttemptJst[q.DF] = DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
+                    q.STT = (int)AoQuestState.Impossible;
+                }
+                else
+                {
+                    q.STT = (int)AoQuestState.Orderable;
+                }
                 q.STP = (int)AoQuestStep.BeforeOrder;
                 MasterQuestCatalog.ResetQuestConditionsNow(q);
             }

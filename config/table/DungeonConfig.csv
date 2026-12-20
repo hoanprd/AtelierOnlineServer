@@ -1,7 +1,7 @@
-﻿//,DungeonID,Name,ReturnArea,MaxFloor,UnlockMode,UnlockQuestDF,EnemyPoolDFs,DifficultyNames,Enabled,LockedMessage
-Gõ // hoặc # để ẩn dòng,Mã DungeonID (vd 10001 hoặc 100001),Tên Dungeon tham khảo (fieldName.json),AreaID trả về khi rời khỏi Dungeon,Số tầng tối đa (dungeonInfo.json),Chế độ kiểm tra mở khóa (AoDungeonUnlockMode: None=0 / QuestCleared=1 / QuestOrderedOrCleared=2),QuestDF điều kiện mở khóa (0=không yêu cầu quest),Danh sách EnemyDF xuất hiện trong tầng dungeon (ngăn cách |),Tên các mức độ khó (ngăn cách |),"1=bật cho phép vào Dungeon, 0=chặn vào (trả POP thông báo chuẩn bị; mặc định Default-Deny cho ID chưa khai báo)",Thông báo POP hiển thị trên client khi dungeon bị khóa hoặc tạm tắt
-,10001,ゴブリンの巣穴,1,35,QuestOrderedOrCleared,100004003,201|3101|301,初級|中級,0,メインクエスト第4章「夢への兆し3」進行中に解放されます（現在ダンジョン準備中）。
-,10002,花の妖精郷,1,5,QuestOrderedOrCleared,800014006,3101|401|301,初級|中級,0,イベントクエスト「花の妖精姉妹との邂逅6」進行中に解放されます（現在ダンジョン準備中）。
-,100001,煌めく小山,10,50,QuestOrderedOrCleared,100005003,501|204|1203|13106,初級|中級,0,メインクエスト第5章「助言3」進行中に解放されます（現在ダンジョン準備中）。
-,100002,黄金の果樹園,10,2,QuestCleared,100005005,3101|501|204,初級|中級,0,メインクエスト第5章クリア後に解放されます（現在ダンジョン準備中）。
-,100003,キノコの大地,10,2,QuestCleared,100005005,301|13106|204,初級|中級,0,メインクエスト第5章クリア後に解放されます（現在ダンジョン準備中）。
+﻿//,DungeonID,Name,ReturnArea,MaxFloor,UnlockMode,UnlockQuestDF,EnemyPoolDFs,DifficultyNames,Enabled,LockedMessage,Kind,WayPointEtherCost,WayPointFloors
+Gõ // hoặc # để ẩn dòng,Mã DungeonID (vd 10001 hoặc 100001),Tên Dungeon tham khảo (fieldName.json),AreaID trả về khi rời khỏi Dungeon,Số tầng tối đa (dungeonInfo.json),Chế độ kiểm tra mở khóa (AoDungeonUnlockMode: None=0 / QuestCleared=1 / QuestOrderedOrCleared=2),QuestDF điều kiện mở khóa (0=không yêu cầu quest),Danh sách EnemyDF mặc định,Tên các mức độ khó (ngăn cách |),"1=bật cho phép vào Dungeon, 0=chặn vào (mặc định Default-Deny)",Thông báo POP hiển thị khi bị khóa,Loại Dungeon (PartsProcedural / FieldDungeon),Phí Ether mở trụ WayPoint (0=miễn phí),Danh sách tầng WayPoint (ngăn cách | theo iFlowIdList==9)
+,10001,ゴブリンの巣穴,1,35,QuestOrderedOrCleared,100004003,201|3101|301|401,初級|中級|上級|超級,1,メインクエスト第4章「夢への兆し3」進行中に解放されます。,PartsProcedural,0,6|11|16|21|26|31
+,10002,花の妖精郷,1,5,QuestOrderedOrCleared,800014006,3101|401|301,初級|中級,0,イベントクエスト「花の妖精姉妹との邂逅6」進行中に解放されます（現在イベント準備中）。,PartsProcedural,0,
+,100001,煌めく小山,10,50,QuestOrderedOrCleared,100005003,501|204|401|3101,初級|中級|上級|超級,1,メインクエスト第5章「助言3」進行中に解放されます。,PartsProcedural,0,6|11|16|21|26|31|36|41|46
+,100002,黄金の果樹園,10,2,QuestCleared,100005005,3101|501|204,初級,1,メインクエスト第5章「助言5」クリア後に解放されます。,FieldDungeon,0,
+,100003,キノコの大地,10,2,QuestCleared,100005005,301|204|1203,初級,1,メインクエスト第5章「助言5」クリア後に解放されます。,FieldDungeon,0,

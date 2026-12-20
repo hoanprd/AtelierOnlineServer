@@ -117,6 +117,8 @@ public enum AoWealthType
     LimitCandyLydie = 56,
     LimitCandySuelle = 57,
     LimitCandyNelke = 58,
+    EnhanceQuestTicket = 24,
+    SpoonQuestTicket = 25,
     AdventChallengeTicket = 59,
     LimitCandyAmaryllis = 60,
     LimitCandyVerbena = 61,
@@ -368,6 +370,23 @@ public enum AoDungeonUnlockMode
     None = 0,
     QuestCleared = 1,
     QuestOrderedOrCleared = 2
+}
+
+public enum AoDungeonKind
+{
+    PartsProcedural = 1,
+    FieldDungeon = 2
+}
+
+public enum AoDungeonSpotRole
+{
+    Gather = 1,
+    Gimmick = 2,
+    NormalEnemy = 3,
+    FloorBoss = 4,
+    QuestBoss = 5,
+    QuestArea = 6,
+    ExitPortal = 7
 }
 
 public enum AoShopLimitKind

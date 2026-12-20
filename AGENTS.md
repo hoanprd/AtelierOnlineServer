@@ -68,12 +68,14 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
      - Nếu ủy quyền kiểm thử cho subagent/worker, dùng `Gemini 4 Hydrogen (Low)` theo Global Rule §3.
+   - **Kiểm thử Chéo Tính năng Liên quan (Mandatory Adjacent / Cross-Feature Verification):** Sau mỗi tính năng mới hoặc bản vá lỗi, **bắt buộc** kiểm tra không chỉ tính năng chính mà cả **toàn bộ các tính năng liên quan/lân cận** chịu tác động (ví dụ: Shop/Hộp quà/Túi đồ-Container/Bảng Nhiệm vụ/Tân thủ/Chuyển cảnh Học viện ↔ Field ↔ Làng ↔ Dungeon/Âm thanh-Voice) ở **cả Tầng 1 (`SmokeTest`) lẫn Tầng 2 (MuMu Live E2E)** trước khi báo cáo hoàn tất.
 7. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) và **kho EN OBB (`com.boltrend.atelieren-1.0.0.6`, `33,427` file)**, không làm mất save active của user mà chưa backup; không `git add` file cục bộ/tự sinh (`appsettings.Local.json`, `config/compiled/`, `launcher_settings.json`, `*.db`); không `git commit` / `git push` trừ khi user yêu cầu.
 8. **Kiểm toán Tác động Chéo & Chống Thoái lui Hệ thống (Mandatory Cross-System Regression Audit):**
    - Trước và sau khi sửa bất kỳ luồng dùng chung nào (Quest, Recipe, Inventory, Tutorial, AssetBundles/`version.dat`), **bắt buộc** đối chiếu xem thay đổi có làm hỏng:
      (a) **New Game & Tutorial:** Giữ nguyên `3` công thức tân thủ (`10350001`, `10490001`, `20090001`), `3` ủy thác đầu (`300001001..003`), trang phục tân thủ `30029999`, party `1` người chơi, khay vật phẩm trận `LIM=2` rỗng;
      (b) **Auto-Migrate Save Cũ:** `GetOrLoadLocked` / `Reconcile*` dọn hoặc mở khóa save cũ an toàn mà không làm mất tiến độ hiện có;
-     (c) **Ràng buộc UI Client & Bundle:** Không bỏ sót voice ADV (`SQ_*`/`CQ_*`) của các quest đang/sắp chạy khỏi `version.dat`, và ẩn/mở đúng quy tắc hiển thị chương/ổ khóa của `QuestMainListView`/`QuestListView`.
+     (c) **Ràng buộc UI Client & Bundle:** Không bỏ sót voice ADV (`SQ_*`/`CQ_*`) của các quest đang/sắp chạy khỏi `version.dat`, và ẩn/mở đúng quy tắc hiển thị chương/ổ khóa của `QuestMainListView`/`QuestListView`;
+     (d) **Tính năng Lân cận (Adjacent Features):** Liệt kê rõ và kiểm chứng thực tế mọi tính năng giao tiếp trực tiếp với phần vừa sửa (ví dụ: sửa Shop → kiểm tra thêm Túi đồ/Hộp quà/Giới hạn mua/Đồ cũ không bị ghi đè ID; sửa Dungeon → kiểm tra thêm Field/Làng/Trận đấu/Drop/Khóa tầng `DTY`/WayPoint/Quest `DUN`/`ARA`/`ENM`).
    - Mọi sửa đổi hệ thống dùng chung **bắt buộc** giữ/bổ sung assertion hồi quy trong `AOPrivateServer.SmokeTest`.
 9. **Minh Bạch Nguồn Dữ Liệu OG & Cấm Bịa Data Server-Only (Mandatory No-Fabrication & OG Quirk Policy):**
    - **Tuyệt đối không tự bịa, đoán mò hoặc gắn nhãn "chuẩn OG"** cho bất kỳ dữ liệu/công thức/hằng số nào không tồn tại trong 5+3 nguồn đối chiếu (ví dụ: cấp độ quái từng spot trên map, pool drop ẩn, tỉ lệ RNG, đường cong EXP/phí từng server cũ đã đóng).

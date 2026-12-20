@@ -44,6 +44,10 @@ dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.c
 - If you changed `config\master_override\*.csv` or `scripts\sync_master_csv.py`, also run `python scripts\sync_master_csv.py --dry-run`.
 
 
-## Cross-System Regression Impact Audit (Mandatory)
+## Cross-System Regression Impact Audit & Adjacent Feature Checklist (Mandatory)
 - Before & after editing shared code/config (`Quest`, `Recipe`, `Inventory`, `Tutorial`, `MasterData`, `AssetStore`), audit impact on New Game/Tutorial invariants, legacy SQLite auto-migration, and client bundle completeness (`SQ_*`/`CQ_*` ADV voices in `version.dat`), and lock invariants with assertions in `AOPrivateServer.SmokeTest`.
+- **Adjacent Feature Regression Checklist (verify in BOTH SmokeTest & live E2E when applicable):**
+  - Shop / Gacha / Economy edits → check existing Shop IDs aren't overwritten, `PresentBox` claims don't emit empty arrays, `Inventory`/`Container` counts & `NEW` flags stay valid, downstream `Alchemy`/`Equip` consumes rewarded/disassembled items cleanly.
+  - Quest / Degree / Policy edits → check New Game Tutorial (`3` recipes, `3` commissions), chapter padlock boundaries (`QuestMainListView`/`QuestListView`), no premature Ch.(N+1) leak, cooldown/ticket deductions (`Clear` AND `Giveup`), and quest reward sync (`INV_ADD`, `WTH`, `PNT`, `FLG_ON`).
+  - Village / Field / Dungeon / Battle edits → check `Field ↔ Village ↔ Dungeon` transitions, spot gathering & pool purity, `BattleStart`/`BattleFinish` area/quest boss scoping, WayPoint persistence, and `version.dat` bundle whitelist/blacklist rules.
 - After completing and verifying any roadmap feature or phase step, update its status symbol (`✅/🟡/🟠/🔒/❌`) and notes in [docs/feature_roadmap.md](../../../../docs/feature_roadmap.md).

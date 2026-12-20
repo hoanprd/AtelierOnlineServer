@@ -37,6 +37,9 @@ public static class AoServerApp
             ? null
             : AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:CustomBundlesDir"], "AO_CUSTOM_BUNDLES_DIR", "CustomBundles", repoRoot);
         var configDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:ConfigDir"], "AO_CONFIG_DIR", "config", repoRoot);
+        var enObbAssetsDir = skipAssetStoreInit
+            ? null
+            : AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:EnObbAssetsPath"], "AO_EN_OBB_ASSETS_PATH", string.Empty, repoRoot);
         var masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
         var spawnListDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:SpawnListDir"], "AO_SPAWN_LIST_DIR", Path.Combine("data", "SpawnList"), repoRoot);
         var autoReloadConfig = builder.Configuration.GetValue("AOServer:AutoReloadConfig", true);
@@ -59,7 +62,8 @@ public static class AoServerApp
         }
 
         var db = new PlayerDatabase(dbPath);
-        var assetStore = new AoAssetStore(assetCacheDir, customBundlesDir);
+        var enObbIndexCachePath = Path.Combine(configDir, "compiled", "en_obb_index.json");
+        var assetStore = new AoAssetStore(assetCacheDir, customBundlesDir, enObbAssetsDir, enObbIndexCachePath);
         var stateSvc = new PlayerStateService(
             db,
             configStore,
@@ -77,7 +81,8 @@ public static class AoServerApp
             Console.WriteLine($"  Listening  : {listenUrlOverride ?? $"http://0.0.0.0:{port}"}");
             Console.WriteLine($"  SQLite DB  : {dbPath}");
             Console.WriteLine($"  CSV Config : {configStore.ConfigDir} (mode={configStore.Current.SourceMode}, tables={configStore.Current.LoadedTableCount}, autoReload={autoReloadConfig})");
-            Console.WriteLine($"  Assets Dir : {assetStore.CacheDir} (exists={assetStore.Exists}, files={assetStore.LocalCacheFileCount}, custom={assetStore.CustomBundleCount})");
+            Console.WriteLine($"  Assets Dir : {assetStore.CacheDir} (exists={assetStore.Exists}, files={assetStore.LocalCacheFileCount}, custom={assetStore.CustomBundleCount}, enObb={assetStore.EnObbWhitelistCount})");
+            Console.WriteLine($"  EN OBB Dir : {(string.IsNullOrEmpty(assetStore.EnObbAssetsDir) ? "(not configured)" : assetStore.EnObbAssetsDir)}");
             Console.WriteLine($"  Manifest   : {assetStore.VersionListRelativePath ?? "n/a"} | lastupdate={assetStore.HeaderLastUpdate ?? "n/a"} | entries={assetStore.VersionListEntryCount}");
             Console.WriteLine($"  Tutorial   : SkipForceTutorial={skipForceTutorial} (forceFlags={configStore.Current.Global.ForceTutorialDfs.Length})");
             Console.WriteLine("============================================================");

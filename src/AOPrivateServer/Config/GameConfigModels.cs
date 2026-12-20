@@ -362,6 +362,31 @@ public sealed record RestoreRuleRow(
     int ReturnItemQty,
     bool Enabled = true);
 
+public sealed record VillageConfigRow(
+    int TownId,
+    string Name,
+    int AreaId,
+    int InnCostCole,
+    int ShopCategMask,
+    bool Enabled = true);
+
+public sealed record DungeonFloorRuleRow(
+    int DungeonId,
+    int FloorMin,
+    int FloorMax,
+    int DifficultyNo,
+    string DifficultyName,
+    int UnlockQuestDf,
+    AoDungeonUnlockMode TierUnlockMode,
+    int EnemyLvMin,
+    int EnemyLvMax,
+    int[] NormalEnemyDfs,
+    int BossEnemyDf,
+    int BossLevel,
+    int GatherAreaId,
+    int GatherQualityBonusPerFloor,
+    bool IsWayPointFloor = false);
+
 public sealed record DungeonConfigRow(
     int DungeonId,
     string Name,
@@ -372,7 +397,10 @@ public sealed record DungeonConfigRow(
     string[] DifficultyNames,
     bool Enabled = true,
     string LockedMessage = "",
-    AoDungeonUnlockMode UnlockMode = AoDungeonUnlockMode.QuestCleared);
+    AoDungeonUnlockMode UnlockMode = AoDungeonUnlockMode.QuestCleared,
+    AoDungeonKind Kind = AoDungeonKind.PartsProcedural,
+    int WayPointEtherCost = 0,
+    int[]? WayPointFloors = null);
 
 public sealed record EnemyMasterOverrideRow(
     int EnemyDf,
@@ -570,6 +598,8 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<LoginBonusRow> LoginBonusCatalog { get; init; } = [];
     public IReadOnlyList<FairyPickConfigRow> FairyPickConfigs { get; init; } = [];
     public IReadOnlyList<RestoreRuleRow> RestoreRules { get; init; } = [];
+    public IReadOnlyDictionary<int, VillageConfigRow> Villages { get; init; } = new Dictionary<int, VillageConfigRow>();
+    public IReadOnlyList<DungeonFloorRuleRow> DungeonFloorRules { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }

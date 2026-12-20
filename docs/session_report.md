@@ -574,3 +574,44 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
     - Cho `8 エリカ` (solo Lv1) gục trong trận → dialog hiển thị **`「復活用アイテム」でコンティニューしますか？ 消費復活用アイテム 1 / (所持復活用アイテム 1)`** → bấm はい → **`BattleRevive (DF=11) -> ERR=0`**, `Wealth` sau hồi sinh: `Cole=4,750` (`0` Cole mất), `DF=11=0`.
     - *Ghi nhận ngoài phạm vi (minh bạch):* Phát hiện 1 `NullReferenceException` không liên quan trong `logcat.txt` tại `Game_Chara_BA_Base.AnimLoad` (`MakeCharaObject`) khi tải mô hình `8 エリカ` solo vào trận.
 - **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` giữ nguyên từng byte (`SHA-256 = 0BEA85B605275A0C3ACF2C297FAC998CADE1D1E32AD48EFE53792263D036109B`).
+
+---
+
+## 20. Giai Đoạn 2 (`GĐ 2`): Tích Hợp EN OBB Hybrid + Village (`TownMap`) + Dungeon (`Parts` & `FieldDungeon`) → Chương 4 & Chương 5 (`2026-12-20`)
+
+### 1. Phát Hiện Quan Trọng Chuẩn OG (`[Xác minh OG]`)
+- **Nhà trọ Làng thu phí Cole thật:** `INNPopup__Init` → `GameStateManager__get_Call` đọc `VillageInfo.CNT` làm `iNeedCall` (`VillageConfig.csv`, Làng 1 `ルフナ` = `10` Cole, tăng dần ở làng sau, chỉnh về `0` tự do qua CSV).
+- **Khóa tầng/bậc `DTY` của Dungeon theo nhiệm vụ Thử thách (Trial Quest):** `Game_Chara_MA_Player_SubPortalED__Update` kiểm tra `nextDty.ULK` & hiển thị tên `nextDty.QST[0].DF`:
+  - `10001 ゴブリンの巣穴` (`35F`): `11F..30F` (`DTY=2/3`) mở sau **`200004002 【試練】ゴブリンの巣`** (`10F` Boss `10202`); `31F..35F` (`DTY=4`) mở ở **`200029001 ぷにの中のぷに`** (`35F` Boss `13101`).
+  - `100001 煌めく小山` (`50F`): `11F..30F` (`DTY=2/3`) mở sau **`200005012 【試練】煌めく小山`** (`10F` Boss `13106`); `31F..50F` (`DTY=4`) mở ở **`200031001 苛烈なる影`** (`50F` Boss `13702`).
+- **Tất cả 8 file `townmap_map_01..08.dat` trong EN OBB** đều có đúng 1 `UILabel` chữ `"leave"` trên `Btn_Lab` / `Btn_Lab (1..3)` → đã vá sang **`"出る"`**.
+- **ID Shop & Enemy:** `ShopDF=908` đã là `リミットフラッド` nên thêm vé mới vào **`909` (`DF=24`)** & **`910` (`DF=25`)** với `Icon = WealthDF` (`24`/`25`). Đã kiểm `enemy.json` phát hiện `302` & `10201` không tồn tại → thay bằng ID thật `203` (`ブルーキャップ`) & `3102` (`赤ぷに`).
+
+### 2. Thay Đổi Mã Nguồn, AssetBundles & Config CSV (`39` bảng)
+- **EN OBB Hybrid (`1A`):**
+  - [AoServerApp.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/AoServerApp.cs) & [AoFileCrypto.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Assets/AoFileCrypto.cs): Nạp `EnObbAssetsPath` portable (`appsettings.Local.json` / `AO_EN_OBB_ASSETS_PATH`), whitelist chỉ đọc `Dungeon/`, `Scene/MapArea/`, `Game/Field/BattleArea/`, `Game/Gimmick/`, `Effect/Particle/`, `Game/TownMap/Data/`, `Sound/Vo/ADV/`, hard-blacklist `Master/`, `ADV/`, `Banner/`, `Game/UI/MapArea/UI_Field_Title/`, `Game/TownMap/townmap_map_*`; tạo chỉ mục MD5/size bằng `Parallel.For` (~`1.15s` cold cho `7,033` bundle, cache tại `config/compiled/en_obb_index.json`), bump `lastupdate` hợp lệ (`+1s`).
+  - [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py): Vá `townmap_map_01..08.dat` (`"leave" → "出る"`) vào `CustomBundles/` và gỡ `townmap_spotdata_01` tổng hợp cũ (`acf475c674dc0ca922d4a458e6afdb51`) để phục vụ `townmap_spotdata_01..08.dat` thật từ EN OBB.
+- **Enums, Models & CSV (`UTF-8 single BOM`):**
+  - [GameConfigEnums.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs) (`AoDungeonKind`, `AoDungeonSpotRole`, `EnhanceQuestTicket=24`, `SpoonQuestTicket=25`), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs).
+  - Thêm mới [VillageConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/VillageConfig.csv) (`8` làng) & [DungeonFloorRule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonFloorRule.csv) (`10` dải tầng); cập nhật [DungeonConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonConfig.csv), [QuestChapterPolicy.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/QuestChapterPolicy.csv) (`MaxImplementedMainChapter=5`, `MaxImplementedSideChapter=5`, `EnableOfficialExams=true`), [DegreeMissionRules.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DegreeMissionRules.csv) (`2005/1`, `2006/1`, `12/1..5`), [SideQuestPrerequisite.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/SideQuestPrerequisite.csv), [CommissionPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/CommissionPool.csv), [QuestEnemySpawn.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/QuestEnemySpawn.csv), [EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv), [ShopCatalog.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/ShopCatalog.csv) (`909`/`910`), [EnumReference.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnumReference.csv), [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md).
+- **Server Modular Logic:**
+  - [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs): Thêm `DungeonProgressState`, `DungeonProgress`, `ExamLastAttemptJst`.
+  - [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs) (tách khỏi `PlayerStateService.Field.cs`): `OnEnterVillage`, `HealAtVillage`, `EvaluateDungeonTiersLocked`, `CreateDungeonFloor`/`EnterDungeonFloor` (`PartsProcedural` + `FieldDungeon` từ `SpawnList_10_101/201_Dun.txt`), `GetDungeonFloorInfo`/`StampDungeonFloor`, `PickDungeonSpot` (`+floor/2`), `ActivateDungeonGimmick` (`POS=4001`).
+  - [FieldAndDungeonEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/FieldAndDungeonEndpoints.cs), [PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs) (mở `ResolveQuestEnemySpawn` cho `isDungeon` + dùng `GatherAreaId` của tầng), [PlayerStateService.Quest.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Quest.cs) (Exam `1 lần/ngày JST` trên cả **Clear & Giveup**; quà khởi động `DF=24×3` & `DF=25×2` + `Flag 57` khi xong `100005005`).
+- **Quản trị & Quy tắc kiểm thử chéo:** Cập nhật [AGENTS.md](file:///e:/PostGitHub/AOPrivateServer/AGENTS.md), [ao-server-implement/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/SKILL.md), và [ao-mumu-e2e-test/SKILL.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-mumu-e2e-test/SKILL.md) bổ sung quy định bắt buộc kiểm thử chéo các tính năng lân cận ở cả Tầng 1 và Tầng 2.
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:**
+  - `verify_bundle.py --manifest --check-known`: **PASS** (`entries=5600, missing=0, bad_size=0, bad_hash=0`); reload cả `8/8` `townmap_map_01..08.dat` trong UnityPy xác nhận `jp=1, en=0`.
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest` (cập nhật `3A` + thêm Suite **`10A–10F`**): **`PASS=132, FAIL=0 (19.31s)`**, `CatchAllCount=0`, `enObb=7033` indexed `1.15s`.
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `tests/e2e_run/phase2_ch45_copy.db`):**
+  - HTTP live whitelist/blacklist: **9/9 PASS** (`townmap_map_01.dat`, `townmap_spotdata_01.dat`, `dungen_00010001_00000001.dat`, `dungen_00100001_00000001.dat`, `battlearea_dun0010001.dat`, `maparea_10_101_dun.dat`, `MQ_04_010/anis_m_111.dat` = `HTTP 200`; `Master/quest.dat` & `ADV/MQ_04_010.dat` = `HTTP 404`).
+  - Proof trực quan xác nhận:
+    - `p2_03_present_box.png`: Hộp Quà hiện đúng `第5章クリア報酬×2` (`DF=25`) & `×3` (`DF=24`) với icon OG nét.
+    - `p2_04_container.png` + `p2b_05_container_open.png`: `コンテナ` (`Flag 57`) mở khóa tự nhiên, hiển thị `リュック 100/100` ↔ `コンテナ 4/500`.
+    - `p2b_04_quest_main.png`: `6章 世界へのはばたき` hiện đúng điều kiện OG (`6章の鍵` + `新人ウーズ狩人Lv2` + `ペパーミントの信頼Lv2 CLEAR`), `7章..10章` khóa sạch.
+    - `p2b_06_worldmap.png`: `オルビュース` hiện `アカデミー正門前`, `ルフナ前 (!)`, `ゴブリンの巣穴前`, `白蓮池`.
+  - Audit cả 2 lượt: **`0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK : True`**.
+  - *Ghi chú minh bạch ngoài phạm vi:* Trong ảnh `p2_04_container.png` phát hiện 1 popup `LESSON コンテナ①` thiếu ảnh minh họa nền (tùy chọn); trong `p2b_05_container_open.png` có 1 icon phụ kiện ở ô 2 hàng 1 trong `リュック` gốc của user hiển thị bóng xám `×`; và bước bấm trực tiếp vào trong Town `1` / Dungeon `10001` 3D (để xem shader `2017.4.30f1` trực tiếp trong cảnh) chưa thực hiện tự động do kịch bản Part 2 dừng ở màn `WorldMap` — nên nhờ người dùng/lượt sau đi vào `ルフナ前` & `ゴブリンの巣穴前` để kiểm chứng mắt trực quan thêm.
+- **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` khớp từng byte baseline (`SHA-256 = DAA747EDE4672F853FACD3AC4BB4A92D4DE5E45EC46FA2D46CA82325A83D81AB`).

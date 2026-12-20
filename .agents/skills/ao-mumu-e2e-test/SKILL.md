@@ -63,7 +63,13 @@ Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_b
    python scripts\ao_e2e.py stop --restore-db
    ```
 
-## 3. Scripted Execution & Windows Process Pitfalls
+## 3. Cross-Feature Live Smoke Matrix (Mandatory)
+- Never test only the single primary screen/button in isolation! Every Tier-2 live verification run MUST also smoke-check the directly coupled / adjacent flows on the isolated DB copy:
+  - **Economy / Shop / Present edits:** Shop tab icons + purchase + adjacent existing rows + Present Box claim/close (no black screen) + Backpack/Container item count.
+  - **Quest / Chapter edits:** Academy `HomeEnter` + `QuestMainListView` & `QuestListView` padlocks (no Ch.(N+1) leak) + downstream reward/flag unlock + Academy UI stays responsive on exit.
+  - **World / Village / Dungeon edits:** `Field ↔ Village ↔ Dungeon` transition + shader/texture visual check (zero pink/black screen) + JP text parity (no untranslated EN labels) + combat & spot pick + `ao_e2e.py audit` (`0 [CATCH-ALL]`, `0` unexpected 404).
+
+## 4. Scripted Execution & Windows Process Pitfalls
 
 - **Single-process `run` for automated flows:** Always put multi-step live verification inside `ao_e2e.py run <scenario>` (`NotificationTimeoutSeconds=180`) rather than calling `start` in one shell command and tapping in later commands — Windows `run_command` terminates non-daemon child processes spawned by finished commands.
 - **Post-Ch.1 Guide (`First_UnlockChapter`):** The `02_post_ch1_albus` checkpoint triggers Peppermint's unlock-condition tutorial, which closes its 2-page LESSON popup (`次へ>` `(745, 324)` -> `閉じる` `(905, 508)`) by sending `com/tuto/Finish` with `finishedDF=45` (not `46`).

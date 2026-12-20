@@ -54,6 +54,13 @@ public sealed class LoginBonusProgressState
     public int CurrentDayCnt { get; set; }
 }
 
+public sealed class DungeonProgressState
+{
+    public int ReachedFloorMax { get; set; } = 1;
+    public HashSet<int> UnlockedWayPoints { get; set; } = [1];
+    public HashSet<int> UnlockedDifficulties { get; set; } = [1];
+}
+
 public sealed class PlayerGameState
 {
     public long NextItemId { get; set; } = 1000;
@@ -86,6 +93,8 @@ public sealed class PlayerGameState
     public LoginBonusProgressState LoginBonus { get; set; } = new();
     public string ProfileComment { get; set; } = string.Empty;
     public DegreeInfoData EquippedTitle { get; set; } = new() { DF = 1, STP = 1 };
+    public Dictionary<int, DungeonProgressState> DungeonProgress { get; set; } = [];
+    public Dictionary<int, string> ExamLastAttemptJst { get; set; } = [];
 }
 
 /// <summary>
