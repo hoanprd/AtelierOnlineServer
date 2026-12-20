@@ -23,6 +23,7 @@ Inventory,ContainerExpandStep,Số ô Kho Học viện (CON.SZ) tăng thêm mỗ
 Inventory,ContainerExpandCostCole,Phí Cole (DF=1) cho mỗi lần mở rộng Kho Học viện (mặc định OG = 100),100
 Inventory,ContainerExpandMaxCount,"Số lần mở rộng Kho Học viện tối đa (mặc định OG = 25, mở 500 -> 3000 ô)",25
 Inventory,ContainerAutoMoveMinChapter,"Chương chính đã hoàn thành tối thiểu để tự chuyển nguyên liệu (CATEG=11) từ RCK -> CON khi về Học viện (mặc định OG = 5 khi mở khóa コンテナ)",5
+Inventory,AllowDeliverFromContainerAtHome,"Cho phép nộp vật phẩm trực tiếp từ Kho đồ (コンテナ) khi cống nạp nhiệm vụ tại Học viện (1=bật, 0=chỉ nộp từ Ba-lô; Field/Village luôn chỉ nộp từ Ba-lô)",1
 Inventory,ManualItemSlotLimit,Số ô sử dụng item thủ công trong chiến đấu lúc mở đầu (MANU.LIM = 2),2
 Inventory,EquipFavMax,Số bộ trang bị yêu thích tối đa lưu mỗi nhân vật (EquipFavoList.MAX),10
 Inventory,SubEquipBaseSlots,Số ô trang bị phụ (SubEquip) nền tảng ở Grade chuẩn,5

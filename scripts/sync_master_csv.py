@@ -53,6 +53,7 @@ DEFAULT_CONFIG_DIR, DEFAULT_CACHE_DIR, DEFAULT_CUSTOM_DIR = _resolve_default_pat
 MASTER_BUNDLES = {
     "enemy": ("Master/Enemy/enemy", 5, 0),
     "item": ("Master/Item/item", 5, 0),
+    "skill": ("Master/Skill/skill", 5, 0),
     "areadetail": ("Master/Field/Area/areadetail", 5, 0),
 }
 
@@ -288,6 +289,50 @@ def patch_item_bundle(rows: list[dict[str, str]], cache_dir: Path, custom_dir: P
     return rel, out_bytes, patched
 
 
+def patch_skill_bundle(rows: list[dict[str, str]], cache_dir: Path, custom_dir: Path, dry_run: bool) -> tuple[str, bytes | None, int]:
+    rel = "Master/Skill/skill"
+    src_bytes = load_bundle_bytes(rel, cache_dir, custom_dir, prefer_custom=False)
+    env = UnityPy.load(src_bytes)
+
+    target_obj = None
+    tt = None
+    for obj in env.objects:
+        if obj.type.name == "MonoBehaviour":
+            candidate = obj.read_typetree()
+            if isinstance(candidate, dict) and "m_vList" in candidate:
+                target_obj = obj
+                tt = candidate
+                break
+
+    if target_obj is None or tt is None:
+        raise RuntimeError("Could not locate MonoBehaviour m_vList inside Master/Skill/skill bundle.")
+
+    by_id: dict[int, dict[str, Any]] = {int(e["id"]): e for e in tt["m_vList"] if isinstance(e, dict) and "id" in e}
+    patched = 0
+    for r in rows:
+        sid = int(r["SkillID"])
+        if sid not in by_id:
+            print(f"  [WARN] SkillID={sid} (line {r['__line__']}) not found in skill bundle; skipped.")
+            continue
+        entry = by_id[sid]
+        if r.get("Name"):
+            entry["name"] = r["Name"]
+        if r.get("Desc"):
+            entry["desc"] = r["Desc"]
+        if r.get("IconPath"):
+            entry["iconPath"] = r["IconPath"]
+        patched += 1
+
+    if dry_run or patched == 0:
+        return rel, None, patched
+
+    target_obj.save_typetree(tt)
+    out_bytes = env.file.save(packer="lz4")
+    chk_env = UnityPy.load(out_bytes)
+    assert any(o.type.name == "MonoBehaviour" and len(o.read_typetree().get("m_vList", [])) == len(tt["m_vList"]) for o in chk_env.objects)
+    return rel, out_bytes, patched
+
+
 def patch_areadetail_bundle(rows: list[dict[str, str]], cache_dir: Path, custom_dir: Path, dry_run: bool) -> tuple[str, bytes | None, int]:
     rel = "Master/Field/Area/areadetail"
     src_bytes = load_bundle_bytes(rel, cache_dir, custom_dir, prefer_custom=False)
@@ -451,13 +496,14 @@ def main() -> int:
 
     enemy_rows = read_csv_2header(args.config_dir / "MasterOverride_Enemy.csv")
     item_rows = read_csv_2header(args.config_dir / "MasterOverride_Item.csv")
+    skill_rows = read_csv_2header(args.config_dir / "MasterOverride_Skill.csv")
     area_rows = read_csv_2header(args.config_dir / "MasterOverride_AreaDetail.csv")
     spawn_rows = read_csv_2header(args.config_dir / "MasterOverride_SpawnList.csv")
 
-    total_active = len(enemy_rows) + len(item_rows) + len(area_rows) + len(spawn_rows)
+    total_active = len(enemy_rows) + len(item_rows) + len(skill_rows) + len(area_rows) + len(spawn_rows)
     print(
         f"[SYNC] Config={args.config_dir} | active rows: Enemy={len(enemy_rows)}, "
-        f"Item={len(item_rows)}, AreaDetail={len(area_rows)}, SpawnList={len(spawn_rows)} (total={total_active})"
+        f"Item={len(item_rows)}, Skill={len(skill_rows)}, AreaDetail={len(area_rows)}, SpawnList={len(spawn_rows)} (total={total_active})"
     )
 
     manifest_path = args.custom_dir / "custom_manifest.json"
@@ -483,6 +529,9 @@ def main() -> int:
     if item_rows:
         rel, data, n = patch_item_bundle(item_rows, args.cache_dir, args.custom_dir, args.dry_run)
         outputs.append((rel, data, n, 5, 0))
+    if skill_rows:
+        rel, data, n = patch_skill_bundle(skill_rows, args.cache_dir, args.custom_dir, args.dry_run)
+        outputs.append((rel, data, n, 5, 0))
     if area_rows:
         rel, data, n = patch_areadetail_bundle(area_rows, args.cache_dir, args.custom_dir, args.dry_run)
         outputs.append((rel, data, n, 5, 0))
@@ -505,6 +554,7 @@ def main() -> int:
         active_by_key = {
             "enemy": enemy_rows,
             "item": item_rows,
+            "skill": skill_rows,
             "areadetail": area_rows,
         }
         for key_name, (rel, _, _) in MASTER_BUNDLES.items():

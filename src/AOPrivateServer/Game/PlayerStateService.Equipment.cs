@@ -422,19 +422,27 @@ public sealed partial class PlayerStateService
         var cand = candidate ?? new EquipDataModel();
         var cleanAc = new List<EquipAccessoryData>();
         var seenAc = new HashSet<long>();
+        var seenAcNo = new HashSet<int>();
         foreach (var a in cand.AC ?? [])
         {
             if (a.ID <= 0 || a.NO <= 0) continue;
-            if (!IsValidForSlot(a.ID, 40) || !seenAc.Add(a.ID)) continue;
+            if (!IsValidForSlot(a.ID, 40) || !seenAc.Add(a.ID) || !seenAcNo.Add(a.NO)) continue;
             cleanAc.Add(new EquipAccessoryData { NO = a.NO, ID = a.ID });
-            if (cleanAc.Count >= 2) break;
+            if (cleanAc.Count >= 3) break;
+        }
+
+        var wr = ValidateSlot(cand.WR, 20, fallback?.WR ?? 0);
+        var wl = ValidateSlot(cand.WL, 21, fallback?.WL ?? 0);
+        if (!isVisual && wr > 0 && byId.TryGetValue(wr, out var wrIt) && IsTwoHandWeaponItem(wrIt))
+        {
+            wl = 0;
         }
 
         return new EquipDataModel
         {
             HD = ValidateSlot(cand.HD, 31, fallback?.HD ?? 0),
-            WR = ValidateSlot(cand.WR, 20, fallback?.WR ?? 0),
-            WL = ValidateSlot(cand.WL, 21, fallback?.WL ?? 0),
+            WR = wr,
+            WL = wl,
             BD = ValidateSlot(cand.BD, 32, fallback?.BD ?? 0),
             AC = cleanAc,
             HD_V = cand.HD_V,
@@ -602,6 +610,17 @@ public sealed partial class PlayerStateService
         }
     }
 
+    // Matches ARM64 MasterItem.Is2HandWeapon() lookup table:
+    // 2=Hammer, 3=Lance, 4=Bow, 6=Dual, 7=Blade, 10=Knuckle are 2-handed (cannot equip shield).
+    // 1=Sword, 5=Rod/Staff, 8=Book, 9=Mace, 11=Gun are 1-handed (can equip shield).
+    private static bool IsTwoHandWeaponKind(int wpnKind) => wpnKind is 2 or 3 or 4 or 6 or 7 or 10;
+
+    private bool IsTwoHandWeaponItem(InventoryInfoData? item) =>
+        item is not null
+        && item.CATEG == 20
+        && GetItemMasterLookup().ByDf.TryGetValue(item.DF, out var m)
+        && IsTwoHandWeaponKind(m.WpnKind);
+
     private bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem)
     {
         if (!IsEquipCategory(invItem.CATEG)) return false;
@@ -610,6 +629,11 @@ public sealed partial class PlayerStateService
             return false;
         }
         if (!GetItemMasterLookup().ByDf.TryGetValue(invItem.DF, out var master)) return true;
+
+        if (master.GroupDf > 0 && master.GroupDf != mmb.DF)
+        {
+            return false;
+        }
 
         var charaGen = mmb.GEN > 0 ? mmb.GEN : 2;
         if (invItem.DF != Config.Global.DefaultHeroBodyDf
@@ -704,7 +728,9 @@ public sealed partial class PlayerStateService
             {
                 mmb.EQU ??= new EquipDataModel { AC = [] };
                 var wr = candidates.FirstOrDefault(it => it.CATEG == 20)?.ID ?? mmb.EQU.WR;
-                var wl = candidates.FirstOrDefault(it => it.CATEG == 21)?.ID ?? mmb.EQU.WL;
+                var byId = BuildItemLookupLocked(s);
+                var is2Hand = wr > 0 && byId.TryGetValue(wr, out var wrItem) && IsTwoHandWeaponItem(wrItem);
+                var wl = is2Hand ? 0 : (candidates.FirstOrDefault(it => it.CATEG == 21)?.ID ?? mmb.EQU.WL);
                 var hd = candidates.FirstOrDefault(it => it.CATEG == 31)?.ID ?? mmb.EQU.HD;
                 var bd = candidates.FirstOrDefault(it => it.CATEG == 32)?.ID ?? mmb.EQU.BD;
                 var accs = candidates

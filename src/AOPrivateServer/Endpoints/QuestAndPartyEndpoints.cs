@@ -76,8 +76,9 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
+            var isHome = req.Path.StartsWithSegments("/aoserver/nat/api/home", StringComparison.OrdinalIgnoreCase);
             var match = stateSvc.GetQuest(account, parsed?.DF ?? 0);
-            var deliverableInv = stateSvc.BuildDeliverableInventory(account, parsed?.DF ?? 0);
+            var deliverableInv = stateSvc.BuildDeliverableInventory(account, parsed?.DF ?? 0, includeContainer: isHome);
             var resp = new QuestShowResponse
             {
                 ERR = 0,
@@ -131,10 +132,12 @@ public static class QuestAndPartyEndpoints
             var parsed = AoEndpointContext.TryDeserialize<QuestDeliverRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var isHome = req.Path.StartsWithSegments("/aoserver/nat/api/home", StringComparison.OrdinalIgnoreCase);
             var (data, qst, wth, inv, invAdd, pty, pnt, alc, err) = stateSvc.DeliverQuest(
                 account,
                 parsed?.DF ?? 0,
-                parsed?.DLV?.Select(d => d.ID).ToArray() ?? []);
+                parsed?.DLV?.Select(d => d.ID).ToArray() ?? [],
+                allowContainer: isHome && ctx.ConfigStore.Current.Global.AllowDeliverFromContainerAtHome);
             var (dms, _, reg, gt) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] QuestDeliver (DF={parsed?.DF}, ERR={err})");
             return AoEndpointContext.MsgPackResult(new QuestDeliverResponse

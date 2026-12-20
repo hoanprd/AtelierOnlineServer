@@ -503,8 +503,11 @@ public sealed partial class PlayerStateService
                 idx = 1;
                 var normalPool = rule?.NormalEnemyDfs is { Length: > 0 }
                     ? rule.NormalEnemyDfs
-                    : (dCfg.EnemyPoolDfs.Length > 0 ? dCfg.EnemyPoolDfs : [3101, 401, 301]);
+                    : (dCfg.EnemyPoolDfs.Length > 0 ? dCfg.EnemyPoolDfs : [201, 3101, 1701]);
                 var normalLv = ComputeDungeonEnemyLevel(rule, flr);
+                var isFloorBossFloor = rule is { BossEnemyDf: > 0 } && flr == rule.FloorMax;
+                var bossAnchors = new List<int>();
+                var hasQuestBoss = false;
 
                 foreach (var e in req?.PI?.ENS ?? [])
                 {
@@ -517,13 +520,12 @@ public sealed partial class PlayerStateService
                         var qDf = qSp?.EnemyDf ?? e.POS;
                         var qLv = qSp is { Level: > 0 } ? qSp.Level : normalLv;
                         ens.Add(new EnemySpotData { NO = idx++, POS = e.POS, DF = qDf, LV = qLv, RP = string.Empty });
+                        hasQuestBoss = true;
                     }
                     else if (e.POS is >= 2997 and <= 2999)
                     {
-                        // Floor boss (10F/20F/30F/35F/50F)
-                        var bDf = rule is { BossEnemyDf: > 0 } ? rule.BossEnemyDf : normalPool[0];
-                        var bLv = rule is { BossLevel: > 0 } ? rule.BossLevel : normalLv;
-                        ens.Add(new EnemySpotData { NO = idx++, POS = e.POS, DF = bDf, LV = bLv, RP = string.Empty });
+                        // Collect boss room anchor spawners (2997..2999); emit at most 1 floor boss only on actual boss floor.
+                        if (!bossAnchors.Contains(e.POS)) bossAnchors.Add(e.POS);
                     }
                     else
                     {
@@ -535,23 +537,21 @@ public sealed partial class PlayerStateService
                     }
                 }
 
-                // Also inject floor boss automatically if caller omitted POS=2999 on the tier's boss floor
-                if (rule is { BossEnemyDf: > 0 } && flr == rule.FloorMax && !ens.Any(x => x.POS is >= 2997 and <= 2999))
+                // Emit exactly ONE floor boss only on the tier's actual boss floor (10F/20F/30F/35F/50F).
+                if (isFloorBossFloor)
                 {
-                    ens.Add(new EnemySpotData { NO = idx++, POS = 2999, DF = rule.BossEnemyDf, LV = rule.BossLevel, RP = string.Empty });
+                    var bossPos = hasQuestBoss && bossAnchors.Contains(2999)
+                        ? 2999
+                        : bossAnchors.Contains(2997)
+                            ? 2997
+                            : bossAnchors.Count > 0
+                                ? bossAnchors[0]
+                                : 2999;
+                    var bLv = rule!.BossLevel > 0 ? rule.BossLevel : normalLv;
+                    ens.Add(new EnemySpotData { NO = idx++, POS = bossPos, DF = rule.BossEnemyDf, LV = bLv, RP = string.Empty });
                 }
 
                 // Inject active 1F/5F quest bosses if client PI didn't report them
-                foreach (var qSp in Config.QuestEnemySpawns)
-                {
-                    if (qSp.AreaId != dCfg.ReturnArea || !activeQuestDfs.Contains(qSp.QuestDf)) continue;
-                    var isThisFloor = (did == 10001 && flr == 5 && qSp.QuestDf is 100004005 or 200004005 or 400004001)
-                        || (did == 100001 && flr == 1 && qSp.QuestDf == 100005004)
-                        || (did == 100001 && flr == 5 && qSp.QuestDf == 400005001);
-                    if (!isThisFloor || ens.Any(x => x.DF == qSp.EnemyDf)) continue;
-                    ens.Add(new EnemySpotData { NO = idx++, POS = qSp.SpotPosId > 0 ? qSp.SpotPosId : qSp.QuestDf, DF = qSp.EnemyDf, LV = Math.Clamp(qSp.Level, 1, 99), RP = string.Empty });
-                }
-
                 payload = new FieldDataPayload
                 {
                     SPT = [.. spt],
@@ -560,11 +560,47 @@ public sealed partial class PlayerStateService
                     NPC = [],
                     EXPR = ResolveFairyPowderExpr(acc.Id)
                 };
+                EnsureActiveDungeonQuestBossesLocked(s, dCfg, did, flr, payload);
             }
 
             _dungeonFloorCache[(acc.Id, did, flr)] = payload;
             return (0, null, "Allowed");
         }
+    }
+
+    private void EnsureActiveDungeonQuestBossesLocked(
+        PlayerGameState s,
+        DungeonConfigRow dCfg,
+        int dungeonId,
+        int floorNo,
+        FieldDataPayload payload)
+    {
+        if (dCfg.Kind == AoDungeonKind.FieldDungeon) return;
+        var activeQuestDfs = s.Quests
+            .Where(q => q.STT == (int)AoQuestState.Ordering)
+            .Select(q => q.DF)
+            .ToHashSet();
+        var ens = (payload.ENS ?? []).ToList();
+        var nextNo = ens.Count > 0 ? ens.Max(x => x.NO) + 1 : 1;
+        var added = false;
+        foreach (var qSp in Config.QuestEnemySpawns)
+        {
+            if (qSp.AreaId != dCfg.ReturnArea || !activeQuestDfs.Contains(qSp.QuestDf)) continue;
+            var isThisFloor = (dungeonId == 10001 && floorNo == 5 && qSp.QuestDf is 100004005 or 200004005 or 400004001)
+                || (dungeonId == 100001 && floorNo == 1 && qSp.QuestDf == 100005004)
+                || (dungeonId == 100001 && floorNo == 5 && qSp.QuestDf == 400005001);
+            if (!isThisFloor || ens.Any(x => x.DF == qSp.EnemyDf)) continue;
+            ens.Add(new EnemySpotData
+            {
+                NO = nextNo++,
+                POS = qSp.SpotPosId > 0 ? qSp.SpotPosId : qSp.QuestDf,
+                DF = qSp.EnemyDf,
+                LV = Math.Clamp(qSp.Level, 1, 99),
+                RP = string.Empty
+            });
+            added = true;
+        }
+        if (added) payload.ENS = [.. ens];
     }
 
     public (DungeonFieldData? Data, QuestSummaryData? QuestDelta, InventoryListData? InvAdd, int Err, List<PopupInfoData>? Pop, string Reason)
@@ -647,6 +683,10 @@ public sealed partial class PlayerStateService
                 }
                 stateChanged = true;
             }
+
+            // Refresh active quest bosses after quest completions/auto-starts (e.g. 100005003->100005004 on 1F,
+            // or floor/Reload after 100004004->100004005 on 5F).
+            EnsureActiveDungeonQuestBossesLocked(s, dCfg, dungeonId, flr, payload);
 
             if (stateChanged) SaveLocked(acc.Id, s);
 

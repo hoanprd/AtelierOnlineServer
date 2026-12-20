@@ -236,6 +236,7 @@ public sealed class GameConfigStore : IDisposable
 
         var enemyOv = LoadEnemyOverrides(OverridePath("MasterOverride_Enemy.csv"), ref tables);
         var itemOv = LoadItemOverrides(OverridePath("MasterOverride_Item.csv"), ref tables);
+        var skillOv = LoadSkillOverrides(OverridePath("MasterOverride_Skill.csv"), ref tables);
         var areaOv = LoadAreaDetailOverrides(OverridePath("MasterOverride_AreaDetail.csv"), ref tables);
         var spawnOv = LoadSpawnListOverrides(OverridePath("MasterOverride_SpawnList.csv"), ref tables);
 
@@ -278,6 +279,7 @@ public sealed class GameConfigStore : IDisposable
             DungeonFloorRules = dungeonFloorRules,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
+            SkillOverrides = skillOv,
             AreaDetailOverrides = areaOv,
             SpawnListOverrides = spawnOv,
             LoadedTableCount = tables,
@@ -333,6 +335,7 @@ public sealed class GameConfigStore : IDisposable
                 DungeonFloorRules = snapshot.DungeonFloorRules,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
+                SkillOverrides = snapshot.SkillOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
                 SpawnListOverrides = snapshot.SpawnListOverrides,
                 LoadedTableCount = snapshot.LoadedTableCount,
@@ -440,6 +443,7 @@ public sealed class GameConfigStore : IDisposable
             ContainerExpandCostCole = Int("ContainerExpandCostCole", d.ContainerExpandCostCole),
             ContainerExpandMaxCount = Int("ContainerExpandMaxCount", d.ContainerExpandMaxCount),
             ContainerAutoMoveMinChapter = Int("ContainerAutoMoveMinChapter", d.ContainerAutoMoveMinChapter),
+            AllowDeliverFromContainerAtHome = Bool("AllowDeliverFromContainerAtHome", d.AllowDeliverFromContainerAtHome),
             ManualItemSlotLimit = Int("ManualItemSlotLimit", d.ManualItemSlotLimit),
             EquipFavMax = Int("EquipFavMax", d.EquipFavMax),
             SubEquipBaseSlots = Int("SubEquipBaseSlots", d.SubEquipBaseSlots),
@@ -974,6 +978,25 @@ public sealed class GameConfigStore : IDisposable
                 r.TryGetNonEmptyString("Desc", out var desc) ? desc : null,
                 r.GetNullableInt("Rar"),
                 stats);
+        }
+        return dict;
+    }
+
+    private static Dictionary<int, SkillMasterOverrideRow> LoadSkillOverrides(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, SkillMasterOverrideRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var id = r.GetInt("SkillID");
+            if (id <= 0) continue;
+            dict[id] = new SkillMasterOverrideRow(
+                id,
+                r.TryGetNonEmptyString("Name", out var nm) ? nm : null,
+                r.TryGetNonEmptyString("Desc", out var desc) ? desc : null,
+                r.TryGetNonEmptyString("IconPath", out var ip) ? ip : null);
         }
         return dict;
     }

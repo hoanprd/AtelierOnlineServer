@@ -1,0 +1,6 @@
+﻿//,SkillID,Name,Desc,IconPath
+BỎ '//' để kích hoạt ghi đè lên Client+Server (mặc định đang BẬT cho 4 khiên lỗi icon của APK gốc),Mã SkillID (Master/Skill/skill),Tên skill mới (trống = giữ OG),Mô tả skill mới (trống = giữ OG),Đường dẫn icon mới trong Resources/icon/skill/ (trống = giữ OG)
+,318,,,icon_skill_07121
+,319,,,icon_skill_07121
+,320,,,icon_skill_07121
+,321,,,icon_skill_07121

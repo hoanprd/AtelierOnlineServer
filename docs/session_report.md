@@ -615,3 +615,47 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - Audit cả 2 lượt: **`0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK : True`**.
   - *Ghi chú minh bạch ngoài phạm vi:* Trong ảnh `p2_04_container.png` phát hiện 1 popup `LESSON コンテナ①` thiếu ảnh minh họa nền (tùy chọn); trong `p2b_05_container_open.png` có 1 icon phụ kiện ở ô 2 hàng 1 trong `リュック` gốc của user hiển thị bóng xám `×`; và bước bấm trực tiếp vào trong Town `1` / Dungeon `10001` 3D (để xem shader `2017.4.30f1` trực tiếp trong cảnh) chưa thực hiện tự động do kịch bản Part 2 dừng ở màn `WorldMap` — nên nhờ người dùng/lượt sau đi vào `ルフナ前` & `ゴブリンの巣穴前` để kiểm chứng mắt trực quan thêm.
 - **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` khớp từng byte baseline (`SHA-256 = DAA747EDE4672F853FACD3AC4BB4A92D4DE5E45EC46FA2D46CA82325A83D81AB`).
+- **Hotfix sau kiểm thử thủ công C2 (`100004005` `QUEST_NO=0` OG typo):**
+  - *Nguyên nhân gốc:* Trong `master/quest.json` bản JP gốc, `100004005` (`夢への兆し5`) là Main Quest duy nhất có `QUEST_NO=0` (thay vì `5`), khiến `MasterQuestCatalog` và `ReconcileQuestsAndDegreesLocked` xếp Ch.4 theo thứ tự `100004005 → 001 → 002 → 003 → 004 → 006`. Do đó save `サイファ` nhảy thẳng sang `夢への兆し5`, bỏ qua `夢への兆し3` (`100004003`) mở khóa `ゴブリンの巣穴 (10001)`.
+  - *Đã sửa:*
+    1. [MasterQuestCatalog.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/MasterQuestCatalog.cs): chuẩn hóa `QuestNo = df % 1000` cho Main Quest có `QUEST_NO <= 0`; sắp xếp `mainOrdered` theo `(Chapter, Df)`.
+    2. [PlayerStateService.Quest.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Quest.cs): sắp xếp Main Quest theo `(Chapter, Df)`, bỏ điều kiện `n.QuestNo == master.QuestNo + 1` khi auto-chain Main Quest, và tự động gỡ `100004005` bị nhận sớm (`STT=3, CC=0, CLR=0`) khi chưa xong `100004004` (phạm vi tối thiểu chỉ nhắm đúng `100004005` để không ảnh hưởng save test `2G`/`6F`).
+    3. [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs): tách `EnsureActiveDungeonQuestBossesLocked` và gọi lại sau `CompleteQuestLocked` trong `EnterDungeonFloor` (phủ cả `floor/Reload` sau `100004004→100004005` trên `10001 5F` lẫn `100005003→100005004` trên `100001 1F`).
+  - *Kiểm chứng:* Bổ sung SmokeTest `10G` (kiểm tra `PrevQuestDf`/`QuestNo`, auto-migrate save kiểu `サイファ`, auto-chain trọn bộ `100004001..006`, `floor/Reload` inject boss `100004005`, `EnterDungeonFloor` inject boss `100005004`).
+
+---
+
+## 21. Cập Nhật Bổ Sung (2026-12-20) — Sửa 10 Vấn Đề Sau Kiểm Thử Thủ Công GĐ 2 (Chốt `1A / 2B / 5A / 10A`)
+
+### 1. Tổng Hợp Thay Đổi Đã Triển Khai
+1. **Vá icon `4` khiên lỗi APK gốc (`1A` — `318..321`, gồm `20120012 王の盾`):**
+   - Tạo [MasterOverride_Skill.csv](file:///e:/PostGitHub/AOPrivateServer/config/master_override/MasterOverride_Skill.csv) (`UTF-8 BOM CRLF`) ghi đè `318, 319, 320, 321` → `icon_skill_07121` (khiên + `ALL`, sẵn có trong APK `Resources/icon/skill/`).
+   - Mở rộng [sync_master_csv.py](file:///e:/PostGitHub/AOPrivateServer/scripts/sync_master_csv.py) (`patch_skill_bundle`, `"skill"` trong `MASTER_BUNDLES`/`active_by_key`), đồng bộ model/loader trong [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs) (`SkillMasterOverrideRow`, `SkillOverrides`) & [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs) (`LoadSkillOverrides`).
+   - Build & đóng gói `CustomBundles/f6e6832be85c337da721c23b47efb929` (`116,756 B`, `versionTag=20261220141746`, `entries=5601`); read-back xác nhận `len=4282` và `317..321` đều mang `iconPath = icon_skill_07121`.
+2. **Sửa 3 lỗi Equipment OG (`2H` + `3` ô `AC` + `GROUP_DF`):**
+   - [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs): bổ sung `GroupDf` vào `ItemMasterData` và đọc `GROUP_DF` trong `LoadItemMasterLookup`.
+   - [PlayerStateService.Equipment.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Equipment.cs): thêm `IsTwoHandWeaponKind(2|3|4|6|7|10)` & `IsTwoHandWeaponItem` (khớp bảng ARM64 `MasterItem.Is2HandWeapon()` — giữ nguyên `eROD=5` gậy phép cầm kèm khiên là chuẩn OG); nâng trần `cleanAc` `2 → 3` (kèm khử trùng `a.NO`); ép `WL = 0` khi cầm vũ khí 2 tay trong cả `SanitizeEquipModelLocked` lẫn `RecommendPartyEquip`; chặn `master.GroupDf > 0 && master.GroupDf != mmb.DF` trong `CanCharacterEquip` (`20010142/20030141/20040041/20090140`).
+3. **Pool quái Dungeon (`2B`), Drop Boss tầng OG & sửa lỗi `3` Boss `POS 2997..2999`:**
+   - [DungeonConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonConfig.csv) & [DungeonFloorRule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonFloorRule.csv): `10001` dùng `201/202/203/206/3101/3102/1701/1702` (bỏ `301/401`); `100001` dùng `501/502/204/203/206/3101/3102/701/702/1203/1702/403` (bỏ `401`, thêm `403 グリンウーズ`).
+   - [EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv): sửa 4 boss tầng (`10203/10210/13107/13110`) theo đúng mô tả OG `item.json` và bổ sung `22` dòng drop cho `202, 206, 403, 502, 701, 702, 1701, 1702`.
+   - [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs): `CreateDungeonFloor` gom `POS 2997..2999` và chỉ sinh **đúng `1` Boss tầng** khi `flr == rule.FloorMax` (không sinh floor boss ở `100001 5F`).
+4. **Voice Học viện `8 エリカ` & `1004 ルー` (`5A` — thuần OG):** Giữ nguyên bundle gốc JP `ch0008_sysvoice.dat` & `ch1004_sysvoice.dat` (im lặng ở `slot[16]` giống bản gốc JP).
+5. **Cống nạp từ Kho đồ tại Học viện (`10A`) & Auto-move trực tiếp từ Dungeon:**
+   - Thêm `AllowDeliverFromContainerAtHome = 1` vào [GlobalConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GlobalConfig.csv), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs) và [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md).
+   - [QuestAndPartyEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/QuestAndPartyEndpoints.cs) & [PlayerStateService.Quest.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Quest.cs): `/home/quest2/Show` gộp các món đủ điều kiện từ `CON` vào `RCK` (`NEW=0`, khử trùng `ID`) và `/home/quest2/Deliver` cho phép trừ từ `CON`; route Field/Village giữ nguyên chỉ `RCK`. Đồng thời sửa 2 chỗ gọi `SyncInventoryCounts(s.Inventory, s)` để không reset dung lượng `RCK.SZ`/`CON.SZ` đã mở rộng.
+   - [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs): `EnterHome` coi `_activeDungeon.TryRemove` là `returningFromDungeon` để kích hoạt tự chuyển nguyên liệu `CATEG=11` về `CON` khi về thẳng từ Dungeon.
+
+### 2. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:**
+  - `verify_bundle.py --manifest --check-known`: **PASS** (`entries=5601, missing=0, bad_size=0, bad_hash=0`).
+  - `dotnet build` (`AOPrivateServer` + `AOPrivateServer.SmokeTest`): **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest` (cập nhật `3A`: `tables=40` và thêm **Suite `10H`**): **`PASS=140, FAIL=0 (20.67s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `tests/e2e_run/cypha_p2fixes_copy.db`, `PTY.MMB=13`):**
+  - Client tự hiện popup tải gói vá `約114.0KB` (`[ASSET HIT] /assets/Android/Master/Skill/skill.dat -> f6e6832be85c337da721c23b47efb929 (custom:md5(rel))`).
+  - `p2f_d_01_nelke_equip.png`: `王の盾` (`20120012`) & kỹ năng `318 オールファイア` hiện nét icon khiên `ALL` (`icon_skill_07121`), hiện đủ ô phụ kiện thứ 3 (`未設定 +`).
+  - `p2f_b_01_con_deliver_picker.png` → `p2f_c_01_deliver_done.png` → `p2f_c_02_nelke_equip.png`: Ủy thác `300001002 ヒース草の納品` tự chọn `3/3` trực tiếp từ `CON` (icon rương góc trái), xác nhận và gọi `QuestDeliver [300001002,[[24],[25],[9001]]] -> ERR=0`, về sạch `所持数 0`.
+  - `p2f_d_03_goblin_front.png`: Chuyển cảnh lân cận `でかける -> ゴブリンの巣穴前` (`FieldEnter2 Area=1, SPT=52, ENS=23, GIM=11, NPC=9`) mượt mà.
+  - **Audit cả 3 lượt chạy trên save `サイファ`:** **`0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK: True`**.
+  - *Ghi chú phạm vi kiểm thử trực quan:* Màn trận chiến thực tế & tầng trong của Dungeon `10001`/`100001` đã được khóa assertion đầy đủ trong `SmokeTest` Suite `10H`; trên MuMu dừng sạch tại `ゴブリンの巣穴前` để người dùng có thể tự vào test trực quan nhanh.
+- **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` bảo toàn từng byte (`SHA-256 = 64D43B1B89CBB990A94CB27A540C7E676671F7AADEDC94B7F073BAFA00CD8D90`, `MATCH=True`).
+- **Git:** Chưa `git commit` hay `git push`.

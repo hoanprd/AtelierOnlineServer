@@ -34,6 +34,7 @@ public sealed record GlobalConfigValues
     public int ContainerExpandCostCole { get; init; } = 100;
     public int ContainerExpandMaxCount { get; init; } = 25;
     public int ContainerAutoMoveMinChapter { get; init; } = 5;
+    public bool AllowDeliverFromContainerAtHome { get; init; } = true;
     public int ManualItemSlotLimit { get; init; } = 2;
     public int EquipFavMax { get; init; } = 10;
     public int SubEquipBaseSlots { get; init; } = 5;
@@ -482,6 +483,12 @@ public sealed record ItemMasterOverrideRow(
     int? Rar,
     Dictionary<string, (double? B, double? M)> EquOverrides);
 
+public sealed record SkillMasterOverrideRow(
+    int SkillId,
+    string? Name,
+    string? Desc,
+    string? IconPath);
+
 public sealed record AreaDetailOverrideRow(
     int AreaId,
     int? Level,
@@ -603,6 +610,7 @@ public sealed class GameConfigSnapshot
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }
+    public IReadOnlyDictionary<int, SkillMasterOverrideRow> SkillOverrides { get; init; } = new Dictionary<int, SkillMasterOverrideRow>();
     public required IReadOnlyDictionary<int, AreaDetailOverrideRow> AreaDetailOverrides { get; init; }
     public required IReadOnlyList<SpawnListOverrideRow> SpawnListOverrides { get; init; }
 

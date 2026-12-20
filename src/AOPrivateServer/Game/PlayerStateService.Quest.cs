@@ -131,11 +131,13 @@ public sealed partial class PlayerStateService
             }
         }
 
-        void PruneIfLockedMain(int df)
+        void PruneIfLockedMain(int df, bool prevMissing)
         {
             if (byDf.TryGetValue(df, out var oldQ)
                 && (oldQ.STT == (int)AoQuestState.Impossible
-                    || (oldQ.STT == (int)AoQuestState.Orderable && oldQ.CC == 0)))
+                    || (oldQ.STT == (int)AoQuestState.Orderable && oldQ.CC == 0)
+                    // Auto-heal saves that prematurely started 100004005 due to OG JP master/quest.json QUEST_NO=0 typo.
+                    || (df == 100004005 && prevMissing && oldQ.STT == (int)AoQuestState.Ordering && oldQ.CC == 0 && oldQ.CLR == 0)))
             {
                 s.Quests.Remove(oldQ);
                 byDf.Remove(oldQ.DF);
@@ -146,11 +148,11 @@ public sealed partial class PlayerStateService
         // so QuestMainListView computes Clamp(Max(reachedChapters) + 1) cleanly without exposing Ch.(N+1).
         foreach (var m in catalog.AllQuests
             .Where(q => q.Categ == (int)AoQuestCategory.Main && !q.Invisible && q.Chapter >= 1 && q.Chapter <= policy.MaxImplementedMainChapter)
-            .OrderBy(q => q.Chapter).ThenBy(q => q.QuestNo).ThenBy(q => q.QuestSubNo).ThenBy(q => q.Df))
+            .OrderBy(q => q.Chapter).ThenBy(q => q.Df))
         {
             if (m.PrevQuestDf > 0 && !s.ClearedQuestDfs.Contains(m.PrevQuestDf))
             {
-                PruneIfLockedMain(m.Df);
+                PruneIfLockedMain(m.Df, prevMissing: true);
                 continue;
             }
 
@@ -158,7 +160,7 @@ public sealed partial class PlayerStateService
             var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
             if (!degreesOk || !onlineOk)
             {
-                PruneIfLockedMain(m.Df);
+                PruneIfLockedMain(m.Df, prevMissing: false);
                 continue;
             }
             UpsertQuest(m, (int)AoQuestState.Orderable, (int)AoQuestStep.BeforeOrder);
@@ -416,7 +418,7 @@ public sealed partial class PlayerStateService
                     {
                         AddWealthLocked(s, wDf, amt);
                     }
-                    SyncInventoryCounts(s.Inventory);
+                    SyncInventoryCounts(s.Inventory, s);
                 }
             }
 
@@ -485,8 +487,7 @@ public sealed partial class PlayerStateService
                         && n.QuestSubNo == master.QuestSubNo + 1)
                     || (master.Categ == (int)AoQuestCategory.Main
                         && n.Categ == master.Categ
-                        && n.Chapter == master.Chapter
-                        && n.QuestNo == master.QuestNo + 1)));
+                        && n.Chapter == master.Chapter)));
             if (nextPartMaster is not null)
             {
                 var nextDetail = s.Quests.FirstOrDefault(x => x.DF == nextPartMaster.Df);
@@ -513,7 +514,7 @@ public sealed partial class PlayerStateService
         return changed;
     }
 
-    public InventoryListData? BuildDeliverableInventory(PlayerAccount acc, int questDf)
+    public InventoryListData? BuildDeliverableInventory(PlayerAccount acc, int questDf, bool includeContainer = false)
     {
         lock (_lock)
         {
@@ -556,6 +557,17 @@ public sealed partial class PlayerStateService
 
             var rck = (s.Inventory.RCK ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
             var con = (s.Inventory.CON ?? []).Where(Matches).Select(it => CloneWithNewFlag(it, 0)).ToList();
+            if (includeContainer && Config.Global.AllowDeliverFromContainerAtHome)
+            {
+                var seenIds = rck.Select(it => it.ID).ToHashSet();
+                foreach (var it in con)
+                {
+                    if (seenIds.Add(it.ID))
+                    {
+                        rck.Add(it);
+                    }
+                }
+            }
             return new InventoryListData
             {
                 INFO = new InventoryListInfoData
@@ -652,7 +664,7 @@ public sealed partial class PlayerStateService
     }
 
     public (QuestDeliverData? Data, QuestSummaryData? QuestDelta, WealthListData Wealth, InventoryListData Inventory, InventoryListData InvAdd, PartyInfoData? Party, PresentListData Presents, AlchemyUserInfoData? Alc, int Err)
-        DeliverQuest(PlayerAccount acc, int questDf, long[] itemIds)
+        DeliverQuest(PlayerAccount acc, int questDf, long[] itemIds, bool allowContainer = true)
     {
         lock (_lock)
         {
@@ -670,8 +682,9 @@ public sealed partial class PlayerStateService
                 .Select(i => i.ID)
                 .ToHashSet();
 
-            var pool = (s.Inventory.RCK ?? [])
-                .Concat(s.Inventory.CON ?? [])
+            var pool = (allowContainer
+                    ? (s.Inventory.RCK ?? []).Concat(s.Inventory.CON ?? [])
+                    : (s.Inventory.RCK ?? []))
                 .Where(i => !equippedIds.Contains(i.ID))
                 .ToList();
 
@@ -713,9 +726,12 @@ public sealed partial class PlayerStateService
             if (toRemoveIds.Count > 0)
             {
                 s.Inventory.RCK?.RemoveAll(i => toRemoveIds.Contains(i.ID));
-                s.Inventory.CON?.RemoveAll(i => toRemoveIds.Contains(i.ID));
+                if (allowContainer)
+                {
+                    s.Inventory.CON?.RemoveAll(i => toRemoveIds.Contains(i.ID));
+                }
             }
-            SyncInventoryCounts(s.Inventory);
+            SyncInventoryCounts(s.Inventory, s);
 
             var invAddItems = new List<InventoryInfoData>();
             var changed = CompleteQuestLocked(acc, s, q, invAddItems, out var partyChanged);

@@ -121,8 +121,6 @@ public sealed class MasterQuestCatalog
         var mainOrdered = raw
             .Where(q => q.Categ == (int)AoQuestCategory.Main && !q.Invisible)
             .OrderBy(q => q.Chapter)
-            .ThenBy(q => q.QuestNo)
-            .ThenBy(q => q.QuestSubNo)
             .ThenBy(q => q.Df)
             .ToList();
 
@@ -342,15 +340,22 @@ public sealed class MasterQuestCatalog
                     costWthCnt = GetInt(wthEl, "CNT");
                 }
 
+                var categ = GetInt(el, "CATEG");
+                var rawQuestNo = GetInt(el, "QUEST_NO");
+                // OG JP master/quest.json typo: 100004005 (夢への兆し5) has QUEST_NO=0; normalize Main QuestNo when <= 0.
+                var questNo = (categ == (int)AoQuestCategory.Main && rawQuestNo <= 0 && df > 0)
+                    ? (df % 1000)
+                    : rawQuestNo;
+
                 list.Add(new MasterQuestEntry(
                     Df: df,
-                    Categ: GetInt(el, "CATEG"),
+                    Categ: categ,
                     Group: GetInt(el, "GROUP"),
                     Type: GetInt(el, "TYPE"),
                     Name: GetStr(el, "NAME"),
                     Desc: GetStr(el, "DESC"),
                     ConditionDesc: GetStr(el, "CONDITION"),
-                    QuestNo: GetInt(el, "QUEST_NO"),
+                    QuestNo: questNo,
                     QuestSubNo: GetInt(el, "QUEST_SUB_NO"),
                     Chapter: GetInt(el, "CHAPTER"),
                     Chara: GetInt(el, "CHARA"),

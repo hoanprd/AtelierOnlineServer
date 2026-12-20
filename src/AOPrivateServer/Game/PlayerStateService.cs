@@ -127,7 +127,8 @@ public sealed partial class PlayerStateService
         int AltCst, int AltLv, int AltExp,
         (int Df, int NeedCount)[] RecipeMaterials,
         (int Thr, int[] SkillDfs)[] SpcSkills,
-        int RstMn = 0);
+        int RstMn = 0,
+        int GroupDf = 0);
 
     private sealed record SkillMasterMeta(
         int Id,
@@ -487,6 +488,7 @@ public sealed partial class PlayerStateService
                         var categ = el.TryGetProperty("CATEG", out var catEl) && catEl.TryGetInt32(out var cv) ? cv : 11;
                         var gen = el.TryGetProperty("GEN", out var genEl) && genEl.TryGetInt32(out var gv) ? gv : 0;
                         var wpnKind = el.TryGetProperty("WPN_KIND", out var wkEl) && wkEl.TryGetInt32(out var wkv) ? wkv : 0;
+                        var groupDf = el.TryGetProperty("GROUP_DF", out var grpEl) && grpEl.TryGetInt32(out var grpv) ? grpv : 0;
                         var rar = el.TryGetProperty("RAR", out var rarEl) && rarEl.TryGetInt32(out var rv) ? rv : 1;
                         var name = el.TryGetProperty("NAME", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
 
@@ -575,7 +577,7 @@ public sealed partial class PlayerStateService
                         byDf[df] = new ItemMasterData(
                             df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves,
                             fire, water, wind, earth, light, dark,
-                            altCst, altLv, altExp, [.. rspMats], [.. spcList], rstMn);
+                            altCst, altLv, altExp, [.. rspMats], [.. spcList], rstMn, groupDf);
                         if (!string.IsNullOrEmpty(name) && !nameToDf.ContainsKey(name))
                         {
                             nameToDf[name] = df;
@@ -1339,8 +1341,9 @@ public sealed partial class PlayerStateService
 
             var movedCount = 0;
             var returningFromField = _playerCurrentArea.TryRemove(acc.Id, out var prevArea) && prevArea > 0 && prevArea != 99;
+            var returningFromDungeon = _activeDungeon.TryRemove(acc.Id, out _);
             var minCh = Config.Global.ContainerAutoMoveMinChapter;
-            if (returningFromField && minCh >= 0 && GetHighestClearedMainChapterLocked(s) >= minCh)
+            if ((returningFromField || returningFromDungeon) && minCh >= 0 && GetHighestClearedMainChapterLocked(s) >= minCh)
             {
                 s.Inventory.RCK ??= [];
                 s.Inventory.CON ??= [];
