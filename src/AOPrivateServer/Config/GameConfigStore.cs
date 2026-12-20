@@ -525,6 +525,7 @@ public sealed class GameConfigStore : IDisposable
             TreasureTimeScale = Dbl("TreasureTimeScale", d.TreasureTimeScale),
 
             GachaDuplicateCandyCount = Int("GachaDuplicateCandyCount", d.GachaDuplicateCandyCount),
+            UnlockGachaEquipRecipeOnKeep = Bool("UnlockGachaEquipRecipeOnKeep", d.UnlockGachaEquipRecipeOnKeep),
             BattleReviveTicketCost = Int("BattleReviveTicketCost", d.BattleReviveTicketCost),
             BattleReviveColeCost = Int("BattleReviveColeCost", d.BattleReviveColeCost),
             FairyPickTicketCost = Int("FairyPickTicketCost", d.FairyPickTicketCost),

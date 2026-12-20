@@ -147,6 +147,44 @@ public sealed partial class PlayerStateService
         return unlockedAny;
     }
 
+    private bool UnlockCraftableEquipRecipesLocked(PlayerGameState s, IEnumerable<int> equipDfs)
+    {
+        var catalog = GetMasterRecipeCatalog();
+        if (catalog.AllRecipes.Count == 0) return false;
+
+        var existingDfs = s.Recipes.Select(r => r.DF).ToHashSet();
+        var unlockedAny = false;
+        foreach (var df in equipDfs.Distinct())
+        {
+            if (df <= 0 || existingDfs.Contains(df)) continue;
+            if (!catalog.RecipesByDf.TryGetValue(df, out var entry)) continue;
+            if (entry.RequiredMaterialDfs.Length == 0) continue;
+            if (entry.StoryGated && !s.ClearedQuestDfs.Contains(100001001)) continue;
+            if (entry.RcpType == 1 && entry.LrcpCharaDfs.Length > 0)
+            {
+                var ownedCharas = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
+                if (!entry.LrcpCharaDfs.Any(c => ownedCharas.Contains(c))) continue;
+            }
+
+            s.Recipes.Add(new RecipeInfoData
+            {
+                DF = entry.Df,
+                VL = 1,
+                NEW = 1,
+                NUM = 0,
+                GFDT = NowJstString()
+            });
+            existingDfs.Add(entry.Df);
+            unlockedAny = true;
+        }
+
+        if (unlockedAny)
+        {
+            SyncAlchemyRecipesLocked(s);
+        }
+        return unlockedAny;
+    }
+
     private bool ReconcileRecipesLocked(PlayerGameState s)
     {
         var changed = RecordObtainedItemsFromInventoryLocked(s);
@@ -942,16 +980,24 @@ public sealed partial class PlayerStateService
         return (true, excWealthDf);
     }
 
-    private List<GachaLotGetItemData> BuildDisassemblePreviewMats(int itemDf)
+    private List<GachaLotGetItemData> BuildDisassemblePreviewMats(int itemDf, int equipTraitId = 0)
     {
-        if (GetItemMasterLookup().ByDf.TryGetValue(itemDf, out var master) && master.RecipeMaterials.Length > 0)
+        if (!GetItemMasterLookup().ByDf.TryGetValue(itemDf, out var master) || master.RecipeMaterials.Length == 0)
         {
-            return master.RecipeMaterials
-                .Take(3)
-                .Select(m => new GachaLotGetItemData { DF = m.Df, TRT = 0 })
-                .ToList();
+            return [];
         }
-        return [new GachaLotGetItemData { DF = 10010001, TRT = 0 }];
+
+        var list = new List<GachaLotGetItemData>();
+        foreach (var m in master.RecipeMaterials)
+        {
+            if (m.Df <= 0) continue;
+            var need = Math.Max(1, m.NeedCount);
+            for (var i = 0; i < need; i++)
+            {
+                list.Add(new GachaLotGetItemData { DF = m.Df, TRT = list.Count == 0 ? equipTraitId : 0 });
+            }
+        }
+        return list;
     }
 
     public (int Err, List<PopupInfoData>? Pop, ShopGachaLotData Lot, InventoryListData? InvAdd, WealthListData Wealth, InventoryListData FullInv, PartyInfoData? Party, AlchemyUserInfoData? Alc, QuestSummaryData? QuestDelta)
@@ -1089,12 +1135,16 @@ public sealed partial class PlayerStateService
                         QTY = entry.Qty,
                         TRT = entry.TraitId,
                         LV = entry.Lv,
-                        MAT = BuildDisassemblePreviewMats(entry.ItemDf)
+                        MAT = BuildDisassemblePreviewMats(entry.ItemDf, entry.TraitId)
                     });
                 }
             }
 
             var alcUnlocked = added.Count > 0 && UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+            if (added.Count > 0 && snap.Global.UnlockGachaEquipRecipeOnKeep)
+            {
+                alcUnlocked |= UnlockCraftableEquipRecipesLocked(s, added.Select(x => x.DF));
+            }
             List<QuestDetailData> questChanges = [];
             if (partyChanged)
             {
@@ -1123,7 +1173,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    public (ShopGachaDisassembleData[] Results, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth)
+    public (ShopGachaDisassembleData[] Results, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc)
         ExecuteGachaDisassemble(PlayerAccount acc, GachaDisassembleRequest? req)
     {
         lock (_lock)
@@ -1132,6 +1182,7 @@ public sealed partial class PlayerStateService
             var itemMasters = GetItemMasterLookup().ByDf;
             var results = new List<ShopGachaDisassembleData>();
             var added = new List<InventoryInfoData>();
+            var disassembledEquipDfs = new List<int>();
             var totalEther = 0;
 
             foreach (var lot in req?.LOT ?? [])
@@ -1143,15 +1194,24 @@ public sealed partial class PlayerStateService
 
                 s.Inventory.RCK?.RemoveAll(x => x.ID == target.ID);
                 s.Inventory.CON?.RemoveAll(x => x.ID == target.ID);
+                disassembledEquipDfs.Add(target.DF);
 
                 itemMasters.TryGetValue(target.DF, out var master);
                 totalEther += master is { RstMn: > 0 } ? master.RstMn : 10;
 
+                var inheritQty = Math.Clamp(target.QTY, 1, Math.Max(100, target.QTYLM));
                 var createdItems = new List<GachaDisassembleItemData>();
-                var mats = BuildDisassemblePreviewMats(target.DF);
+                var mats = BuildDisassemblePreviewMats(target.DF, target.TRT);
                 foreach (var m in mats)
                 {
-                    var matItem = CreateInventoryItem(++s.NextItemId, m.DF, GetItemCategory(m.DF), qty: 30, plc: (int)AoInventoryPlace.Rucksack, trt: m.TRT);
+                    var matItem = CreateInventoryItem(
+                        ++s.NextItemId,
+                        m.DF,
+                        GetItemCategory(m.DF),
+                        qty: inheritQty,
+                        plc: (int)AoInventoryPlace.Rucksack,
+                        qtExp: -1,
+                        trt: m.TRT);
                     s.Inventory.RCK ??= [];
                     s.Inventory.RCK.Add(matItem);
                     added.Add(matItem);
@@ -1165,13 +1225,18 @@ public sealed partial class PlayerStateService
             {
                 AddWealthLocked(s, (int)AoWealthType.Ether, totalEther);
             }
+            var alcUnlocked = false;
             if (added.Count > 0)
             {
-                UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+                alcUnlocked |= UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+            }
+            if (disassembledEquipDfs.Count > 0 && Config.Global.UnlockGachaEquipRecipeOnKeep)
+            {
+                alcUnlocked |= UnlockCraftableEquipRecipesLocked(s, disassembledEquipDfs);
             }
             SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
-            return ([.. results], MakeInvAdd([.. added]), s.Inventory, s.Wealth);
+            return ([.. results], MakeInvAdd([.. added]), s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
         }
     }
 

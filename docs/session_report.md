@@ -535,3 +535,42 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
    - *Live Run A (Shop exhaustive, `AUDIT rc=0`):* Mua `907` (`☆3キャラ確定ガチャチケット`, Cole `50,000->49,600`, **`今月あと5回 -> 4回`**, dialog `購入しました` OK), sang tab `パック` hiện đầy đủ panel phải (`冒険応援パック 403`: Spoon `×3` + Salve `★★★ ×3`), mua tiếp `403` (`Once=1`), `404` (`Spoon ×5`, Wealth), `501` (`Limit Candy`, Wealth), và `101` (`騎士の剣`, Equip) — **`0 Unity/Fatal Err`, `0 [CATCH-ALL]`, `0 HTTP 5xx`**.
    - *Live Run B (LoginBonus/Present/Gacha/Chara, `AUDIT rc=0`):* LoginBonus mở & chạy ADV Sorel; `PresentReceive` nhận `ログインボーナス×300` (Cole `50,000->50,300`, dialog `受け取りました。`); Gacha Banner `20001` vé `19` (`緋色の輝く剣 ★★★★`) + `GachaDisassemble` (`LOT=[]` an toàn) + Banner `20002` vé `20` (`10連` ra nhân vật **`スール` ★★★★ `New`** đủ model 3D + portrait splash, `湖の騎士の剣 ★★★★`, `カラスのカチューシャ ★★★★`).
 - **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` giữ nguyên từng byte (`SHA-256 = 58CC4B4896622D7D2E929457AE082E28AE042E1292AD2BFD5356A7CD73133E49`). Chưa commit/push Git.
+
+---
+
+## 19. Hậu Kiểm GĐ 1 — Khắc Phục 9 Vấn Đề Gacha/Icon/Shop/Bột Tiên/Hồi Sinh (`1B/4A/5A/7A/8B`, 2026-12-20)
+
+> **Trạng thái:** **HOÀN TẤT TẦNG 1 (`dotnet build 0 Warning(s), 0 Error(s)`, `SmokeTest PASS=126, FAIL=0`, `verify_bundle 5,594/5,594`) & TẦNG 2 MUMU 12 LIVE (`0 CATCH-ALL`, `0 HTTP 5xx`, `0 Server Ex`).** Không sửa `hooks/ao_frida_hook.js`; không chạm `ao_private.db` gốc (`SHA-256 = 0BEA85B605275A0C3ACF2C297FAC998CADE1D1E32AD48EFE53792263D036109B`); chưa commit/push Git.
+
+### 1. Quyết Định & Thay Đổi Đã Thực Thi
+1. **1B (Voice/SFX nhân vật Gacha) & 7A (Hồi sinh reset `x2→x1`):** Giữ nguyên hành vi APK gốc JP `v3.15.3` — **không** chỉnh sửa [ao_frida_hook.js](file:///e:/PostGitHub/AOPrivateServer/hooks/ao_frida_hook.js).
+2. **2 (Icon trang bị Gacha bị mờ):** Cập nhật [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py) (`resolve_en_obb_assets_dir` portable qua `--en-obb-dir` / `AO_EN_OBB_ASSETS_PATH` / `appsettings.Local.json` `AOServer.EnObbAssetsPath`), thêm cấu hình mẫu vào [appsettings.Local.example.json](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/appsettings.Local.example.json). Chạy `--only icon` sao chép **`1,960` bundle HD chính thức** từ EN OBB (`Icon/Item/: 1,174`, `Icon/Item_S/: 786`; `512×512` trang bị / `256×256` nguyên liệu, `TextureFormat=47`).
+3. **3, 4A & 5A (Gacha Disassemble, `RSP=[]` & Mở công thức ngay):**
+   - [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs), [GlobalConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GlobalConfig.csv): Thêm cờ `UnlockGachaEquipRecipeOnKeep = 1`.
+   - [PlayerStateService.AlchemyAndShop.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.AlchemyAndShop.cs), [AlchemyAndShopEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/AlchemyAndShopEndpoints.cs):
+     - Thêm `UnlockCraftableEquipRecipesLocked` (tuân thủ khóa cốt truyện `100001001` & sở hữu nhân vật `RcpType==1`).
+     - Gỡ bỏ fallback giả đá `10010001` trong `BuildDisassemblePreviewMats`; bung đúng số lượng `NeedCount` và gán `TRT` chỉ cho item `#0`.
+     - `ExecuteGachaDisassemble` kế thừa đúng `QTY`, `QTEXP` chuẩn (`qtExp: -1`), `TRT#0`, và trả `ALC` trên `/home/shop/gacha/Disassemble`.
+   - [GachaPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GachaPool.csv): Thay thế toàn bộ `14` trang bị `RSP=[]` (36 dòng trên banner `20001..20003`, tổng `179` dòng, `29/29` trang bị có `RSP != []` thật trong `master/item.json` & icon HD EN OBB): `20010011→20010020`, `40010015→40010022`, `20010012→20010016`, `20010013→20010017`, `20120011→20120059`, `20120012→20120042`, `30010011→30010053`, `30010012→30010042`, `20010014→20010018`, `20120013→20120044`, `20120014→20120022`, `30010004→30010044`, `40010018→40010138`, `40010019→40013014`.
+4. **6 (Kiểm tra công thức trang bị Gacha):** Đối chiếu JP vs EN trên cả `29` trang bị cho `0` khác biệt `RSP` — giữ nguyên 100% `Master/item.dat` OG.
+5. **8B (Thuần JP `v3.15.3` — Bột Tiên & ẩn Vé Tiên):**
+   - [ShopCatalog.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/ShopCatalog.csv): Tắt `ShopDF=901` (`妖精チケット`, `Enabled=0`); thêm `ShopDF=204` (`10510001 妖精の粉`, tab `2 アイテム`, `150` Cole, Daily `5`, `Enabled=1`).
+   - [LoginBonus.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/LoginBonus.csv): Đổi Ngày 3 sang `Item,10510001,2,50,0` (`妖精の粉×2`).
+   - Cập nhật [config/README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md) và [feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md).
+6. **Dọn rác:** Đã xóa file rỗng `ao_private.db` (0 byte) lỡ sinh ở thư mục gốc repo.
+
+### 2. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:**
+  - `python scripts\build_tutorial_bundles.py --only icon` + `verify_bundle.py --manifest --check-known`: **PASS** (`entries=5594, missing=0, bad_size=0, bad_hash=0`); kiểm chứng UnityPy `30020006`/`30010053`/`40010022` = `512×512 fmt=47`, `10510001` = `256×256 fmt=47`.
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest` (cập nhật `9A-1` & thêm **`9H`**): **`PASS=126, FAIL=0 (16.66s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `tests\e2e_run\phase1_followup_live_copy.db`):**
+  - **Run 1 (`Shop` + `Gacha` + `Disassemble` + `Backpack` + `Alchemy`):** `0 CATCH-ALL`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK=True`.
+    - `901 妖精チケット` biến mất; `902 復活チケット` lên dòng #1 và mua thành công (`Cole 5,000→4,900`, `limit 3→2`).
+    - `204 妖精の粉` hiện ở tab `アイテム` (`150` Cole, `本日あと5回購入可`, icon nét `256×256`) và mua thành công (`ERR=0`).
+    - Gacha `30020006 アンゼリカの服♀` hiển thị icon HD `512×512`; preview `材料で受取` hiện đủ 3 nguyên liệu OG (`端切れ`, `絹糸`, `羽毛`) đúng **`★★★`** (0 sỏi giả); trong `リュック` các item `1337..1339` hiện đúng `★★★` (`Q=65, E=152021`); trong `調合` (không reload) mở khóa ngay công thức trang bị.
+  - **Run 2 (`Field 妖精の粉` + `Battle Revive Ticket DF=11`, KHÔNG reload Học viện sau khi mua `902`/`204`):** `0 CATCH-ALL`, `0 HTTP 5xx`, `0 Server Ex`, `Frida Patch OK=True`.
+    - Vào `白蓮池`, mở `Menu → 妖精の粉` → dialog xác nhận → `explore/field/item/Sprinkle` thành công (`あと04:58`).
+    - Cho `8 エリカ` (solo Lv1) gục trong trận → dialog hiển thị **`「復活用アイテム」でコンティニューしますか？ 消費復活用アイテム 1 / (所持復活用アイテム 1)`** → bấm はい → **`BattleRevive (DF=11) -> ERR=0`**, `Wealth` sau hồi sinh: `Cole=4,750` (`0` Cole mất), `DF=11=0`.
+    - *Ghi nhận ngoài phạm vi (minh bạch):* Phát hiện 1 `NullReferenceException` không liên quan trong `logcat.txt` tại `Game_Chara_BA_Base.AnimLoad` (`MakeCharaObject`) khi tải mô hình `8 エリカ` solo vào trận.
+- **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` giữ nguyên từng byte (`SHA-256 = 0BEA85B605275A0C3ACF2C297FAC998CADE1D1E32AD48EFE53792263D036109B`).

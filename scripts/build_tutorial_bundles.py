@@ -2583,13 +2583,42 @@ def _pack_single_resource_texture2d(job: tuple[str, Path, bytes, Path, str, str]
     }
 
 
+def resolve_en_obb_assets_dir(cli_override: Path | None) -> Path | None:
+    """Resolve read-only EN OBB assets dir portably (CLI -> env -> appsettings.Local.json)."""
+    candidates: list[Path] = []
+    if cli_override is not None:
+        candidates.append(cli_override)
+    env_val = os.environ.get("AO_EN_OBB_ASSETS_PATH", "").strip()
+    if env_val:
+        candidates.append(Path(env_val))
+    local_cfg = Path(__file__).resolve().parent.parent / "src" / "AOPrivateServer" / "appsettings.Local.json"
+    if local_cfg.exists():
+        try:
+            data = json.loads(local_cfg.read_text(encoding="utf-8-sig"))
+            cfg_val = (data.get("AOServer") or {}).get("EnObbAssetsPath", "")
+            if isinstance(cfg_val, str) and cfg_val.strip():
+                candidates.append(Path(cfg_val.strip()))
+        except Exception as ex:
+            print(f"  [WARN] Failed to read EnObbAssetsPath from {local_cfg}: {ex}")
+
+    en_sub = Path("sdcard") / "Android" / "obb" / "com.boltrend.atelieren" / "main.6.com.boltrend.atelieren" / "assets"
+    for cand in candidates:
+        if (cand / "Icon" / "Item").exists():
+            return cand
+        if (cand / en_sub / "Icon" / "Item").exists():
+            return cand / en_sub
+    return None
+
+
 def build_icon_bundles(
     cache_dir: Path,
     out_dir: Path,
     vl_all_paths: dict[str, str],
     manifest: dict[str, dict],
+    en_obb_assets_dir: Path | None = None,
 ) -> dict[str, int]:
-    """Pack missing Icon/Item, Icon/Item_S, Icon/Enemy, and Icon/Wealth bundles from local PNG dumps."""
+    """Copy official HD Icon/Item & Icon/Item_S bundles from read-only EN OBB when available,
+    and pack remaining missing Icon/Item, Icon/Item_S, Icon/Enemy, and Icon/Wealth bundles from local PNG dumps."""
     png_index: dict[str, Path] = {}
     search_roots = [
         DEFAULT_ASSETSTUDIO_TEX_DIR,
@@ -2624,6 +2653,8 @@ def build_icon_bundles(
         ("Icon/Wealth/", find_cached_template("Icon/Wealth/"), "assets/resources/icon/wealth"),
     ]
 
+    counts: dict[str, int] = {}
+    en_copied: dict[str, int] = {}
     jobs: list[tuple[str, str, Path, bytes, Path, str, str]] = []
     for prefix, tpl_bytes, container_dir in categories:
         if tpl_bytes is None:
@@ -2634,6 +2665,23 @@ def build_icon_bundles(
             out_name = md5_hex(f"{vl_path}.dat")
             if (cache_dir / out_name).exists():
                 continue
+
+            # Prefer official HD UnityFS bundle from read-only EN OBB for language-neutral icons
+            if en_obb_assets_dir is not None and prefix in ("Icon/Item/", "Icon/Item_S/"):
+                en_src = en_obb_assets_dir / Path(f"{vl_path}.dat")
+                if en_src.exists():
+                    raw = en_src.read_bytes()
+                    (out_dir / out_name).write_bytes(raw)
+                    manifest[vl_path] = {
+                        "md5File": out_name,
+                        "contentHash": hashlib.md5(raw).hexdigest(),
+                        "size": len(raw),
+                        "timing": 0,
+                        "required": 0,
+                    }
+                    counts[prefix] = counts.get(prefix, 0) + 1
+                    en_copied[prefix] = en_copied.get(prefix, 0) + 1
+                    continue
 
             stem = vl_path.rsplit("/", 1)[-1]
             low = stem.lower()
@@ -2647,19 +2695,21 @@ def build_icon_bundles(
 
             jobs.append((prefix, vl_path, png_path, tpl_bytes, out_dir, stem, container_dir))
 
-    counts: dict[str, int] = {}
-    if not jobs:
-        return counts
+    if en_copied:
+        print(f"  [EN OBB HD] Copied official Icon bundles: {en_copied} (total={sum(en_copied.values())})")
+    elif en_obb_assets_dir is None:
+        print("  [WARN] EnObbAssetsPath not configured; falling back to local PNG dumps for Icon bundles.")
 
-    def run_job(j):
-        prefix, vl_path, png_path, tpl_bytes, out_d, stem, container_dir = j
-        vp, entry = _pack_single_resource_texture2d((vl_path, png_path, tpl_bytes, out_d, stem, container_dir))
-        return prefix, vp, entry
+    if jobs:
+        def run_job(j):
+            prefix, vl_path, png_path, tpl_bytes, out_d, stem, container_dir = j
+            vp, entry = _pack_single_resource_texture2d((vl_path, png_path, tpl_bytes, out_d, stem, container_dir))
+            return prefix, vp, entry
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        for prefix, vp, entry in ex.map(run_job, jobs):
-            manifest[vp] = entry
-            counts[prefix] = counts.get(prefix, 0) + 1
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for prefix, vp, entry in ex.map(run_job, jobs):
+                manifest[vp] = entry
+                counts[prefix] = counts.get(prefix, 0) + 1
     return counts
 
 
@@ -2961,6 +3011,7 @@ def main() -> None:
     parser.add_argument("--chara-icon-dir", type=Path, default=DEFAULT_CHARA_ICON_DIR)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--version-list", type=Path, default=DEFAULT_VERSION_LIST)
+    parser.add_argument("--en-obb-dir", type=Path, default=None, help="Read-only EN OBB assets path (optional; overrides env/appsettings.Local.json)")
     parser.add_argument(
         "--only",
         type=str,
@@ -3059,7 +3110,10 @@ def main() -> None:
         print(f"Built {bgm_count} missing BGM AudioClip bundles (including normal battle / tutorial themes).")
 
     if "icon" in selected:
-        icon_counts = build_icon_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
+        en_obb_assets_dir = resolve_en_obb_assets_dir(args.en_obb_dir)
+        icon_counts = build_icon_bundles(
+            args.cache_dir, args.out_dir, vl_all_paths, manifest, en_obb_assets_dir=en_obb_assets_dir
+        )
         print(f"Built missing Icon bundles: {icon_counts} (total={sum(icon_counts.values())}).")
 
     manifest_out = {

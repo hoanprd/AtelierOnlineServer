@@ -125,6 +125,7 @@ public sealed record GlobalConfigValues
     public double TreasureTimeScale { get; init; } = 1.0;
 
     public int GachaDuplicateCandyCount { get; init; } = 1;
+    public bool UnlockGachaEquipRecipeOnKeep { get; init; } = true;
     public int BattleReviveTicketCost { get; init; } = 1;
     public int BattleReviveColeCost { get; init; } = 10;
     public int FairyPickTicketCost { get; init; } = 1;

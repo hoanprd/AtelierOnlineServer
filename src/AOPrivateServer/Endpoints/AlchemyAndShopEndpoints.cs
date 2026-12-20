@@ -586,8 +586,8 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<GachaDisassembleRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (res, invAdd, fullInv, wth) = stateSvc.ExecuteGachaDisassemble(account, parsed);
-            ctx.Log($"    [RESP] GachaDisassemble -> count={res.Length}");
+            var (res, invAdd, fullInv, wth, alc) = stateSvc.ExecuteGachaDisassemble(account, parsed);
+            ctx.Log($"    [RESP] GachaDisassemble -> count={res.Length}, alcUnlocked={alc is not null}");
             return AoEndpointContext.MsgPackResult(new ShopGachaDisassembleResponse
             {
                 ERR = 0,
@@ -595,6 +595,7 @@ public static class AlchemyAndShopEndpoints
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wth,
+                ALC = alc,
                 INV = fullInv,
                 INV_ADD = invAdd,
                 API = res

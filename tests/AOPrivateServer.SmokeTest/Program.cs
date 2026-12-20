@@ -3223,7 +3223,7 @@ internal static class Program
                 var buyCandy = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
                     new ShopComBuyRequest { DF = 501, SELLID = 501 }); // Wealth DF=6
                 var buyFairyTkt = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
-                    new ShopComBuyRequest { DF = 901, SELLID = 901 }); // Wealth DF=3
+                    new ShopComBuyRequest { DF = 901, SELLID = 901 }); // Disabled per JP v3.15.3 (8B) -> must reject
                 var buyStar3Tkt = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", ses,
                     new ShopComBuyRequest { DF = 907, SELLID = 907 }); // Wealth DF=34 (user bug #8 repro)
 
@@ -3257,10 +3257,10 @@ internal static class Program
                     && buySpoon1.ERR == 0 && buySpoon2.ERR == 0 && buySpoon3.ERR == 0
                     && buySpoon4.ERR == 1 && (buySpoon4.POP?.Count ?? 0) > 0
                     && buyCandy.ERR == 0 && buyCandy.INV_ADD is not null && Wth(buyCandy.WTH, 6) >= 1
-                    && buyFairyTkt.ERR == 0 && buyFairyTkt.INV_ADD is not null && Wth(buyFairyTkt.WTH, 3) >= 1
+                    && buyFairyTkt.ERR == 1 && (buyFairyTkt.POP?.Count ?? 0) > 0
                     && buyStar3Tkt.ERR == 0 && buyStar3Tkt.INV_ADD is not null && Wth(buyStar3Tkt.WTH, 34) >= 1
                     && ctx.CatchAllCount == 0,
-                    $"tabs={shopInfo.API?.CTG.Count}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy={Wth(buyFairyTkt.WTH, 3)}, t34={Wth(buyStar3Tkt.WTH, 34)}");
+                    $"tabs={shopInfo.API?.CTG.Count}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy901Err={buyFairyTkt.ERR}, t34={Wth(buyStar3Tkt.WTH, 34)}");
             }
             finally
             {
@@ -3510,6 +3510,142 @@ internal static class Program
                 await appC.StopAsync();
                 SqliteConnection.ClearAllPools();
             }
+
+            // 9H: Phase 1 Follow-up regressions (Gacha RSP!=[] 100%, Shop 901 hidden & 204 Fairy Powder,
+            // LoginBonus Day 3 = 10510001x2, Disassemble inherits QTY/QTEXP/TRT#0/NC, ALC returned & craftable in Alchemy,
+            // UnlockGachaEquipRecipeOnKeep=1, Shop 902 -> immediate Revive DF=11 without touching Cole)
+            var origPoolLines = (await File.ReadAllLinesAsync(Path.Combine(repoConfigDir, "table", "GachaPool.csv"), Encoding.UTF8)).Take(2);
+            var hPoolHeader = string.Join("\n", origPoolLines);
+            await File.WriteAllTextAsync(
+                gachaPoolPath,
+                hPoolHeader
+                + "\n,20004,30010006,100,60,90358,3,1,300102,1,Item\n", // 30010006 = 10150001x4 + 10270001x2, QTY=60, TRT=300102
+                new UTF8Encoding(true));
+            var hDb = Path.Combine(tempRoot, "phase9h_followup.db");
+            long hUserId;
+            SessionData sesD;
+            {
+                var (appD0, _, baseUrlD0, _) = await StartTestServerAsync(hDb, tempCfgDir);
+                try
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    var anonSes = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                    var cr = await PostAoAsync<TitleUserCreateResponse>(
+                        http, baseUrlD0, "/aoserver/nat/api/title/user/Create", anonSes,
+                        new CreateUserRequest { GUID = "phase9h-followup-guid", PLAT = 2, CV = 31503 });
+                    hUserId = cr.API!.USER.ID;
+                    sesD = new SessionData { ID = (int)hUserId, CNT = 2, CV = 31503 };
+                    await PostAoAsync<HomeEnterResponse>(http, baseUrlD0, "/aoserver/nat/api/home/Enter", sesD);
+                }
+                finally
+                {
+                    await appD0.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                }
+
+                // Seed Ether for Alchemy craft & mark tutorial quest cleared so non-tutorial recipes unlock
+                var dbD = new PlayerDatabase(hDb);
+                var stD = JsonSerializer.Deserialize<PlayerGameState>(dbD.GetStateJson(hUserId))!;
+                stD.ClearedQuestDfs.Add(100001001);
+                var etherD = stD.Wealth.LIST!.FirstOrDefault(w => w.DF == 2);
+                if (etherD is null) stD.Wealth.LIST!.Add(new WealthInfoData { DF = 2, CHG = new WealthCompensationData { GVN = 5000 } });
+                else etherD.CHG!.GVN = 5000;
+                dbD.SaveStateJson(hUserId, JsonSerializer.Serialize(stD));
+                SqliteConnection.ClearAllPools();
+            }
+            var (appD, ctxD, baseUrlD, _) = await StartTestServerAsync(hDb, tempCfgDir, deleteExisting: false);
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var realCfg = ctx.ConfigStore.Current;
+                var realItemMasters = MasterItemCatalogTestLoad(masterDataDir);
+                var rspEmptyPool = realCfg.GachaPools
+                    .Where(p => p.EntryKind == AoGachaEntryKind.Item)
+                    .Select(p => p.ItemDf)
+                    .Distinct()
+                    .Where(df => !realItemMasters.TryGetValue(df, out var rlen) || rlen == 0)
+                    .ToList();
+                var day3 = realCfg.LoginBonusCatalog.FirstOrDefault(r => r.DayCnt == 3 && r.Enabled);
+
+                var shopInfoD = await PostAoAsync<ShopComInfoResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/com/Info", sesD);
+                var allShopItems = shopInfoD.API?.CTG.SelectMany(c => c.LIST).ToList() ?? [];
+                var has901 = allShopItems.Any(i => i.DF == 901);
+                var has204 = allShopItems.Any(i => i.DF == 204 && i.CATEG == 2);
+                var buy204 = await PostAoAsync<ShopBuyResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/com/Buy", sesD,
+                    new ShopComBuyRequest { DF = 204, SELLID = 204 });
+                var hasPowder = buy204.INV_ADD?.RCK?.Any(i => i.DF == 10510001) == true;
+                var spOk = await PostAoAsync<ItemSprinkleResponse>(http, baseUrlD, "/aoserver/nat/api/explore/field/item/Sprinkle", sesD,
+                    new FieldItemUseRequest { USE = [new FieldItemUseEntry { ID = buy204.INV_ADD?.RCK?.FirstOrDefault(i => i.DF == 10510001)?.ID ?? 0 }] });
+
+                // Verify Gacha Keep unlocks craftable recipe immediately (UnlockGachaEquipRecipeOnKeep=1) & Disassemble preserves QTY=60/NC/TRT#0 & returns ALC
+                var pullEq = await PostAoAsync<ShopGachaLotResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/gacha/Lot", sesD,
+                    new GachaLotRequest { DF = 20004, SELLID = 200041 });
+                var eqLot = pullEq.API?.LOT.FirstOrDefault();
+                var keepUnlocked30010006 = pullEq.ALC?.ULRCP?.Contains(30010006) == true;
+                var disEq = await PostAoAsync<ShopGachaDisassembleResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/gacha/Disassemble", sesD,
+                    new GachaDisassembleRequest { DF = 20004, LOT = [new GachaDisassembleLotRequest { NO = eqLot?.NO ?? 1, ID = eqLot?.ID ?? 0 }] });
+                var disAdded = disEq.INV_ADD?.RCK ?? [];
+                var mat1015Cnt = disAdded.Count(x => x.DF == 10150001);
+                var mat1027Cnt = disAdded.Count(x => x.DF == 10270001);
+                var noPebble = disAdded.All(x => x.DF != 10010001);
+                var allQty60 = disAdded.Count > 0 && disAdded.All(x => x.QTY == 60 && x.QTEXP > 0);
+                var trtOnlyFirst = disAdded.Count >= 2 && disAdded[0].TRT == 300102 && disAdded.Skip(1).All(x => x.TRT == 0);
+
+                // Downstream Alchemy craft using the exact disassembled materials!
+                var matIdsForCraft = disAdded.Select(x => new AlchemyUseItemRequest { ID = x.ID }).ToArray();
+                var alcConfirm = await PostAoAsync<AlchemyConfirmResponse>(http, baseUrlD, "/aoserver/nat/api/home/alchemy/Confirm", sesD,
+                    new AlchemyConfirmRequest { DF = 30010006, MAT = matIdsForCraft, FREE = 0 });
+                var alcAlter = await PostAoAsync<AlchemyAlterResponse>(http, baseUrlD, "/aoserver/nat/api/home/alchemy/Alter", sesD,
+                    new AlchemyAlterRequest { DF = 30010006, MAT = matIdsForCraft, FREE = 0 });
+
+                // Verify Shop 902 -> immediate WTH[11] >= 1 -> Revive(DF=11) deducts ticket without touching Cole
+                var coleBefore902 = Wth(alcAlter.WTH, 1);
+                var buy902 = await PostAoAsync<ShopBuyResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/com/Buy", sesD,
+                    new ShopComBuyRequest { DF = 902, SELLID = 902 });
+                var coleAfter902 = Wth(buy902.WTH, 1);
+                var tktAfter902 = Wth(buy902.WTH, 11);
+                var rev902 = await PostAoAsync<ResponseDataCommon>(http, baseUrlD, "/aoserver/nat/api/explore/field/battle/Revive", sesD,
+                    new BattleReviveRequest { DF = 11 });
+
+                // Verify Disassemble alone returns non-null ALC when recipe isn't unlocked yet (toggle UnlockGachaEquipRecipeOnKeep=0 & switch 20004 -> 30010010)
+                var globalCsvPath = Path.Combine(tempCfgDir, "table", "GlobalConfig.csv");
+                await File.WriteAllTextAsync(
+                    globalCsvPath,
+                    (await File.ReadAllTextAsync(globalCsvPath, Encoding.UTF8))
+                        .Replace(",1\r\nEconomy,BattleReviveTicketCost", ",0\r\nEconomy,BattleReviveTicketCost")
+                        .Replace(",1\nEconomy,BattleReviveTicketCost", ",0\nEconomy,BattleReviveTicketCost"),
+                    new UTF8Encoding(true));
+                await File.WriteAllTextAsync(
+                    gachaPoolPath,
+                    hPoolHeader + "\n,20004,30010010,100,90,1260427,5,1,0,1,Item\n",
+                    new UTF8Encoding(true));
+                await http.PostAsync($"{baseUrlD}/admin/reload-config", null);
+                var pullNoKeep = await PostAoAsync<ShopGachaLotResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/gacha/Lot", sesD,
+                    new GachaLotRequest { DF = 20004, SELLID = 200041 });
+                var disNoKeepLot = pullNoKeep.API?.LOT.FirstOrDefault();
+                var disWithAlc = await PostAoAsync<ShopGachaDisassembleResponse>(http, baseUrlD, "/aoserver/nat/api/home/shop/gacha/Disassemble", sesD,
+                    new GachaDisassembleRequest { DF = 20004, LOT = [new GachaDisassembleLotRequest { NO = disNoKeepLot?.NO ?? 1, ID = disNoKeepLot?.ID ?? 0 }] });
+
+                Check("9H Phase 1 Follow-up: GachaPool RSP!=[] 100%, Shop 901 hidden & 204/902 work, LoginBonus Day 3=10510001x2, Disassemble QTY=60/NC/TRT#0 + ALC + Alchemy craft",
+                    rspEmptyPool.Count == 0
+                    && day3 is { RewardType: AoRewardType.Item, RewardDf: 10510001, RewardCnt: 2 }
+                    && !has901 && has204 && buy204.ERR == 0 && hasPowder && spOk.ERR == 0
+                    && pullEq.ERR == 0 && eqLot?.MAT?.Count == 6 && eqLot.MAT[0].TRT == 300102 && eqLot.MAT.Skip(1).All(m => m.TRT == 0)
+                    && keepUnlocked30010006
+                    && disEq.ERR == 0 && mat1015Cnt == 4 && mat1027Cnt == 2 && noPebble && allQty60 && trtOnlyFirst
+                    && alcConfirm.ERR == 0 && alcAlter.ERR == 0 && (alcAlter.INV_ADD?.RCK?.Any(e => e.DF == 30010006) == true)
+                    && buy902.ERR == 0 && tktAfter902 == 1 && rev902.ERR == 0 && Wth(rev902.WTH, 11) == 0 && Wth(rev902.WTH, 1) == coleAfter902
+                    && coleAfter902 == coleBefore902 - 100
+                    && pullNoKeep.ERR == 0 && pullNoKeep.ALC is null
+                    && disWithAlc.ERR == 0 && disWithAlc.ALC?.ULRCP?.Contains(30010010) == true
+                    && ctxD.CatchAllCount == 0,
+                    $"rspEmpty={rspEmptyPool.Count}, day3={day3?.RewardType}:{day3?.RewardDf}x{day3?.RewardCnt}, 901={has901}, 204={has204}, sp={spOk.ERR}, mat=({mat1015Cnt},{mat1027Cnt}), q60={allQty60}, trt0={trtOnlyFirst}, keepRcp={keepUnlocked30010006}, alcErr={alcAlter.ERR}, disAlc={disWithAlc.ALC?.ULRCP?.Contains(30010010)}, tkt902={tktAfter902}->{Wth(rev902.WTH, 11)}, cole={coleBefore902}->{coleAfter902}->{Wth(rev902.WTH, 1)}");
+            }
+            finally
+            {
+                await appD.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
         }
         finally
         {
@@ -3520,6 +3656,28 @@ internal static class Program
             }
             catch { }
         }
+    }
+
+    private static Dictionary<int, int> MasterItemCatalogTestLoad(string masterDataDir)
+    {
+        var map = new Dictionary<int, int>();
+        var p = Path.Combine(masterDataDir, "item.json");
+        if (!File.Exists(p)) return map;
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(p));
+        foreach (var prop in doc.RootElement.EnumerateObject())
+        {
+            if (prop.Value.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
+            foreach (var el in prop.Value.EnumerateArray())
+            {
+                if (!el.TryGetProperty("DF", out var dfEl) || !dfEl.TryGetInt32(out var df)) continue;
+                var cnt = el.TryGetProperty("RSP", out var rspEl) && rspEl.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? rspEl.GetArrayLength()
+                    : 0;
+                map[df] = cnt;
+            }
+            break;
+        }
+        return map;
     }
 
     private readonly record struct QuestAchieveResponseWrapper(ResponseDataCommon Resp);
