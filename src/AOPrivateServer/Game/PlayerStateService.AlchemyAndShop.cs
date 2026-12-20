@@ -742,10 +742,6 @@ public sealed partial class PlayerStateService
                         if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
                     }
                 }
-                else if (changedQuests.All(x => x.DF != q.DF))
-                {
-                    changedQuests.Add(q);
-                }
             }
 
             foreach (var reconciled in ReconcileQuestsAndDegreesLocked(s))

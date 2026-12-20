@@ -222,9 +222,13 @@ public sealed partial class PlayerStateService
 
     private QuestEnemySpawnRow? ResolveQuestEnemySpawn(int areaId, int spotNo, int enemyDf) =>
         Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && spotNo > 0 && (sp.SpotPosId == spotNo || sp.QuestDf == spotNo))
+            sp.AreaId == areaId && spotNo > 0 && sp.SpotPosId == spotNo && enemyDf > 0 && sp.EnemyDf == enemyDf)
         ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && sp.EnemyDf > 0 && sp.EnemyDf == enemyDf);
+            sp.AreaId == areaId && spotNo > 0 && sp.QuestDf == spotNo)
+        ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
+            sp.AreaId == areaId && enemyDf > 0 && sp.EnemyDf == enemyDf)
+        ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
+            sp.AreaId == areaId && spotNo > 0 && sp.SpotPosId == spotNo);
 
     private int ResolveQuestEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
     {
@@ -458,8 +462,14 @@ public sealed partial class PlayerStateService
                         LV = lv,
                         RP = string.Empty
                     };
-                    if (isQuestOnly) questEns.Add(spotObj);
-                    else ens.Add(spotObj);
+                    if (isQuestOnly)
+                    {
+                        if (pos >= 100_000_000) questEns.Add(spotObj);
+                    }
+                    else
+                    {
+                        ens.Add(spotObj);
+                    }
                     break;
                 }
 
@@ -570,10 +580,6 @@ public sealed partial class PlayerStateService
                     {
                         if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
                     }
-                }
-                else if (changedQuests.All(x => x.DF != q.DF))
-                {
-                    changedQuests.Add(q);
                 }
             }
 
@@ -807,10 +813,6 @@ public sealed partial class PlayerStateService
                 {
                     if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
                 }
-            }
-            else if (changedQuests.All(x => x.DF != q.DF))
-            {
-                changedQuests.Add(q);
             }
         }
     }

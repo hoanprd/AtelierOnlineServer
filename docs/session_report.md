@@ -659,3 +659,38 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - *Ghi chú phạm vi kiểm thử trực quan:* Màn trận chiến thực tế & tầng trong của Dungeon `10001`/`100001` đã được khóa assertion đầy đủ trong `SmokeTest` Suite `10H`; trên MuMu dừng sạch tại `ゴブリンの巣穴前` để người dùng có thể tự vào test trực quan nhanh.
 - **Toàn vẹn DB live:** `src\AOPrivateServer\bin\Debug\net9.0\data\ao_private.db` bảo toàn từng byte (`SHA-256 = 64D43B1B89CBB990A94CB27A540C7E676671F7AADEDC94B7F073BAFA00CD8D90`, `MATCH=True`).
 - **Git:** Chưa `git commit` hay `git push`.
+
+## 22. Cập Nhật Bổ Sung (2026-12-20) — Sửa Lỗi Quái Nhiệm Vụ Không Spawn (`200005005`, `200005009`, `500005003`)
+
+### 1. Nguyên Nhân Gốc Đã Xác Minh
+- Trong `exportAOJP.c` (`Game_Spawner_Manager__SetSpawnerNO`), client chỉ spawn `EnemySpot` khi `POS` khớp với một anchor có sẵn trong bundle `SpawnList_{area:D2}_001` của client. Các `POS` tự chế (`200005005`, `200005009`, `500005003`) bị client bỏ qua hoàn toàn.
+- Bundle gốc trong JP PC Cache có sẵn các anchor quest-only (`segs[9] == 1`) đánh số nhỏ:
+  - `Game/Field/MapArea/Data/spawnlist_10_001` (`791b2e1682ff8ccaf604eb07bedb59e1`): `POS = 1 (-5,2,-180)`, `2 (-20,0,-240)`, `3 (-40,2,-225)` cho `200005005` (`妖精王の憂鬱2`, `BDR = 3`).
+  - `Game/Field/MapArea/Data/spawnlist_01_001` (`a60d086736bbf3e5dbb0054f2a89fba4`): `POS = 4 (170,0,-130)`, `5 (190,0,-120)`, `6 (210,0,-90)` cho `200005009` (`ホップの訓練2`, `BDR = 4`) & `500005003` (`王国一の騎士2`, `BDR = 3`).
+- Hai lỗi phụ trong [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs):
+  - `ParseSpawnListForArea` lưu các anchor quest-only đánh số nhỏ (`pos < 100_000_000`) vào `_questEnemyTemplateCache` dưới `DF` thường (`501/301/3112`), có nguy cơ rò rỉ khi nhận quest ủy thác đánh quái thường.
+  - `ResolveQuestEnemySpawn` chưa ưu tiên khớp `(SpotPosId, EnemyDf)` trước khi dùng fallback, dễ lẫn `Level`/`WaveCount` khi `200005009` và `500005003` dùng chung `POS = 4, 5, 6`.
+
+### 2. Thay Đổi Đã Áp Dụng & Kiểm Chứng
+- [QuestEnemySpawn.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/QuestEnemySpawn.csv) (`UTF-8 BOM CRLF`): tách `200005005` → `POS = 1, 2, 3` (`LV=16, WaveCount=1`); tách `200005009` → `POS = 4, 5, 6` (`LV=15, WaveCount=2`); tách `500005003` → `POS = 4, 5, 6` (`LV=5, WaveCount=1`).
+- [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs): siết `if (pos >= 100_000_000) questEns.Add(spotObj);` trong `ParseSpawnListForArea` và ưu tiên khớp `(SpotPosId, EnemyDf)` trong `ResolveQuestEnemySpawn`.
+- [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): thêm **Suite `10I`** (`10I-1..10I-4`).
+- **Kết quả Tầng 1:** `AOPrivateServer` & `AOPrivateServer.SmokeTest` build **`0 Warning(s), 0 Error(s)`**; `SmokeTest`: **`PASS=144, FAIL=0 (25.77s)`**, `CatchAllCount=0`.
+- **Toàn vẹn DB live:** `ao_private.db` giữ nguyên từng byte (`SHA-256 = CA67BB8619EF908778C85BDF98537F1D8388184C7AFF4766FEFA7409ECB6915A`, `MATCH=True`).
+- **Fix popup `[▶] 受注` lặp sau mỗi tiến độ dở (`NOW < BDR`):**
+  - **Nguyên nhân OG (`exportAOJP.c`):** `GameStateManager__ModifyResponseData` đẩy **mọi** phần tử trong `ResponseDataCommon.QST.LIST` vào `sUpdateQuestList` → `QuestAcheiveManager.Regist` → `QuestPerform` coi `STT=3 && STP=2` là quest mới bắt đầu và tự mở popup `受注`.
+  - **Khắc phục (`7` vị trí / `4` file):** Bỏ nhánh `else if (changedQuests.All(...)) changedQuests.Add(q);` khi quest chưa hoàn thành (`STT=3`) tại [PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs) (`FinishBattle`), [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs) (`OnEnterField`, `TryAdvanceGatherQuestLocked`), [PlayerStateService.AlchemyAndShop.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.AlchemyAndShop.cs) (`ExecuteAlchemyAlter`), và [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs) (`GetVillageInfo` kèm cờ `villageStateChanged` giữ lưu DB, `EnterDungeonFloor`, `ActivateDungeonGimmick`). Giữ nguyên `CompleteQuestLocked` phát `STT=4` và quest nối chuỗi `STT=3`.
+  - **Kiểm chứng:** Mở rộng Suite `10I` (`10I-1` & `10I-3`) kiểm tra không rò rỉ `QST.LIST` ở các trận dở (`partialLeak=False`), `quest2/Show` vẫn giữ đúng `NOW=1/2` (`showOk=True`), và trận cuối phát `STT=4, CLR=1` (`finClear=True`). Build **`0 Warning(s), 0 Error(s)`**, `SmokeTest`: **`PASS=144, FAIL=0 (26.11s)`** (`ao_private.db` giữ nguyên `SHA-256 = E8C41EA5389A2430E668D170BBB580ACF1C3045A967AD5AA812867BCEEACCEB2`, `MATCH=True`).
+- **Đồng bộ `EnemyDropPool.csv` theo đúng `enemy.json` / `item.json` JP gốc (13 mục sai + 3 `[Thiếu Data OG]` chốt Đề xuất A + 4 mục OG bổ sung):**
+  - Sửa [EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv) (`UTF-8 BOM CRLF`, `98` dòng, `9` cột):
+    - *Quái thường (chuẩn OG):* `1701` → `端切れ` (bỏ `神秘のミルク`); `701` → `マッシュルーム` (bỏ `フェアリーバター`); `702` → `マッシュルーム + ヤドクタケ`; `202`/`203` → `端切れ + 神秘のミルク + クズ鉄` (bỏ `水晶`).
+    - *Chốt Đề xuất A (`[Thiếu Data OG]`):* `1702` → `端切れ`; `206` → `端切れ + 神秘のミルク + クズ鉄`; `403` → `端切れ + 小動物の骨` (bỏ `ゼラチン`).
+    - *Boss tầng & Boss Quest/Khảo thí (`ForceRareChest=1`, mọi dòng giữ `IsRare=1` để không bị lọc mất trong `PickEnemyChestItemDf`):* `10202`/`100004005`/`400004001` → `端切れ + 神秘のミルク + クズ鉄`; `10203` → `クズ鉄 + 壊れた鎧` (bỏ `水晶`); `10210` → `クズ鉄 + 壊れた鎧 + 折れた棒` (bỏ `黒曜石`); `13106`/`400005001` → `でかぷに玉`; `13107` → `でかぷに玉 + でか赤ぷに玉`; `13110` → `でかぷに玉 + でか赤ぷに玉 + でか黄ぷに玉`; `100005004` → `クローバー + 四つ葉のクローバー + ジギタリスの葉`.
+    - *Bổ sung rõ ràng quái/boss OG còn thiếu:* `601` (`トレント` → `トレントの枝`), `3111` (`きんぷに` → `金ぷに玉 + 原初の灰`), `10211` (`菌愛のホブゴブリン` → `クズ鉄 + 壊れた鎧 + 折れた棒`), `10601` (`上層の主トレント` → `トレントの枝`).
+  - Thêm **`10I-5`** trong [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs) khóa purity cho cả `22` quái/boss và bất biến `ForceRareChest => IsRare`.
+  - **Kết quả Tầng 1:** Build **`0 Warning(s), 0 Error(s)`**, `SmokeTest`: **`PASS=145, FAIL=0 (22.54s)`**, `mismatches=[]`, `forceRareViol=[]`, `ao_private.db` giữ nguyên (`SHA-256 = C83D8C03DAD207E87FB021487EC464AC71669AB0FD41414F52C07DF2C8213DF2`, `MATCH=True`).
+- **Đổi ưu tiên anchor Floor Boss Dungeon sang `POS = 2999` (chuẩn OG prefab `BossRoom`):**
+  - **Bằng chứng EN OBB prefab:** Trong `Dungeon_011_BossRoom` (Albus `10001`), `Dungeon_101_BossRoom` (Fairy Land `100001`, đã tính rotation parent), và `Dungeon_052_BossRoom`, cửa vào `WarpRoom` nằm tại `Doorway (3.0, 0.0, 7.5)`, còn `00002999_Spawner_Enemy` nằm tại `(2.99, 0.0, 5.71)` (ngay mũi nhọn tam giác trước cửa `WarpRoom`), trong khi `2997` là góc trái dưới `(-1.23, 0.0, -0.45/-1.09)` và `2998` là góc phải dưới `(4.59, 0.0, -1.09)`. Riêng `Dungeon_051_BossRoom` đặt `00002999_Boss` tại `(3.0, 0.0, 6.0)`, và `Dungeon_021_BossRoom` chỉ có `00002998` tại `(1.82, 0.0, 1.47)`.
+  - **Khắc phục:** Trong [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs) (`CreateDungeonFloor`), đổi thứ tự ưu tiên chọn `bossPos` sang `2999 → 2998 → 2997 → bossAnchors[0] → 2999` và bỏ biến thừa `hasQuestBoss`.
+  - **Regression test:** Cập nhật Suite `10H` trong [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs) kiểm tra `10001 10F` & `100001 10F` spawn tại `POS = 2999` và fallback `POS = 2998` khi prefab không có `2999`.
+- **Git:** Chưa `git commit` hay `git push`.

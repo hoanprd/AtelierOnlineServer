@@ -634,10 +634,8 @@ public sealed partial class PlayerStateService
                     if (qPartyChanged) anyPartyChanged = true;
                     achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
                 }
-                else if (changedQuests.All(x => x.DF != q.DF))
-                {
-                    changedQuests.Add(q);
-                }
+                // OG QuestAcheiveManager treats any QST.LIST entry with STT=3 & STP=2 as newly started
+                // and opens the 受注 popup; partial progress stays persisted in save state only.
             }
 
             foreach (var reconciled in ReconcileQuestsAndDegreesLocked(s))

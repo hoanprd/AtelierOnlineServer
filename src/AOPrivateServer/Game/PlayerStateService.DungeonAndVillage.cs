@@ -31,6 +31,7 @@ public sealed partial class PlayerStateService
             var changedQuests = new List<QuestDetailData>();
             var invAdded = new List<InventoryInfoData>();
             var anyPartyChanged = false;
+            var villageStateChanged = false;
 
             foreach (var q in s.Quests.ToList())
             {
@@ -44,6 +45,7 @@ public sealed partial class PlayerStateService
                     hit = true;
                 }
                 if (!hit) continue;
+                villageStateChanged = true;
                 if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
                 {
                     foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out var pChg))
@@ -52,13 +54,9 @@ public sealed partial class PlayerStateService
                         if (pChg) anyPartyChanged = true;
                     }
                 }
-                else if (changedQuests.All(x => x.DF != q.DF))
-                {
-                    changedQuests.Add(q);
-                }
             }
 
-            if (changedQuests.Count > 0 || invAdded.Count > 0)
+            if (villageStateChanged || changedQuests.Count > 0 || invAdded.Count > 0)
             {
                 SaveLocked(acc.Id, s);
             }
@@ -507,7 +505,6 @@ public sealed partial class PlayerStateService
                 var normalLv = ComputeDungeonEnemyLevel(rule, flr);
                 var isFloorBossFloor = rule is { BossEnemyDf: > 0 } && flr == rule.FloorMax;
                 var bossAnchors = new List<int>();
-                var hasQuestBoss = false;
 
                 foreach (var e in req?.PI?.ENS ?? [])
                 {
@@ -520,7 +517,6 @@ public sealed partial class PlayerStateService
                         var qDf = qSp?.EnemyDf ?? e.POS;
                         var qLv = qSp is { Level: > 0 } ? qSp.Level : normalLv;
                         ens.Add(new EnemySpotData { NO = idx++, POS = e.POS, DF = qDf, LV = qLv, RP = string.Empty });
-                        hasQuestBoss = true;
                     }
                     else if (e.POS is >= 2997 and <= 2999)
                     {
@@ -540,13 +536,15 @@ public sealed partial class PlayerStateService
                 // Emit exactly ONE floor boss only on the tier's actual boss floor (10F/20F/30F/35F/50F).
                 if (isFloorBossFloor)
                 {
-                    var bossPos = hasQuestBoss && bossAnchors.Contains(2999)
+                    var bossPos = bossAnchors.Contains(2999)
                         ? 2999
-                        : bossAnchors.Contains(2997)
-                            ? 2997
-                            : bossAnchors.Count > 0
-                                ? bossAnchors[0]
-                                : 2999;
+                        : bossAnchors.Contains(2998)
+                            ? 2998
+                            : bossAnchors.Contains(2997)
+                                ? 2997
+                                : bossAnchors.Count > 0
+                                    ? bossAnchors[0]
+                                    : 2999;
                     var bLv = rule!.BossLevel > 0 ? rule.BossLevel : normalLv;
                     ens.Add(new EnemySpotData { NO = idx++, POS = bossPos, DF = rule.BossEnemyDf, LV = bLv, RP = string.Empty });
                 }
@@ -676,10 +674,6 @@ public sealed partial class PlayerStateService
                     {
                         if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
                     }
-                }
-                else if (changedQuests.All(x => x.DF != q.DF))
-                {
-                    changedQuests.Add(q);
                 }
                 stateChanged = true;
             }
@@ -828,10 +822,6 @@ public sealed partial class PlayerStateService
                         {
                             if (changedQuests.All(x => x.DF != cd.DF)) changedQuests.Add(cd);
                         }
-                    }
-                    else if (changedQuests.All(x => x.DF != q.DF))
-                    {
-                        changedQuests.Add(q);
                     }
                 }
             }
