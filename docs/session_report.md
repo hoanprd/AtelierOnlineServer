@@ -789,3 +789,18 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - **`AO E2E AUDIT rc=0`** (`Logcat lines=0`, `0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK=True`).
 - **Toàn vẹn `ao_private.db`:** Khôi phục nguyên vẹn từng byte (`SHA-256 = 867BA1E22E7D303BDA0D832C8EE23F2FAE8EABA5C0843909B76FC20B79E2E35B`, `match=True`).
 - **Git:** Chưa `git commit` / `git push` (sau `b5b8304` trên `Develop`).
+
+---
+
+## 26. Bản Vá Nhỏ (2026-12-21) — Đồng Bộ Bột Tiên (`hasPowder`), Dụng Cụ Tiên (`hasTool`) & Trait Cho Gimmick Đá Trong Hầm Ngục
+
+### 1. Nguyên Nhân
+- Tại nhánh đập đá/gimmick thường (không phải `QuestArea`) trong [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs#L891-L905) (`ActivateDungeonGimmick`), code còn để tạm `Random.Shared.Next(20, 55) + flr / 2` và không truyền `trt`, nên bỏ sót `hasPowder` (Bột Tiên `妖精の粉`), `hasTool` (Dụng cụ tiên) và Trait — khác với `PickDungeonSpot` và `ActivateGimmick` ngoài Field.
+
+### 2. Thay Đổi Đã Áp Dụng
+- [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs#L891-L905): Tính `hasTool`, `hasPowder`, truyền `hasTool` vào `ResolveGatherRows(...)`, gọi `RollGatherQualityAndTrait(dArea, chosenRow, hasTool, hasPowder)`, cộng `flr / 2` (kẹp `1..100`), và truyền `trt: trt` vào `CreateInventoryItem(...)`.
+- [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs#L3891-L3903): Bổ sung test hồi quy **`10C-2`** kiểm tra `/explore/dungeon/item/Sprinkle` + `/explore/dungeon/gimmick/Activate` (`POS == 3001` tại `10001 1F`) bảo đảm rớt đồ `QTY >= 25`.
+
+### 3. Kết Quả Kiểm Chứng Tầng 1
+- `dotnet build tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-restore`: **`0 Warning(s), 0 Error(s)`** (giữ nguyên cửa sổ `AOPrivateServer.Launcher` `PID 4616`).
+- `AOPrivateServer.SmokeTest`: **`Summary: PASS=157, FAIL=0 (30.04s)`**, `CatchAllCount=0` (PASS `10C-2`).

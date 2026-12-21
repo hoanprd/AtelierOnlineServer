@@ -891,11 +891,16 @@ public sealed partial class PlayerStateService
             else
             {
                 // Breakable stone / gimmick drop from GatherArea stone pool
-                var rows = ResolveGatherRows(dArea, (int)AoSpotKind.Stone, useItemId > 0);
+                var hasTool = useItemId > 0;
+                var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
+                var rows = ResolveGatherRows(dArea, (int)AoSpotKind.Stone, hasTool);
                 var pairs = rows.Select(r => (r.ItemDf, r.Weight)).ToArray();
                 var itemDf = PickWeightedId(pairs, fallback: 10010002);
-                var qty = Math.Clamp(Random.Shared.Next(20, 55) + flr / 2, 1, 100);
-                var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2);
+                var chosenRow = rows.FirstOrDefault(r => r.ItemDf == itemDf)
+                    ?? (rows.Count > 0 ? rows[0] : new GatherDropRow(dArea, (int)AoSpotKind.Stone, AoGatherPoolMode.Normal, itemDf, 10, 0, 0, 0));
+                var (qty, trt) = RollGatherQualityAndTrait(dArea, chosenRow, hasTool, hasPowder);
+                qty = Math.Clamp(qty + flr / 2, 1, 100);
+                var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(item);
                 dropped.Add(item);

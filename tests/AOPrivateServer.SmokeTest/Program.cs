@@ -3891,6 +3891,16 @@ internal static class Program
                 var f1Enter = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10001, NO = 1 });
                 var dSpotPick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/spot/Pick", ses, new SpotPickRequest { PP = 1, US = 0 });
 
+                var dSprinkle = await PostAoAsync<ItemSprinkleResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/item/Sprinkle", ses, new FieldItemUseRequest { USE = [] });
+                var f1GimNo = f1Enter.API?.DGN?.GIM.FirstOrDefault(g => g.POS == 3001)?.NO ?? 0;
+                var f1GimAct = await PostAoAsync<GimmickActivateResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/gimmick/Activate", ses, new GimmickActivateRequest { GI = f1GimNo });
+                Check("10C-2 Dungeon breakable gimmick applies Fairy Powder quality bonus (QTY >= 25)",
+                    dSprinkle.ERR == 0 && !string.IsNullOrEmpty(dSprinkle.API?.EXPR)
+                    && f1GimAct.ERR == 0 && f1GimAct.API?.ACT == true
+                    && f1GimAct.INV_ADD?.RCK is { Count: >= 1 }
+                    && f1GimAct.INV_ADD.RCK.All(i => i.QTY >= 25),
+                    $"sprErr={dSprinkle.ERR}, gimNo={f1GimNo}, act={f1GimAct.API?.ACT}, qtys=[{string.Join(",", f1GimAct.INV_ADD?.RCK?.Select(i => i.QTY) ?? [])}]");
+
                 // WayPoint 6F: Info OPN=0/AET=0 -> Stamp -> Info OPN=1 -> DungeonInfo.WPT contains 6
                 var wpBefore = await PostAoAsync<DungeonFloorInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Info", ses, new DungeonFloorRequest { DF = 10001, NO = 6 });
                 var wpStamp = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Stamp", ses, new DungeonFloorRequest { DF = 10001, NO = 6 });
