@@ -1001,6 +1001,7 @@ public sealed partial class PlayerStateService
             }
 
             UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
+            SyncInventoryCounts(s.Inventory, s);
             SaveLocked(acc.Id, s);
             return (
                 new PresentReceiveData { PRD = prd, SORECE = 0 },

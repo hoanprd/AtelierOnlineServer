@@ -36,6 +36,7 @@ public sealed partial class PlayerStateService
 
         // Deliver today's login rewards 1:1 into Present Box (never emit empty arrays; protocol_pitfalls.md #24)
         var todayRewards = sheetRows.Where(r => r.DayCnt == nextDay).ToList();
+        var (_, knownWealthDfs) = GetWealthNameLookup();
         s.Presents ??= [];
         foreach (var r in todayRewards)
         {
@@ -46,7 +47,7 @@ public sealed partial class PlayerStateService
                     ID = ++s.NextItemId,
                     TTL = "ログインボーナス",
                     MSG = $"{nextDay}日目のログインボーナスです。",
-                    ICON = r.RewardDf,
+                    ICON = knownWealthDfs.Contains(r.RewardDf) ? r.RewardDf : 0,
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),
                     ITEM = null,
@@ -61,7 +62,7 @@ public sealed partial class PlayerStateService
                     ID = ++s.NextItemId,
                     TTL = "ログインボーナス",
                     MSG = $"{nextDay}日目のログインボーナスです。",
-                    ICON = r.RewardDf,
+                    ICON = 0, // PresentListItem.Init treats ICON != 0 strictly as wealth.json DF; 0 renders default gift box
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),
                     ITEM = [new PresentItemInfoData { DF = r.RewardDf, CNT = r.RewardCnt, QTY = Math.Max(1, r.RewardQty), TRT = r.RewardTrt }],

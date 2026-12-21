@@ -1030,12 +1030,19 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static bool NormalizePresentsLocked(PlayerGameState s)
+    private bool NormalizePresentsLocked(PlayerGameState s)
     {
         s.Presents ??= [];
+        if (s.Presents.Count == 0) return false;
+        var (_, knownWealthDfs) = GetWealthNameLookup();
         var changed = false;
         foreach (var p in s.Presents)
         {
+            if (p.ICON != 0 && !knownWealthDfs.Contains(p.ICON))
+            {
+                p.ICON = 0;
+                changed = true;
+            }
             if (!DateTime.TryParse(p.SND, out _))
             {
                 p.SND = NowJstString();

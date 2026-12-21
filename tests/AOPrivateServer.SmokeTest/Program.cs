@@ -3660,6 +3660,80 @@ internal static class Program
                 await appD.StopAsync();
                 SqliteConnection.ClearAllPools();
             }
+
+            // 9C-3: LoginBonus Day 3 Item (10510001) ICON==0 + NormalizePresentsLocked auto-repair of legacy ICON=itemDf + Receive RCK.CNT sync
+            var pntFixDb = Path.Combine(tempRoot, "present_icon_fix.db");
+            var (appPnt, _, baseUrlPnt, _) = await StartTestServerAsync(pntFixDb, repoConfigDir);
+            long pntPlayerId;
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anonSes = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var create = await PostAoAsync<TitleUserCreateResponse>(http, baseUrlPnt, "/aoserver/nat/api/title/user/Create", anonSes,
+                    new CreateUserRequest { GUID = "present-icon-fix-guid", PLAT = 2, CV = 31503 });
+                pntPlayerId = create.API!.USER.ID;
+                var initSes = new SessionData { ID = (int)pntPlayerId, CNT = 2, CV = 31503 };
+                _ = await PostAoAsync<HomeEnterResponse>(http, baseUrlPnt, "/aoserver/nat/api/home/Enter", initSes);
+            }
+            finally
+            {
+                await appPnt.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
+            int baseRckCount;
+            {
+                var dbMut = new PlayerDatabase(pntFixDb);
+                dbMut.MarkTutorialFinished(pntPlayerId, 44);
+                var st = JsonSerializer.Deserialize<PlayerGameState>(dbMut.GetStateJson(pntPlayerId))!;
+                st.ClearedQuestDfs.Add(100001001);
+                st.LoginBonus = new LoginBonusProgressState { LastClaimedJstDate = "2020-01-01", CurrentSheetId = 1, CurrentDayCnt = 2 };
+                st.Presents =
+                [
+                    new PresentInfoData
+                    {
+                        ID = 999991,
+                        TTL = "ログインボーナス",
+                        MSG = "Legacy corrupted ICON test",
+                        ICON = 10510001,
+                        EPR = "2099-12-31 23:59:59",
+                        SND = "2026-12-22 01:23:20",
+                        ITEM = [new PresentItemInfoData { DF = 10510001, CNT = 2, QTY = 50, TRT = 0 }],
+                        WTH = null,
+                        CHR = null
+                    }
+                ];
+                baseRckCount = st.Inventory.RCK?.Count ?? 0;
+                dbMut.SaveStateJson(pntPlayerId, JsonSerializer.Serialize(st));
+            }
+            var (appPnt2, ctxPnt2, baseUrlPnt2, _) = await StartTestServerAsync(pntFixDb, repoConfigDir, deleteExisting: false);
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var sesPnt = new SessionData { ID = (int)pntPlayerId, CNT = 2, CV = 31503 };
+                var homePnt = await PostAoAsync<HomeEnterResponse>(http, baseUrlPnt2, "/aoserver/nat/api/home/Enter", sesPnt);
+                var sumPnt = await PostAoAsync<ResponseDataCommon>(http, baseUrlPnt2, "/aoserver/nat/api/home/present/Summary", sesPnt);
+                var pntList = sumPnt.PNT?.LIST ?? [];
+                var day3Pnt = pntList.FirstOrDefault(p => p.ID != 999991 && p.TTL == "ログインボーナス");
+                var legacyPnt = pntList.FirstOrDefault(p => p.ID == 999991);
+                var recvAll = await PostAoAsync<PresentReceiveResponse>(http, baseUrlPnt2, "/aoserver/nat/api/home/present/Receive", sesPnt,
+                    new PresentReceiveRequest { LIST = [] });
+                var homeAfter = await PostAoAsync<HomeEnterResponse>(http, baseUrlPnt2, "/aoserver/nat/api/home/Enter", sesPnt);
+                var afterRck = homeAfter.INV?.RCK?.Count ?? 0;
+                var afterRckCnt = homeAfter.INV?.INFO?.RCK?.CNT ?? -1;
+                Check("9C-3 LoginBonus Day 3 Item ICON==0, legacy ICON=10510001 auto-repaired, Receive syncs RCK.CNT",
+                    homePnt.ERR == 0
+                    && day3Pnt is { ICON: 0, WTH: null, CHR: null } && day3Pnt.ITEM is [{ DF: 10510001, CNT: 2 }]
+                    && legacyPnt is { ICON: 0, WTH: null, CHR: null }
+                    && recvAll.ERR == 0 && recvAll.PNT?.CNT == 0
+                    && afterRck == baseRckCount + 4 && afterRckCnt == afterRck
+                    && ctxPnt2.CatchAllCount == 0,
+                    $"day3Icon={day3Pnt?.ICON}, legIcon={legacyPnt?.ICON}, rem={recvAll.PNT?.CNT}, rck={baseRckCount}->{afterRck}(CNT={afterRckCnt})");
+            }
+            finally
+            {
+                await appPnt2.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
         }
         finally
         {

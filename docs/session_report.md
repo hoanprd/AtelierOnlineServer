@@ -764,3 +764,28 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `p3_live_step2d.py` (**`AUDIT rc=0`**, `Logcat lines : 0`, `Frida Patch OK : True`): **UnityPy-cloned `maparea_106_003.dat` + `battlearea_1060001.dat` + `spawnlist_106_003.dat`** (`鏡界治定の道前`) render sạch **zero black screen, zero pink shaders**, filter đỏ/tím `MasterCameraFilterInfo` hoạt động, **`Lv70 鏡のレッドキャップ`** xuất hiện, mở lại `マップ` phản hồi mượt!
 - **Toàn vẹn `ao_private.db`:** `stop --restore-db` hoàn nguyên chính xác từng byte (`SHA-256 = 9D969B226512A06E3E5608B6ECB0DA33EC13F3963C38B63C20B3087D4A343D4F`), khôi phục `PlayerPrefs`, `0` tiến trình `AOPrivateServer`/`frida` sót lại.
 - **Git:** Chưa `git commit` / `git push` (nhánh `Develop`, baseline `a34b026`).
+
+---
+
+## 25. Bản Vá Nóng (2026-12-21) — Sửa Lỗi `PresentListItem.Init` NRE Khi Nhận Quà Item Login Bonus Ngày 3 (`ICON=10510001`)
+
+### 1. Nguyên Nhân Gốc Đã Xác Minh (`logcat` + `ao_private.db` + `exportAOJP.c`)
+- Trong `PresentListItem__Init`, mọi `info.ICON != 0` đều được client đưa thẳng vào `MasterWealth.Find(info.ICON)` **không kiểm tra `null`** (nếu `ICON == 0` thì dùng icon hộp quà mặc định `UIDefine.GetWealthIconPath(8)`).
+- Ngày 3 của [LoginBonus.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/LoginBonus.csv) phát **Item `10510001` (`妖精の粉×2`)**, nhưng [PlayerStateService.Economy.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Economy.cs#L64) lại gán `ICON = r.RewardDf` (`10510001` — không có trong `wealth.json`), gây `NullReferenceException` trong `PresentListItem.Init` → Hộp quà hiện rỗng & thoát ra làm đơ UI Học viện.
+
+### 2. Thay Đổi Đã Áp Dụng
+- [PlayerStateService.Economy.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Economy.cs#L37-L74): Nhánh `Item` luôn đặt **`ICON = 0`**; nhánh `Wealth` kiểm tra `knownWealthDfs.Contains(r.RewardDf) ? r.RewardDf : 0`.
+- [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs#L1033-L1072): `NormalizePresentsLocked` tự động sửa mọi present cũ có `ICON != 0 && !knownWealthDfs.Contains(p.ICON)` về `0` (cứu nguyên vẹn quà `ID=1536` `妖精の粉×2` trên save hiện tại của user).
+- [PlayerStateService.Quest.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Quest.cs#L1003): Gọi `SyncInventoryCounts(s.Inventory, s)` sau `ReceivePresents` để đồng bộ `RCK.CNT`.
+- [protocol_pitfalls.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/references/protocol_pitfalls.md): Bổ sung bẫy `#33`.
+- [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): Bổ sung test hồi quy **`9C-3`**.
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:** `dotnet build tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-restore` (`0 Warning(s), 0 Error(s)` — chưa rebuild `AOPrivateServer.Launcher` do cửa sổ Launcher `PID 4616` đang mở); `SmokeTest`: **`Summary: PASS=156, FAIL=0 (30.94s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `present_fix_clone.db` từ save hiện tại):**
+  - `pfix_02_present_open.png`: Hộp quà hiện rõ icon rương mặc định + **`ログインボーナス×2` / `3日目のログインボーナスです。` / `受取`** (`0` NRE).
+  - `pfix_03_present_claimed.png`: **`受け取りました。`** (`CNT: 1 → 0`).
+  - `pfix_04_rucksack_responsive.png` & `pfix_05_shop_responsive.png`: Quay lại Học viện mượt mà (KHÔNG đơ UI), `リュック` hiện **`所持数 29/100`** (`27 + 2`) kèm 2 lọ `妖精の粉` ngay đầu danh sách, `ショップ` mở bình thường.
+  - **`AO E2E AUDIT rc=0`** (`Logcat lines=0`, `0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK=True`).
+- **Toàn vẹn `ao_private.db`:** Khôi phục nguyên vẹn từng byte (`SHA-256 = 867BA1E22E7D303BDA0D832C8EE23F2FAE8EABA5C0843909B76FC20B79E2E35B`, `match=True`).
+- **Git:** Chưa `git commit` / `git push` (sau `b5b8304` trên `Develop`).
