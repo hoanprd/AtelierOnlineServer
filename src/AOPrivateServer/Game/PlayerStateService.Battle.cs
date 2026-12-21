@@ -515,6 +515,11 @@ public sealed partial class PlayerStateService
                 {
                     s.Stats.KillsByEnemyKind[eKind] = s.Stats.KillsByEnemyKind.GetValueOrDefault(eKind, 0) + 1;
                 }
+                if (killed.EnemyDf > 0)
+                {
+                    s.Stats.KillsByEnemyDf ??= [];
+                    s.Stats.KillsByEnemyDf[killed.EnemyDf] = s.Stats.KillsByEnemyDf.GetValueOrDefault(killed.EnemyDf, 0) + 1;
+                }
                 var perExp = hasEnemyMaster && em is not null && em.Spec.TryGetValue("EXP", out var expCurve)
                     ? Math.Max(1, expCurve.Eval(killed.Level))
                     : Math.Max(1, killed.Level);

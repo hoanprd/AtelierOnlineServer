@@ -1,0 +1,18 @@
+﻿//,AreaID,Name,UnlockMode,UnlockQuestDF,Enabled,LockedMessage,Note
+Gõ // hoặc # để ẩn dòng,Mã AreaID (areaInfo.json / mapInfo.json),Tên khu vực tham khảo,Chế độ mở khóa (AoAreaUnlockMode: None=0 / QuestCleared=1 / QuestOrderedOrCleared=2 / HardModeTitle=3),QuestDF điều kiện mở khóa (0=không yêu cầu quest),"1=bật cho phép vào khi đạt điều kiện, 0=chặn cứng Default-Deny",Thông báo POP tiếng Nhật hiển thị khi bị khóa,Ghi chú tiến độ / nguồn OG
+,1,オルビュース,None,0,1,,Khu vực khởi đầu (OG luôn mở)
+,99,チュートリアル,None,0,1,,Khu vực Tutorial (OG luôn mở)
+,10,妖精郷,QuestCleared,200003003,1,サイドクエスト「妖精郷へ2」クリア後に解放されます。,OG SpawnList_01_001 10011: 2\2\200003003
+,2,リブルム,QuestCleared,200006002,1,サイドクエスト「リブルム地方への渡し船2」クリア後に解放されます。,OG SpawnList_01_001 10009: Gimmick_Boat_Area01 (1\1\2) - Stage 3A
+,3,アーテリア,QuestCleared,100011003,1,メインクエスト第11章クリア後に解放されます。,OG SpawnList_02_103_Dun 20104: 2\2\100011003 (Chặng 3B)
+,5,エルレウム,QuestCleared,200016006,1,サイドクエスト「アーテリアの黒風6」クリア後に解放されます。,OG SpawnList_03_101_Dun: 2\2\200016006 (Chặng 3C)
+,6,フラーレス,QuestCleared,100033001,1,メインクエスト第33章「新たな旅立ち」進行後に解放されます。,OG SpawnList_01_001: 2\2\100033001 (Chặng 3D)
+,7,カヌス,QuestCleared,100038001,1,メインクエスト第38章開始後に解放されます。,OG SpawnList_02_003: 2\2\100038001 (Chặng 3D)
+,101,鏡界オルビュース,HardModeTitle,0,1,メインクエスト第31章クリアで鏡界が解放されます。,HardModeUnlockChapter=31 (Chặng 3E)
+,102,鏡界リブルム,HardModeTitle,0,1,メインクエスト第31章クリアで鏡界が解放されます。,HardModeUnlockChapter=31 (Chặng 3E)
+,106,鏡界フラーレス,HardModeTitle,0,1,メインクエスト第31章クリアで鏡界が解放されます。,HardModeUnlockChapter=31 (Chặng 3E - UnityPy clone 5A-A)
+,107,鏡界カヌス,HardModeTitle,0,1,メインクエスト第31章クリアで鏡界が解放されます。,HardModeUnlockChapter=31 (Chặng 3E - UnityPy clone 5A-A)
+,4,デバッグエリア4,None,0,0,このエリアはまだ解放されていません。,"Debug area (0 quests, bDebug=1)"
+,8,未実装エリア8,None,0,0,このエリアはまだ解放されていません。,Unused / Debug area
+,9,未実装エリア9,None,0,0,このエリアはまだ解放されていません。,Unused / Debug area
+,90,降臨バトル,None,0,0,降臨バトルは今後実装予定です。,GĐ 4 Advent Battle

@@ -13,6 +13,7 @@ public sealed class PlayerQuestStats
     public int TotalGatherCount { get; set; }
     public int TotalAlchemyCount { get; set; }
     public Dictionary<int, int> KillsByEnemyKind { get; set; } = [];
+    public Dictionary<int, int> KillsByEnemyDf { get; set; } = [];
 }
 
 public sealed class DailyMissionProgressState
@@ -191,6 +192,7 @@ public sealed partial class PlayerStateService
     private Dictionary<int, string>? _wealthNameLookupCache;
     private HashSet<int>? _knownWealthDfsCache;
     private Dictionary<int, (int ReturnArea, int MaxFloor)>? _dungeonMasterLookupCache;
+    private (Dictionary<int, List<int>> GroundStagesByArea, Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)> FieldDungeonStageMap)? _mapInfoLookupCache;
     private MasterQuestCatalog? _masterQuestCatalog;
     private MasterRecipeCatalog? _masterRecipeCatalog;
 
@@ -236,6 +238,7 @@ public sealed partial class PlayerStateService
             _wealthNameLookupCache = null;
             _knownWealthDfsCache = null;
             _dungeonMasterLookupCache = null;
+            _mapInfoLookupCache = null;
             _masterQuestCatalog = null;
             _masterRecipeCatalog = null;
             _charaMasterLookup = null;
@@ -459,6 +462,62 @@ public sealed partial class PlayerStateService
             map[d.DungeonId] = (d.ReturnArea, d.MaxFloor);
         }
         return map;
+    }
+
+    private (Dictionary<int, List<int>> GroundStagesByArea, Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)> FieldDungeonStageMap) GetMapInfoLookup()
+    {
+        lock (_masterLock)
+        {
+            return _mapInfoLookupCache ??= LoadMapInfoLookup();
+        }
+    }
+
+    private (Dictionary<int, List<int>> GroundStagesByArea, Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)> FieldDungeonStageMap) LoadMapInfoLookup()
+    {
+        var groundStages = new Dictionary<int, List<int>>();
+        var dunStages = new Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)>();
+        var path = MasterFile("mapInfo.json");
+        if (File.Exists(path))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var el in prop.Value.EnumerateArray())
+                    {
+                        var areaId = el.TryGetProperty("iAreaID", out var aEl) && aEl.TryGetInt32(out var av) ? av : 0;
+                        var stageId = el.TryGetProperty("iStageID", out var sEl) && sEl.TryGetInt32(out var sv) ? sv : 0;
+                        var dunId = el.TryGetProperty("iDungeonID", out var dEl) && dEl.TryGetInt32(out var dv) ? dv : 0;
+                        var dunFlr = el.TryGetProperty("iDungeonFloor", out var fEl) && fEl.TryGetInt32(out var fv) ? fv : 0;
+                        if (areaId <= 0 || stageId <= 0) continue;
+
+                        if (dunId == 0)
+                        {
+                            if (!groundStages.TryGetValue(areaId, out var list))
+                            {
+                                list = [];
+                                groundStages[areaId] = list;
+                            }
+                            if (!list.Contains(stageId)) list.Add(stageId);
+                        }
+                        else if (dunId > 0)
+                        {
+                            var flrKey = dunFlr > 0 ? dunFlr : 1;
+                            dunStages.TryAdd((dunId, flrKey), (areaId, stageId));
+                        }
+                    }
+                    break;
+                }
+            }
+            catch { }
+        }
+        foreach (var list in groundStages.Values)
+        {
+            list.Sort();
+        }
+        return (groundStages, dunStages);
     }
 
     private (Dictionary<int, ItemMasterData> ByDf, Dictionary<string, int> NameToDf) GetItemMasterLookup()
@@ -1036,6 +1095,7 @@ public sealed partial class PlayerStateService
                     loaded.AppliedMigrations ??= [];
                     loaded.Stats ??= new();
                     loaded.Stats.KillsByEnemyKind ??= [];
+                    loaded.Stats.KillsByEnemyDf ??= [];
                     loaded.DailyMission ??= new();
                     loaded.DailyMission.ProgressByNo ??= [];
                     loaded.TreasureSlots ??= [];

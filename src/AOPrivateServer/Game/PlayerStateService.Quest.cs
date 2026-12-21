@@ -70,10 +70,7 @@ public sealed partial class PlayerStateService
         var catalog = GetMasterQuestCatalog();
         var policy = Config.QuestChapterPolicy;
         var byDf = s.Quests.ToDictionary(q => q.DF);
-        if (s.ClearedQuestDfs.Contains(200003003))
-        {
-            EnsureArea10UnlockedLocked(s);
-        }
+        SyncUnlockedAreasLocked(s);
 
         QuestDetailData? UpsertQuest(MasterQuestEntry m, int targetStt, int targetStp)
         {
@@ -250,6 +247,65 @@ public sealed partial class PlayerStateService
             }
         }
 
+        // 5. Mirror Story & Mirror Rematches (EVENT = 28: 800028001..800028120 linear, 800028988..998 via SideQuestPrerequisite.csv)
+        var hardUnlocked = GetHighestClearedMainChapterLocked(s) >= policy.HardModeUnlockChapter;
+        if (hardUnlocked)
+        {
+            foreach (var m in catalog.AllQuests
+                .Where(q => q.Event == 28 && !q.Invisible)
+                .OrderBy(q => q.Df))
+            {
+                var prevOk = m.PrevQuestDf <= 0 || s.ClearedQuestDfs.Contains(m.PrevQuestDf);
+                var sideReqsOk = !Config.SideQuestPrerequisites.TryGetValue(m.Df, out var extraReqs)
+                    || extraReqs.All(reqDf => reqDf <= 0 || s.ClearedQuestDfs.Contains(reqDf));
+                var degreesOk = m.Unlocks.All(u => IsDegreeSatisfiedLocked(s, u.DegreeDf, u.Step));
+                var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
+                if (!prevOk || !sideReqsOk || !degreesOk || !onlineOk)
+                {
+                    PruneIfLockedOrderable(m.Df);
+                    continue;
+                }
+                UpsertQuest(m, (int)AoQuestState.Orderable, (int)AoQuestStep.BeforeOrder);
+            }
+        }
+        else
+        {
+            foreach (var mDf in s.Quests
+                .Where(q => catalog.QuestsByDf.TryGetValue(q.DF, out var mm) && mm.Event == 28 && q.STT == (int)AoQuestState.Orderable && q.CC == 0)
+                .Select(q => q.DF)
+                .ToList())
+            {
+                PruneIfLockedOrderable(mDf);
+            }
+        }
+
+        // 6. Extra Quests (GROUP = Extra, 850001001..850003001; exclude debug entries without >= 850001000)
+        if (hardUnlocked)
+        {
+            foreach (var m in catalog.AllQuests
+                .Where(q => q.Group == (int)AoQuestGroup.Extra && !q.Invisible && q.Df >= 850001000 && catalog.ExtraByQuestDf.ContainsKey(q.Df))
+                .OrderBy(q => q.Df))
+            {
+                var onlineOk = !IsOnlineOnlyBlockedLocked(m, policy);
+                if (!onlineOk)
+                {
+                    PruneIfLockedOrderable(m.Df);
+                    continue;
+                }
+                UpsertQuest(m, (int)AoQuestState.Orderable, (int)AoQuestStep.BeforeOrder);
+            }
+        }
+        else
+        {
+            foreach (var eDf in s.Quests
+                .Where(q => q.DF >= 850001000 && q.DF < 860000000 && q.STT == (int)AoQuestState.Orderable && q.CC == 0)
+                .Select(q => q.DF)
+                .ToList())
+            {
+                PruneIfLockedOrderable(eDf);
+            }
+        }
+
         return delta;
     }
 
@@ -261,7 +317,9 @@ public sealed partial class PlayerStateService
     }
 
     private bool IsRepeatableQuestLocked(int questDf) =>
-        Config.CommissionPool.Any(c => c.QuestDf == questDf && c.Repeatable && c.Enabled);
+        (questDf >= 800028988 && questDf <= 800028998)
+        || (questDf >= 850001000 && questDf < 860000000)
+        || Config.CommissionPool.Any(c => c.QuestDf == questDf && c.Repeatable && c.Enabled);
 
     private int GetQuestGroupLocked(int questDf)
     {
@@ -301,7 +359,8 @@ public sealed partial class PlayerStateService
         PlayerGameState s,
         QuestDetailData q,
         List<InventoryInfoData>? invAddItems,
-        out bool partyChanged)
+        out bool partyChanged,
+        int? extraKeyCharaTier = null)
     {
         partyChanged = false;
         var changed = new List<QuestDetailData>();
@@ -324,10 +383,23 @@ public sealed partial class PlayerStateService
             {
                 foreach (var r in master.RewardItems)
                 {
-                    var n = Math.Max(1, r.Cnt);
+                    var rDf = r.Df;
+                    var rCnt = r.Cnt;
+                    var rQty = r.Qty;
+                    var rTrt = r.Trt;
+                    if (extraKeyCharaTier.HasValue && r.ExtraTiers is { Length: > 0 })
+                    {
+                        var tier = r.ExtraTiers[Math.Clamp(extraKeyCharaTier.Value, 0, r.ExtraTiers.Length - 1)];
+                        if (tier.Df <= 0 || tier.Cnt <= 0) continue;
+                        rDf = tier.Df;
+                        rCnt = tier.Cnt;
+                        rQty = tier.Qty;
+                        rTrt = tier.Trt;
+                    }
+                    var n = Math.Max(1, rCnt);
                     for (var i = 0; i < n; i++)
                     {
-                        var item = CreateInventoryItem(++s.NextItemId, r.Df, GetItemCategory(r.Df), qty: Math.Max(1, r.Qty), plc: 2, trt: r.Trt);
+                        var item = CreateInventoryItem(++s.NextItemId, rDf, GetItemCategory(rDf), qty: Math.Max(1, rQty), plc: 2, trt: rTrt);
                         s.Inventory.RCK.Add(item);
                         invAddItems?.Add(item);
                     }
@@ -348,10 +420,7 @@ public sealed partial class PlayerStateService
                 SyncInventoryCounts(s.Inventory);
             }
 
-            if (q.DF == 200003003 || s.ClearedQuestDfs.Contains(200003003))
-            {
-                EnsureArea10UnlockedLocked(s);
-            }
+            SyncUnlockedAreasLocked(s);
 
             // Ch.5 Clear (100005005): natural コンテナ (Flag 57) unlock + one-time starter ticket gift into Present Box
             if (q.DF == 100005005)
@@ -799,15 +868,16 @@ public sealed partial class PlayerStateService
             var changed = new List<QuestDetailData>();
             var partyChanged = false;
 
+            var tier = Math.Clamp(keyCharaNum, 0, 4);
             if (q is not null)
             {
-                changed = CompleteQuestLocked(acc, s, q, invAddItems, out partyChanged);
+                changed = CompleteQuestLocked(acc, s, q, invAddItems, out partyChanged, extraKeyCharaTier: tier);
             }
             else if (GetMasterQuestCatalog().QuestsByDf.TryGetValue(questDf, out var m))
             {
                 var detail = MasterQuestCatalog.BuildQuestDetail(m, (int)AoQuestState.Ordering, (int)AoQuestStep.TryTarget);
                 s.Quests.Add(detail);
-                changed = CompleteQuestLocked(acc, s, detail, invAddItems, out partyChanged);
+                changed = CompleteQuestLocked(acc, s, detail, invAddItems, out partyChanged, extraKeyCharaTier: tier);
             }
 
             SaveLocked(acc.Id, s);
@@ -952,17 +1022,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static void EnsureArea10UnlockedLocked(PlayerGameState s)
-    {
-        s.UnlockedFlags[200003003] = 1;
-
-        var areas = (s.Areas.LIST ?? []).ToList();
-        if (!areas.Any(a => a.DF == 10))
-        {
-            areas.Add(new UnlockAreaInfoData { DF = 10 });
-            s.Areas.LIST = [.. areas];
-        }
-    }
+    private void EnsureArea10UnlockedLocked(PlayerGameState s) => SyncUnlockedAreasLocked(s);
 
     #endregion
 }

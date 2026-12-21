@@ -144,9 +144,12 @@ public sealed partial class PlayerStateService
             {
                 foreach (var t in qTemplates)
                 {
-                    if (!activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
+                    var qSp = Config.QuestEnemySpawns.FirstOrDefault(sp =>
+                        sp.AreaId == key && sp.DungeonId == 0 && (sp.SpotPosId == t.NO || sp.QuestDf == t.NO));
+                    var effDf = qSp is { EnemyDf: > 0 } ? qSp.EnemyDf : t.DF;
+                    if (!activeEnemyDfs.Contains(effDf) && !activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
                     if (ensList.Any(x => x.NO == t.NO)) continue;
-                    var lv = ResolveQuestEnemyLevel(key, t.NO, t.DF, t.LV.ToString());
+                    var lv = qSp is { Level: > 0 } ? Math.Clamp(qSp.Level, 1, 99) : ResolveQuestEnemyLevel(key, t.NO, effDf, t.LV.ToString());
                     ensList.Add(new EnemySpotData
                     {
                         NO = t.NO,
@@ -154,7 +157,7 @@ public sealed partial class PlayerStateService
                         OC_00 = t.OC_00, OC_02 = t.OC_02, OC_04 = t.OC_04, OC_06 = t.OC_06, OC_08 = t.OC_08, OC_10 = t.OC_10,
                         OC_12 = t.OC_12, OC_14 = t.OC_14, OC_16 = t.OC_16, OC_18 = t.OC_18, OC_20 = t.OC_20, OC_22 = t.OC_22,
                         WEA_FIN = t.WEA_FIN, WEA_CLO = t.WEA_CLO, WEA_RAI = t.WEA_RAI, WEA_SNO = t.WEA_SNO, WEA_AFR = t.WEA_AFR,
-                        DF = t.DF,
+                        DF = effDf,
                         LV = lv,
                         RP = t.RP,
                         KILL = fs is not null && fs.KilledEnemies.Contains(t.NO) ? 1 : 0
@@ -165,13 +168,31 @@ public sealed partial class PlayerStateService
             foreach (var sp in Config.QuestEnemySpawns)
             {
                 if (sp.AreaId != key) continue;
-                // FieldDungeon ticket quests (100002/100003) & PartsDungeon bosses stay inside dungeon instances
-                if (sp.QuestDf is >= 900000013 and <= 900000042) continue;
-                if (sp.QuestDf is 100004005 or 100005004 or 200004005 or 400004001 or 400005001) continue;
+                // Dungeon-scoped quest enemies stay inside their PartsProcedural / FieldDungeon instances.
+                if (sp.DungeonId > 0) continue;
                 if (!activeQuestDfs.Contains(sp.QuestDf) && !activeEnemyDfs.Contains(sp.EnemyDf)) continue;
                 var spotPos = sp.SpotPosId > 0 ? sp.SpotPosId : (sp.QuestDf > 0 ? sp.QuestDf : sp.EnemyDf);
-                if (spotPos <= 0 || ensList.Any(x => x.NO == spotPos)) continue;
+                if (spotPos <= 0) continue;
                 var lv = sp.Level > 0 ? Math.Clamp(sp.Level, 1, 99) : ResolveQuestEnemyLevel(key, spotPos, sp.EnemyDf, null);
+                var existingIdx = ensList.FindIndex(x => x.NO == spotPos);
+                if (existingIdx >= 0)
+                {
+                    if (ensList[existingIdx].DF == sp.EnemyDf) continue;
+                    // Replace matching normal field spawner (e.g. SpawnList_02_002 POS=1..5 for 200008002 / 200010010).
+                    ensList[existingIdx] = new EnemySpotData
+                    {
+                        NO = spotPos,
+                        POS = spotPos,
+                        OC_00 = 1, OC_02 = 1, OC_04 = 1, OC_06 = 1, OC_08 = 1, OC_10 = 1,
+                        OC_12 = 1, OC_14 = 1, OC_16 = 1, OC_18 = 1, OC_20 = 1, OC_22 = 1,
+                        WEA_FIN = 1, WEA_CLO = 1, WEA_RAI = 1, WEA_SNO = 1, WEA_AFR = 1,
+                        DF = sp.EnemyDf,
+                        LV = lv,
+                        RP = string.Empty,
+                        KILL = fs is not null && fs.KilledEnemies.Contains(spotPos) ? 1 : 0
+                    };
+                    continue;
+                }
                 ensList.Add(new EnemySpotData
                 {
                     NO = spotPos,
@@ -197,15 +218,22 @@ public sealed partial class PlayerStateService
         };
     }
 
-    private int ResolveEnemyDf(int pos, int eKind, int sub)
+    private int ResolveEnemyDf(int pos, int eKind, int sub, int areaId = 0)
     {
         var (validDfs, byKindCat, byKind, _) = GetEnemyLookup();
         if (pos >= 1_000_000 && validDfs.Contains(pos)) return pos;
         var simpleDf = eKind * 100 + sub;
-        if (validDfs.Contains(simpleDf)) return simpleDf;
-        if (byKindCat.TryGetValue((eKind, sub), out var kcDf)) return kcDf;
-        if (byKind.TryGetValue(eKind, out var kDf)) return kDf;
-        return validDfs.Contains(3101) || validDfs.Count == 0 ? 3101 : simpleDf;
+        int baseDf;
+        if (validDfs.Contains(simpleDf)) baseDf = simpleDf;
+        else if (byKindCat.TryGetValue((eKind, sub), out var kcDf)) baseDf = kcDf;
+        else if (byKind.TryGetValue(eKind, out var kDf)) baseDf = kDf;
+        else baseDf = validDfs.Contains(3101) || validDfs.Count == 0 ? 3101 : simpleDf;
+
+        if (areaId >= 100 && baseDf > 0 && baseDf < 1_000_000 && validDfs.Contains(1_000_000 + baseDf))
+        {
+            return 1_000_000 + baseDf;
+        }
+        return baseDf;
     }
 
     private FieldEnemyZoneRow? FindMatchingEnemyZone(int areaId, int spotNo, int enemyDf)
@@ -297,13 +325,34 @@ public sealed partial class PlayerStateService
 
     private static int[] ResolveWeatherMaskArray(string weatherBitsStr)
     {
-        if (!string.IsNullOrEmpty(weatherBitsStr) && weatherBitsStr.Length >= 5)
+        // Verified in exportAOJP.c SpotBase__GetWeatherArray:
+        //   WEA_FIN -> res[0] (Sun), WEA_RAI -> res[1] (Rain), WEA_AFR -> res[2] (AfterRain), WEA_SNO -> res[3] (Snow).
+        // SpawnList segs[4] order: [Sun(0), Rain(1), AfterRain(2), Snow(3), Wind(4)].
+        // Returned array maps to [WEA_FIN, WEA_CLO, WEA_RAI, WEA_SNO, WEA_AFR].
+        if (!string.IsNullOrEmpty(weatherBitsStr) && weatherBitsStr.Length >= 4)
         {
-            var w = new int[5];
-            for (var i = 0; i < 5; i++) w[i] = weatherBitsStr[i] == '1' ? 1 : 0;
-            if (w.Any(x => x == 1)) return w;
+            var sun = weatherBitsStr[0] == '1' ? 1 : 0;
+            var rain = weatherBitsStr[1] == '1' ? 1 : 0;
+            var afr = weatherBitsStr[2] == '1' ? 1 : 0;
+            var snow = weatherBitsStr[3] == '1' ? 1 : 0;
+            if (sun == 1 || rain == 1 || afr == 1 || snow == 1)
+            {
+                return [sun, sun, rain, snow, afr];
+            }
         }
         return [1, 1, 1, 1, 1];
+    }
+
+    private (int Fin, int Clo, int Rai, int Sno, int Afr) ResolvePickupWeather(int areaId, int spotKind)
+    {
+        var rule = Config.SpotWeatherRules.FirstOrDefault(r => r.AreaId == areaId && r.SpotKind == spotKind)
+            ?? Config.SpotWeatherRules.FirstOrDefault(r => r.AreaId == 0 && r.SpotKind == spotKind);
+        if (rule is null) return (1, 1, 1, 1, 1);
+        var fin = rule.Sun ? 1 : 0;
+        var rai = rule.Rain ? 1 : 0;
+        var afr = rule.AfterRain ? 1 : 0;
+        var sno = rule.Snow ? 1 : 0;
+        return (fin, fin, rai, sno, afr);
     }
 
     private GatherToolRuleRow? FindSpotToolRule(int areaId, int spotKind) =>
@@ -325,10 +374,26 @@ public sealed partial class PlayerStateService
 
     private IEnumerable<string> LoadEffectiveSpawnLines(int areaId)
     {
-        var path = Path.Combine(_spawnListDir, $"SpawnList_{areaId:D2}_001.txt");
-        var lines = File.Exists(path)
-            ? File.ReadAllLines(path).ToList()
-            : [];
+        var lines = new List<string>();
+        var stages = GetMapInfoLookup().GroundStagesByArea.TryGetValue(areaId, out var foundStages) && foundStages.Count > 0
+            ? foundStages
+            : [1];
+        foreach (var stageId in stages)
+        {
+            var path = Path.Combine(_spawnListDir, $"SpawnList_{areaId:D2}_{stageId:D3}.txt");
+            if (File.Exists(path))
+            {
+                lines.AddRange(File.ReadAllText(path).Split('\n'));
+            }
+        }
+        if (lines.Count == 0)
+        {
+            var fallbackPath = Path.Combine(_spawnListDir, $"SpawnList_{areaId:D2}_001.txt");
+            if (File.Exists(fallbackPath))
+            {
+                lines.AddRange(File.ReadAllText(fallbackPath).Split('\n'));
+            }
+        }
 
         var overrides = Config.SpawnListOverrides.Where(o => o.AreaId == areaId).ToList();
         if (overrides.Count == 0)
@@ -387,7 +452,7 @@ public sealed partial class PlayerStateService
         var ens = new List<EnemySpotData>();
         var questEns = new List<EnemySpotData>();
         var npc = new List<NpcSpotData>();
-        var seenPos = new HashSet<int>();
+        var seenSpotKey = new HashSet<(int SpotType, int Pos)>();
         var disabledEnemies = Config.FieldEnemyZones
             .Where(z => z.AreaId == areaId && z.Disabled && z.EnemyDf > 0)
             .Select(z => z.EnemyDf)
@@ -401,7 +466,7 @@ public sealed partial class PlayerStateService
             if (cols.Length < 10) continue;
             if (!int.TryParse(cols[0].Trim(), out var pos)) continue;
             if (!int.TryParse(cols[1].Trim(), out var spotType)) continue;
-            if (!seenPos.Add(pos)) continue;
+            if (!seenSpotKey.Add((spotType, pos))) continue;
 
             var meta = cols[9].Trim();
             switch (spotType)
@@ -410,11 +475,17 @@ public sealed partial class PlayerStateService
                 {
                     var segs = meta.Split('/');
                     var kind = segs.Length > 0 && int.TryParse(segs[0], out var kv) ? kv : 2;
+                    var (wFin, wClo, wRai, wSno, wAfr) = ResolvePickupWeather(areaId, kind);
                     _spotKinds[(areaId, pos)] = kind;
                     spt.Add(new PickupSpotData
                     {
                         NO = pos,
                         POS = pos,
+                        WEA_FIN = wFin,
+                        WEA_CLO = wClo,
+                        WEA_RAI = wRai,
+                        WEA_SNO = wSno,
+                        WEA_AFR = wAfr,
                         ICON = string.Empty,
                         TL = ResolveSpotTools(areaId, kind),
                         PK = string.Empty
@@ -429,7 +500,17 @@ public sealed partial class PlayerStateService
                     var isQuestOnly = pos >= 100_000_000 || (segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0);
                     var eKind = segs.Length > 0 && int.TryParse(segs[0], out var ek) ? ek : 31;
                     var sub = segs.Length > 1 && int.TryParse(segs[1], out var sb) ? sb : 1;
-                    var df = ResolveEnemyDf(pos, eKind, sub);
+                    int df;
+                    if (isQuestOnly)
+                    {
+                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x =>
+                            x.AreaId == areaId && x.DungeonId == 0 && (x.SpotPosId == pos || x.QuestDf == pos));
+                        df = qSp is { EnemyDf: > 0 } ? qSp.EnemyDf : ResolveEnemyDf(pos, eKind, sub, areaId);
+                    }
+                    else
+                    {
+                        df = ResolveEnemyDf(pos, eKind, sub, areaId);
+                    }
                     if (!isQuestOnly)
                     {
                         var ovZone = Config.FieldEnemyZones
@@ -538,6 +619,91 @@ public sealed partial class PlayerStateService
         };
     }
 
+    public (bool Allowed, int Err, List<PopupInfoData>? Pop, string Reason) TryCheckAreaAccess(PlayerAccount acc, int areaId)
+    {
+        lock (_lock)
+        {
+            var s = GetOrLoadLocked(acc);
+            return EvaluateAreaAccessLocked(s, areaId);
+        }
+    }
+
+    private (bool Allowed, int Err, List<PopupInfoData>? Pop, string Reason) EvaluateAreaAccessLocked(PlayerGameState s, int areaId)
+    {
+        if (areaId is 1 or 99) return (true, 0, null, "Allowed");
+        if (!Config.AreaUnlockRules.TryGetValue(areaId, out var rule))
+        {
+            return (
+                false,
+                1,
+                [new PopupInfoData { TYPE = 1, CAP = "エリア", MSG = "このエリアはまだ解放されていません（現在準備中）。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                "Unlisted");
+        }
+        if (!rule.Enabled)
+        {
+            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "エリア";
+            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? rule.LockedMessage : "このエリアはまだ解放されていません。";
+            return (
+                false,
+                1,
+                [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                "Disabled");
+        }
+
+        var alreadyInList = s.Areas.LIST?.Any(a => a.DF == areaId) ?? false;
+        var unlocked = rule.UnlockMode switch
+        {
+            AoAreaUnlockMode.None => true,
+            AoAreaUnlockMode.QuestCleared => alreadyInList || EvaluateQuestUnlockLocked(s, rule.UnlockQuestDf, AoDungeonUnlockMode.QuestCleared),
+            AoAreaUnlockMode.QuestOrderedOrCleared => alreadyInList || EvaluateQuestUnlockLocked(s, rule.UnlockQuestDf, AoDungeonUnlockMode.QuestOrderedOrCleared),
+            AoAreaUnlockMode.HardModeTitle => GetHighestClearedMainChapterLocked(s) >= Config.QuestChapterPolicy.HardModeUnlockChapter,
+            _ => false
+        };
+
+        if (!unlocked)
+        {
+            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "エリア";
+            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? rule.LockedMessage : "条件を満たしていないため進入できません。";
+            return (
+                false,
+                1,
+                [new PopupInfoData { TYPE = 1, CAP = cap, MSG = msg, BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                "Locked");
+        }
+
+        return (true, 0, null, "Allowed");
+    }
+
+    private bool SyncUnlockedAreasLocked(PlayerGameState s)
+    {
+        var changed = false;
+        var areas = (s.Areas.LIST ?? []).ToList();
+        foreach (var rule in Config.AreaUnlockRules.Values)
+        {
+            if (!rule.Enabled) continue;
+            var questOk = rule.UnlockMode switch
+            {
+                AoAreaUnlockMode.QuestCleared => rule.UnlockQuestDf > 0 && s.ClearedQuestDfs.Contains(rule.UnlockQuestDf),
+                AoAreaUnlockMode.QuestOrderedOrCleared => rule.UnlockQuestDf > 0 && EvaluateQuestUnlockLocked(s, rule.UnlockQuestDf, AoDungeonUnlockMode.QuestOrderedOrCleared),
+                AoAreaUnlockMode.HardModeTitle => GetHighestClearedMainChapterLocked(s) >= Config.QuestChapterPolicy.HardModeUnlockChapter,
+                _ => false
+            };
+            if (!questOk) continue;
+            if (rule.UnlockQuestDf > 0 && s.ClearedQuestDfs.Contains(rule.UnlockQuestDf) && s.UnlockedFlags.GetValueOrDefault(rule.UnlockQuestDf, 0) <= 0)
+            {
+                s.UnlockedFlags[rule.UnlockQuestDf] = 1;
+                changed = true;
+            }
+            if (!areas.Any(a => a.DF == rule.AreaId))
+            {
+                areas.Add(new UnlockAreaInfoData { DF = rule.AreaId });
+                changed = true;
+            }
+        }
+        if (changed) s.Areas.LIST = [.. areas];
+        return changed;
+    }
+
     public (FieldDataPayload Field, QuestSummaryData? QuestDelta, UnlockAreaListData Areas) OnEnterField(
         PlayerAccount acc,
         int areaId,
@@ -553,11 +719,14 @@ public sealed partial class PlayerStateService
                 _fieldSessions.TryAdd((acc.Id, targetArea), new FieldSessionState());
             }
 
-            var areas = (s.Areas.LIST ?? []).ToList();
-            if (!areas.Any(a => a.DF == targetArea))
+            if (EvaluateAreaAccessLocked(s, targetArea).Allowed)
             {
-                areas.Add(new UnlockAreaInfoData { DF = targetArea });
-                s.Areas.LIST = [.. areas];
+                var areas = (s.Areas.LIST ?? []).ToList();
+                if (!areas.Any(a => a.DF == targetArea))
+                {
+                    areas.Add(new UnlockAreaInfoData { DF = targetArea });
+                    s.Areas.LIST = [.. areas];
+                }
             }
 
             var changedQuests = new List<QuestDetailData>();

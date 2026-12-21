@@ -244,6 +244,7 @@ public static class QuestAndPartyEndpoints
             });
         }
         app.MapPost("/aoserver/nat/api/explore/field/quest2/Extra/Finish", HandleExtraQuestFinish);
+        app.MapPost("/aoserver/nat/api/explore/dungeon/quest2/Extra/Finish", HandleExtraQuestFinish);
         app.MapPost("/aoserver/nat/api/home/quest2/Extra/Finish", HandleExtraQuestFinish);
 
         app.MapPost("/aoserver/nat/api/home/quest2/Departure", async (HttpRequest req) =>

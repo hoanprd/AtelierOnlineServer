@@ -73,6 +73,7 @@ VALID_ONLY_GROUPS = (
     "spawn99",
     "map99",
     "spawn01",
+    "spawnlist_jp",
     "map01",
     "townmap01",
     "townmap",
@@ -80,6 +81,7 @@ VALID_ONLY_GROUPS = (
     "voice",
     "bgm",
     "icon",
+    "mirror_clone",
 )
 
 
@@ -847,7 +849,7 @@ def build_spawnlist_99(
     lower_dat = rel_dat.lower()
     out_name = md5_hex(rel_dat)
 
-    spawn_txt = spawn99_path.read_text(encoding="utf-8")
+    spawn_txt = spawn99_path.read_bytes().decode("utf-8-sig")
     # Ensure OG wooden fence (MapArea_02_middle_005_saku) blocks the south stone path during Tutorial
     fence_line = r"100033001,6,-80,0,-120,0,180,0,0\0,\Game/Field/Spawn/MapArea_02_middle_005_saku"
     if "MapArea_02_middle_005_saku" not in spawn_txt:
@@ -1447,6 +1449,70 @@ def build_spawnlist_01_001(
         "required": 0,
     }
     print(f"  SpawnList_01_001.dat built: removed {removed} Dungeonenter_10002 lines")
+
+
+def build_spawnlist_jp_bundles(
+    cache_dir: Path,
+    spawn_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> int:
+    """Packs missing Game/Field/MapArea/Data/spawnlist_*.dat bundles directly from JP unpack SpawnList_*.txt."""
+    tpl_path = cache_dir / md5_hex("Game/Field/MapArea/Data/spawnlist_01_001.dat")
+    if not tpl_path.exists():
+        raise FileNotFoundError(f"Missing SpawnList template bundle: {tpl_path}")
+    if not spawn_dir.exists():
+        print(f"  [WARN] Missing JP SpawnList dir: {spawn_dir}")
+        return 0
+    tpl_bytes = tpl_path.read_bytes()
+    src_map = {p.stem.lower(): p for p in spawn_dir.glob("SpawnList_*.txt")}
+    built = 0
+
+    for vl_path in sorted(vl_all_paths.values()):
+        vl_low = vl_path.lower()
+        if not vl_low.startswith("game/field/maparea/data/spawnlist_"):
+            continue
+        stem_low = vl_low.rsplit("/", 1)[-1]
+        if stem_low in ("spawnlist_01_001", "spawnlist_99_001"):
+            continue
+        rel_dat = f"{vl_path}.dat"
+        out_name = md5_hex(rel_dat)
+        if (cache_dir / out_name).exists():
+            continue
+        src_txt = src_map.get(stem_low)
+        if src_txt is None:
+            continue
+
+        lower_dat = rel_dat.lower()
+        asset_container = f"assets/assetbundles/{vl_low}.txt"
+        spawn_txt = src_txt.read_bytes().decode("utf-8-sig")
+        env = UnityPy.load(tpl_bytes)
+        for obj in env.objects:
+            if obj.type.name == "TextAsset":
+                d = obj.read()
+                d.m_Name = src_txt.stem
+                d.m_Script = spawn_txt
+                d.save()
+            elif obj.type.name == "AssetBundle":
+                ab = obj.read_typetree()
+                ab["m_Name"] = lower_dat
+                ab["m_AssetBundleName"] = lower_dat
+                ab["m_Container"] = [[asset_container, pair[1]] for pair in ab["m_Container"]]
+                obj.save_typetree(ab)
+
+        rename_single_cab(env, lower_dat)
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[vl_path] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        built += 1
+    return built
 
 
 def build_maparea_01_001(
@@ -2503,6 +2569,133 @@ def _collect_ch12_quest_adv_folders(master_quest_json: Path) -> set[str]:
     return folders
 
 
+def build_mirror_clone_bundles(
+    en_obb_assets_dir: Path,
+    out_dir: Path,
+    vl_all_paths: dict[str, str],
+    manifest: dict[str, dict],
+) -> int:
+    """Clone the 8 missing Mirror World 106/107 MapArea scenes + 2 BattleArea prefabs
+    from read-only EN OBB 06/07 originals into CustomBundles/ (Phase 3E Decision 5A-A).
+    Note: Game_Sunlight_FilterManager applies the purple Mirror filter automatically on IsHardMode==1 areas."""
+    scene_pairs = [
+        ("maparea_06_001", "maparea_106_001", "MapArea_06_001", "MapArea_106_001"),
+        ("maparea_06_002", "maparea_106_002", "MapArea_06_002", "MapArea_106_002"),
+        ("maparea_06_003", "maparea_106_003", "MapArea_06_003", "MapArea_106_003"),
+        ("maparea_06_101_dun", "maparea_106_101_dun", "MapArea_06_101_Dun", "MapArea_106_101_Dun"),
+        ("maparea_06_102_dun", "maparea_106_102_dun", "MapArea_06_102_Dun", "MapArea_106_102_Dun"),
+        ("maparea_07_002", "maparea_107_002", "MapArea_07_002", "MapArea_107_002"),
+        ("maparea_07_003", "maparea_107_003", "MapArea_07_003", "MapArea_107_003"),
+        ("maparea_07_101_dun", "maparea_107_101_dun", "MapArea_07_101_Dun", "MapArea_107_101_Dun"),
+    ]
+    battle_pairs = [
+        ("battlearea_0060001", "battlearea_1060001", "BattleArea_0060001", "BattleArea_1060001"),
+        ("battlearea_dun0070002", "battlearea_dun1070002", "BattleArea_Dun0070002", "BattleArea_Dun1070002"),
+    ]
+    built = 0
+
+    for src_low, dst_low, src_pas, dst_pas in scene_pairs:
+        src_file = en_obb_assets_dir / "Scene" / "MapArea" / f"{src_low}.dat"
+        if not src_file.exists():
+            raise FileNotFoundError(f"Missing EN OBB source scene: {src_file}")
+        rel_no_ext = f"Scene/MapArea/{dst_low}"
+        vl_key = vl_all_paths.get(rel_no_ext.lower(), rel_no_ext)
+        rel_dat = f"{vl_key}.dat"
+        lower_dat = rel_dat.lower()
+        out_name = md5_hex(rel_dat)
+
+        env = UnityPy.load(src_file.read_bytes())
+        old_scene_key = f"BuildPlayer-{src_pas}"
+        new_scene_key = f"BuildPlayer-{dst_pas}"
+        old_shared_key = f"{old_scene_key}.sharedAssets"
+        new_shared_key = f"{new_scene_key}.sharedAssets"
+
+        # Rename internal scene/sharedAssets files & rewrite externals
+        new_files: dict[str, object] = {}
+        for fk, fobj in list(env.file.files.items()):
+            nk = fk
+            if fk.lower() == old_scene_key.lower():
+                nk = new_scene_key
+            elif fk.lower() == old_shared_key.lower():
+                nk = new_shared_key
+            elif src_pas.lower() in fk.lower():
+                nk = re.sub(re.escape(src_pas), dst_pas, fk, flags=re.IGNORECASE)
+            if hasattr(fobj, "name"):
+                fobj.name = nk
+            for ext in getattr(fobj, "externals", []):
+                if hasattr(ext, "path") and isinstance(ext.path, str) and src_pas.lower() in ext.path.lower():
+                    ext.path = re.sub(re.escape(src_pas), dst_pas, ext.path, flags=re.IGNORECASE).lower()
+                if hasattr(ext, "name") and isinstance(ext.name, str) and src_pas.lower() in ext.name.lower():
+                    ext.name = re.sub(re.escape(src_pas), dst_pas, ext.name, flags=re.IGNORECASE).lower()
+            new_files[nk] = fobj
+        env.file.files = new_files
+
+        for obj in env.objects:
+            if obj.type.name == "AssetBundle":
+                tt = obj.read_typetree()
+                tt["m_Name"] = lower_dat
+                tt["m_Container"] = [
+                    [f"Assets/AssetBundles/Scene/MapArea/{dst_pas}.unity", pair[1]]
+                    for pair in tt["m_Container"]
+                ]
+                obj.save_typetree(tt)
+                break
+
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[vl_key] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        built += 1
+        print(f"  Cloned scene {src_low} -> {vl_key} ({out_name}, {len(out_bytes):,} B)")
+
+    for src_low, dst_low, src_pas, dst_pas in battle_pairs:
+        src_file = en_obb_assets_dir / "Game" / "Field" / "BattleArea" / f"{src_low}.dat"
+        if not src_file.exists():
+            raise FileNotFoundError(f"Missing EN OBB source battlearea: {src_file}")
+        rel_no_ext = f"Game/Field/BattleArea/{dst_low}"
+        vl_key = vl_all_paths.get(rel_no_ext.lower(), rel_no_ext)
+        rel_dat = f"{vl_key}.dat"
+        lower_dat = rel_dat.lower()
+        out_name = md5_hex(rel_dat)
+
+        env = UnityPy.load(src_file.read_bytes())
+        for obj in env.objects:
+            if obj.type.name == "AssetBundle":
+                tt = obj.read_typetree()
+                tt["m_Name"] = lower_dat
+                tt["m_AssetBundleName"] = lower_dat
+                tt["m_Container"] = [
+                    [f"assets/assetbundles/game/field/battlearea/{dst_low}.prefab", pair[1]]
+                    for pair in tt["m_Container"]
+                ]
+                obj.save_typetree(tt)
+            elif obj.type.name == "GameObject":
+                tt = obj.read_typetree()
+                if tt.get("m_Name", "").lower() == src_pas.lower():
+                    tt["m_Name"] = dst_pas
+                    obj.save_typetree(tt)
+
+        rename_single_cab(env, lower_dat)
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[vl_key] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        built += 1
+        print(f"  Cloned battlearea {src_low} -> {vl_key} ({out_name}, {len(out_bytes):,} B)")
+
+    return built
+
+
 def build_adv_voice_bundles(
     cache_dir: Path,
     voices_dir: Path,
@@ -2510,8 +2703,10 @@ def build_adv_voice_bundles(
     vl_all_paths: dict[str, str],
     manifest: dict[str, dict],
     master_quest_json: Path = DEFAULT_MASTER_QUEST_JSON,
+    en_obb_assets_dir: Path | None = None,
 ) -> tuple[int, int]:
-    """Build real PCM16 AudioClip bundles from JP .m4a voices for Tutorial & Ch.1-3 Main/Side/Chara ADV entries."""
+    """Build real PCM16 AudioClip bundles from JP .m4a voices for Tutorial & Ch.1-52 / Mirror / CQ / EXQT ADV entries.
+    Skips voices already present in PC Cache, read-only EN OBB, or existing CustomBundles/."""
     tpl_path = cache_dir / md5_hex("Sound/Vo/ADV/MQ_28_040/hero_m_229.dat")
     if not tpl_path.exists():
         raise FileNotFoundError(f"Missing ADV voice template bundle: {tpl_path}")
@@ -2521,7 +2716,17 @@ def build_adv_voice_bundles(
     ch12_adv_folders = _collect_ch12_quest_adv_folders(master_quest_json)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
 
+    # Pre-index EN OBB Sound/Vo/ADV so we never waste time rebuilding identical Japanese voices
+    en_vo_set: set[str] = set()
+    if en_obb_assets_dir is not None:
+        vo_root = en_obb_assets_dir / "Sound" / "Vo" / "ADV"
+        if vo_root.exists():
+            for p in vo_root.rglob("*.dat"):
+                en_vo_set.add(str(p.relative_to(en_obb_assets_dir)).replace("\\", "/").lower())
+            print(f"  Indexed {len(en_vo_set)} existing EN OBB Sound/Vo/ADV bundles (will skip rebuild).")
+
     jobs: list[tuple[str, str, str, str, str, Path | None]] = []
+    skipped_existing = 0
     for vl_path in sorted(vl_all_paths.values()):
         parts = vl_path.split("/")
         if len(parts) < 5:
@@ -2529,22 +2734,27 @@ def build_adv_voice_bundles(
         if not vl_path.lower().startswith("sound/vo/adv/"):
             continue
         folder_low = parts[3].lower()
-        if not (
-            folder_low.startswith(("mq_01_", "mq_02_", "mq_03_"))
-            or folder_low in ch12_adv_folders
-            or not folder_low.startswith(("mq_", "cq_", "ev_", "lg_", "sq_", "sub_", "b_"))
-        ):
+        is_ch13_core = folder_low.startswith(("mq_01_", "mq_02_", "mq_03_")) or folder_low in ch12_adv_folders
+        is_phase3_scope = folder_low.startswith(("mq_", "sq_", "cq_", "ev_028", "exqt_")) or not folder_low.startswith(("ev_", "lg_", "sub_", "b_"))
+        if not (is_ch13_core or is_phase3_scope):
             continue
 
         rel_dat = f"{vl_path}.dat"
+        lower_dat = rel_dat.lower()
         out_name = md5_hex(rel_dat)
-        if (cache_dir / out_name).exists():
+        if (cache_dir / out_name).exists() or lower_dat in en_vo_set:
+            continue
+        if vl_path in manifest and (out_dir / out_name).exists():
+            skipped_existing += 1
             continue
 
-        lower_dat = rel_dat.lower()
         clip_name = vl_path.rsplit("/", 1)[-1]
         m4a_path = voice_map.get(clip_name.lower())
+        # Avoid generating silent stubs for later-chapter voices that have no .m4a
+        if m4a_path is None and not is_ch13_core:
+            continue
         jobs.append((vl_path, rel_dat, lower_dat, out_name, clip_name, m4a_path))
+    print(f"  ADV voice jobs queued={len(jobs)} (skipped already built in CustomBundles={skipped_existing}).")
 
     def decode_job(job: tuple[str, str, str, str, str, Path | None]):
         _, _, lower_dat, out_name, _, m4a_path = job
@@ -3155,6 +3365,12 @@ def main() -> None:
     if "spawn01" in selected:
         build_spawnlist_01_001(args.cache_dir, args.out_dir, manifest)
 
+    if "spawnlist_jp" in selected:
+        sl_count = build_spawnlist_jp_bundles(
+            args.cache_dir, args.spawn99.parent, args.out_dir, vl_all_paths, manifest
+        )
+        print(f"Built {sl_count} missing JP SpawnList bundles from {args.spawn99.parent}.")
+
     if "map01" in selected:
         build_maparea_01_001(args.cache_dir, args.out_dir, manifest)
 
@@ -3171,11 +3387,19 @@ def main() -> None:
         fx_count = build_fx_bundles(args.cache_dir, args.out_dir, vl_all_paths, manifest)
         print(f"Built {fx_count} missing Effect/Particle bundles (fx_aura_* + maze fx_field002*/fx_fairy*).")
 
+    if "mirror_clone" in selected:
+        en_obb_assets_dir = resolve_en_obb_assets_dir(args.en_obb_dir)
+        if en_obb_assets_dir is None:
+            raise SystemExit("EnObbAssetsPath unavailable; cannot build mirror_clone bundles.")
+        mc_count = build_mirror_clone_bundles(en_obb_assets_dir, args.out_dir, vl_all_paths, manifest)
+        print(f"Built {mc_count} Mirror World 106/107 cloned scene/battlearea bundles (5A-A).")
+
     if "voice" in selected:
+        en_obb_assets_dir = resolve_en_obb_assets_dir(args.en_obb_dir)
         vo_real, vo_silent = build_adv_voice_bundles(
-            args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest
+            args.cache_dir, args.voices_dir, args.out_dir, vl_all_paths, manifest, en_obb_assets_dir=en_obb_assets_dir
         )
-        print(f"Built {vo_real + vo_silent} Tutorial/Ch.1/Ch.2 ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
+        print(f"Built {vo_real + vo_silent} Ch.1-52 / Mirror / CQ / EXQT ADV voice bundles ({vo_real} real JP voices, {vo_silent} silent fallback).")
 
     if "bgm" in selected:
         bgm_count = build_bgm_bundles(args.cache_dir, args.musics_dir, args.out_dir, vl_all_paths, manifest)

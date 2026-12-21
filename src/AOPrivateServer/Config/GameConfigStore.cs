@@ -226,6 +226,8 @@ public sealed class GameConfigStore : IDisposable
         var restoreRules = LoadRestoreRules(TablePath("RestoreRule.csv"), ref tables);
         var villages = LoadVillages(TablePath("VillageConfig.csv"), ref tables);
         var dungeonFloorRules = LoadDungeonFloorRules(TablePath("DungeonFloorRule.csv"), ref tables);
+        var areaUnlockRules = LoadAreaUnlockRules(TablePath("AreaUnlockRule.csv"), ref tables);
+        var spotWeatherRules = LoadSpotWeatherRules(TablePath("SpotWeatherRule.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -277,6 +279,8 @@ public sealed class GameConfigStore : IDisposable
             RestoreRules = restoreRules,
             Villages = villages,
             DungeonFloorRules = dungeonFloorRules,
+            AreaUnlockRules = areaUnlockRules,
+            SpotWeatherRules = spotWeatherRules,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             SkillOverrides = skillOv,
@@ -333,6 +337,8 @@ public sealed class GameConfigStore : IDisposable
                 RestoreRules = snapshot.RestoreRules,
                 Villages = snapshot.Villages,
                 DungeonFloorRules = snapshot.DungeonFloorRules,
+                AreaUnlockRules = snapshot.AreaUnlockRules,
+                SpotWeatherRules = snapshot.SpotWeatherRules,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 SkillOverrides = snapshot.SkillOverrides,
@@ -1147,8 +1153,48 @@ public sealed class GameConfigStore : IDisposable
                 r.GetInt("GuaranteedDropCount"),
                 r.GetBool("OnlyOnlineInOG"),
                 r.HasColumn("Level") ? Math.Max(1, r.GetInt("Level", 1)) : 1,
-                r.HasColumn("WaveCount") ? Math.Max(1, r.GetInt("WaveCount", 1)) : 1))
+                r.HasColumn("WaveCount") ? Math.Max(1, r.GetInt("WaveCount", 1)) : 1,
+                r.HasColumn("DungeonID") ? r.GetInt("DungeonID", 0) : 0,
+                r.HasColumn("DungeonFloor") ? r.GetInt("DungeonFloor", 0) : 0))
             .Where(x => x.QuestDf > 0 || x.EnemyDf > 0)
+            .ToList();
+    }
+
+    private static Dictionary<int, AreaUnlockRuleRow> LoadAreaUnlockRules(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, AreaUnlockRuleRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var areaId = r.GetInt("AreaID");
+            if (areaId <= 0) continue;
+            dict[areaId] = new AreaUnlockRuleRow(
+                areaId,
+                r.GetString("Name"),
+                r.GetEnum("UnlockMode", AoAreaUnlockMode.None),
+                r.GetInt("UnlockQuestDF", 0),
+                r.GetBool("Enabled", false),
+                r.GetString("LockedMessage"));
+        }
+        return dict;
+    }
+
+    private static List<SpotWeatherRuleRow> LoadSpotWeatherRules(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new SpotWeatherRuleRow(
+                r.GetInt("AreaID", 0),
+                r.GetInt("SpotKind", 0),
+                r.GetBool("Sun", true),
+                r.GetBool("Rain", true),
+                r.GetBool("AfterRain", true),
+                r.GetBool("Snow", true)))
+            .Where(x => x.SpotKind > 0)
             .ToList();
     }
 

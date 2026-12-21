@@ -6,7 +6,8 @@ namespace AOPrivateServer.Game;
 
 public sealed record MasterConditionDef(int Df, int Categ, int Bdr, int Qty, int Area);
 public sealed record MasterUnlockDef(int DegreeDf, int Step);
-public sealed record MasterItemRewardDef(int Df, int Cnt, int Qty, int Trt);
+public sealed record MasterItemRewardTier(int Df, int Cnt, int Qty, int Trt);
+public sealed record MasterItemRewardDef(int Df, int Cnt, int Qty, int Trt, MasterItemRewardTier[]? ExtraTiers = null);
 public sealed record MasterWealthRewardDef(int Df, int Cnt);
 
 public sealed record MasterQuestEntry(
@@ -23,6 +24,7 @@ public sealed record MasterQuestEntry(
     int Chara,
     int Npc,
     int Area,
+    int Event,
     int RnkPt,
     int Last,
     bool Invisible,
@@ -148,6 +150,14 @@ public sealed class MasterQuestCatalog
                 {
                     prev[ordered[i].Df] = reqMain;
                 }
+                else
+                {
+                    var fallbackCh = lastMainByChapter.Keys.Where(k => k <= ordered[i].Chapter).DefaultIfEmpty(0).Max();
+                    if (fallbackCh > 0)
+                    {
+                        prev[ordered[i].Df] = lastMainByChapter[fallbackCh];
+                    }
+                }
             }
         }
 
@@ -162,6 +172,18 @@ public sealed class MasterQuestCatalog
             {
                 prev[ordered[i].Df] = ordered[i - 1].Df;
             }
+        }
+
+        // 4. Mirror Story linear chain (EVENT = 28, 800028001..800028120).
+        // Rematch quests (800028988..800028998) are gated individually via SideQuestPrerequisite.csv.
+        var mirrorStory = raw
+            .Where(q => q.Event == 28 && !q.Invisible && q.Df is >= 800028001 and <= 800028120)
+            .OrderBy(q => q.QuestNo)
+            .ThenBy(q => q.Df)
+            .ToList();
+        for (var i = 1; i < mirrorStory.Count; i++)
+        {
+            prev[mirrorStory[i].Df] = mirrorStory[i - 1].Df;
         }
 
         return prev;
@@ -361,6 +383,7 @@ public sealed class MasterQuestCatalog
                     Chara: GetInt(el, "CHARA"),
                     Npc: GetInt(el, "NPC"),
                     Area: GetInt(el, "AREA"),
+                    Event: GetInt(el, "EVENT"),
                     RnkPt: GetInt(el, "RNK_PT"),
                     Last: GetInt(el, "LAST"),
                     Invisible: GetInt(el, "INVISIBLE") != 0,
@@ -491,7 +514,20 @@ public sealed class MasterQuestCatalog
             var cnt = GetInt(item, "CNT");
             if (df > 0 && cnt > 0)
             {
-                res.Add(new MasterItemRewardDef(df, cnt, Math.Max(1, GetInt(item, "QTY", 50)), GetInt(item, "TRT")));
+                MasterItemRewardTier[]? extraTiers = null;
+                if (item.TryGetProperty("EX_DF0", out _))
+                {
+                    extraTiers = new MasterItemRewardTier[5];
+                    for (var ti = 0; ti < 5; ti++)
+                    {
+                        extraTiers[ti] = new MasterItemRewardTier(
+                            GetInt(item, $"EX_DF{ti}", df),
+                            GetInt(item, $"EX_CNT{ti}", cnt),
+                            Math.Max(1, GetInt(item, $"EX_QTY{ti}", GetInt(item, "QTY", 50))),
+                            GetInt(item, $"EX_TRT{ti}", GetInt(item, "TRT")));
+                    }
+                }
+                res.Add(new MasterItemRewardDef(df, cnt, Math.Max(1, GetInt(item, "QTY", 50)), GetInt(item, "TRT"), extraTiers));
             }
         }
         return res.ToArray();

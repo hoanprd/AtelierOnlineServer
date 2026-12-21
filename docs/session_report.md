@@ -694,3 +694,73 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - **Khắc phục:** Trong [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs) (`CreateDungeonFloor`), đổi thứ tự ưu tiên chọn `bossPos` sang `2999 → 2998 → 2997 → bossAnchors[0] → 2999` và bỏ biến thừa `hasQuestBoss`.
   - **Regression test:** Cập nhật Suite `10H` trong [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs) kiểm tra `10001 10F` & `100001 10F` spawn tại `POS = 2999` và fallback `POS = 2998` khi prefab không có `2999`.
 - **Git:** Chưa `git commit` hay `git push`.
+
+
+## 23. Triển Khai Giai Đoạn 3 Lõi + Chặng 3A (2026-12-21) — Area 2 `リブルム`, Ch.6–11, Thời tiết `WEA_*`, `Angelica`, Cooking `310xxx`, Exam 3 & `24` Boss `OnlyOnline=0`
+
+### 1. Phân Tách Nguồn Dữ Liệu (`AGENTS.md §4.9`)
+- **`[Xác minh OG]`:**
+  - `exportAOJP.c` (`SpotBase__GetWeatherArray`): mapping `[Sun, Rain, AfterRain, Snow, Wind]` → `[WEA_FIN, WEA_CLO, WEA_RAI, WEA_SNO, WEA_AFR]`; `mapInfo.json` cung cấp danh sách stage mặt đất & `FieldDungeon`; `SpawnList_02_001..005.txt` (`44` pickup spots duy nhất sau dedup `02_004` vs `02_003`), `SpawnList_02_001..003_Dun.txt` (`cols[9]` là cột meta); `gateInfo.json` (`3/4/5/15/17`).
+  - `quest.json` (`m_vList`): `KEY_QUEST` Ch.6–11 (`2007..2012`), `200010007` chiêu mộ `Angelica`, `200007001`/`200010007` thưởng `+10` Cole, `100010002` `QuestArea 4001` tại `5F` của `20001`.
+  - `enemy.json`: đúng `24` boss có `bOnlyOnline=1`; `areaDetail.json` `iAreaID=2` (`iLevel=10`, `iItemIDList` chuẩn); `93/93` ADV Ch.6–11 & `954` voice (`251` Cache/Custom + `703` EN OBB, `0` thiếu).
+- **`[Thiếu Data OG / Server-Only]`:**
+  - Cấp độ quái mặt đất (`Area 2: 10–17`), trọng số drop chi tiết `GatherDropPool.csv` / `GimmickDropPool.csv` / `EnemyDropPool.csv` cho boss thiếu mô tả `"落とす"` (đã gắn chú thích `[Server-Only]` trong CSV để chỉnh tự do), và quyết định `4A` cho `RainWater (8)` ở Area `1/10` (giữ `Sun+Rain+AfterRain` tránh kẹt Ch.1).
+
+### 2. Thay Đổi Mã Nguồn, CSV & AssetBundles
+- **Config (`42` bảng CSV, `262` enum):** Tạo [AreaUnlockRule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/AreaUnlockRule.csv), [SpotWeatherRule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/SpotWeatherRule.csv); cập nhật `GameConfigEnums.cs`, `GameConfigModels.cs`, `GameConfigStore.cs`, `QuestChapterPolicy.csv` (`MaxImplementedMainChapter=11`, `MaxImplementedSideChapter=11`, `HardModeUnlockChapter=31`), `DegreeMissionRules.csv` (`+51`), `SideQuestPrerequisite.csv` (`+38`), `CommissionPool.csv` (`+25`, gồm `8` Cooking `310001001..008`), `DungeonConfig.csv` (`20001`, `20101..20103`), `DungeonFloorRule.csv`, `QuestEnemySpawn.csv` (`+25`), `FieldEnemyZone.csv` (`+13`), `GatherToolRule.csv` (`Grape=11`), `GatherDropPool.csv` (`+89`), `GimmickDropPool.csv` (`+16`), `EnemyDropPool.csv` (`+42`), `MasterOverride_Enemy.csv` (`24` boss `OnlyOnline=0`), `EnumReference.csv`, `config/README.md`.
+- **Server C#:** `PlayerStateService.cs` (`KillsByEnemyDf`, lazy `mapInfo.json`), `Battle.cs`, `Degree.cs` (`AcademyPoints=13`, `SpecificEnemyKillCount=14`), `Field.cs` (multi-stage dedup `(spotType, pos)`, `ResolveWeatherMaskArray`, `ResolvePickupWeather`, `TryCheckAreaAccess` Default-Deny, in-place `QuestEnemySpawn`), `Quest.cs` (`SyncUnlockedAreasLocked`), `DungeonAndVillage.cs` (`cols[9]` fix, `type 9/12`, `QuestArea 4001` scope `5F`, dynamic boss/gimmick), `FieldAndDungeonEndpoints.cs`.
+- **Bundles:** [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py) (`--only spawnlist_jp`: `+55` JP `SpawnList` bundles), [sync_master_csv.py](file:///e:/PostGitHub/AOPrivateServer/scripts/sync_master_csv.py) (`Enemy=24`, `Skill=4`). `verify_bundle.py --manifest --check-known`: **PASS (`entries=5656, missing=0, bad_size=0, bad_hash=0`)**.
+
+### 3. Lỗi Gặp Trong Phiên Kiểm Chứng & Cách Xử Lý
+1. **5 lỗi compile DTO trong Suite 11 (`Program.cs`):** `ALC.RSP -> ULRCP`, `WealthChargeData -> WealthCompensationData`, `titles.API.LIST -> titles.API`, `QuestIdRequest -> QuestAchieveRequest/QuestGiveupRequest`, `PlayerInfoResponse -> ProfileInfoResponse` và thêm helper `Wth`.
+2. **Suite `3A`/`6`/`10I` fail do thay đổi Phase 3 dự kiến:** Cập nhật Suite `3A` (`LoadedTableCount=42`, `MaxImplemented*=11`, `HardModeUnlockChapter=31`, `EnemyOverrides=24`), thêm `ClearedQuestDfs.Add(200003003)` ở Suite `6` và `10I` để vượt Area Gating `Area 10`.
+3. **Suite `11A`/`11E`/`11F` fail lần 1:** `SpawnList_02_001..004.txt` không có `SpotKind=8/10` (`44` unique pickup spots sau dedup `02_004` vs `02_003`, tất cả `WEA_FIN=1`); sửa route `/com/mission/Title` & `/explore/field/quest2/Achieve`; sửa kỳ vọng Cole Village 2 `5000 + 10 (200010007) + 10 (200007001) - 20 = 5000`.
+4. **MuMu 12 `test_phase3a_*`:** (a) Popup `62.9KB 更新データがあります` xuất hiện ~8s sau `version.dat` -> chờ 8s rồi bấm `はい (595, 402)`; (b) Rollover JST `2026-12-22` bật Login Bonus + `火曜の課題` và bấm mù `(874, 29)` mở nhầm `プレゼントBOX` -> đặt `LastClaimedJstDate='2026-12-22'` trên clone & thử `でかける (908, 490)` trước; (c) Trên Field, `マップ` nằm ở `(858, 178)` (không phải `212`) và tự mở sẵn `エリアリスト`.
+
+### 4. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:** `dotnet build AOPrivateServer.sln --no-restore` (`0 Warning(s), 0 Error(s)`); `AOPrivateServer.SmokeTest` **`PASS=150, FAIL=0 (24.36s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên `tests/e2e_run/phase3a_live_clone.db`):**
+  - `discover` (`p3a_01..04.png`): Academy, `10章 未開放` (`11..14章` khóa), World Map & `エリアリスト` (`船着き場/ローサ=メイズ/茨の結界前/ウーファ前`), **`AUDIT rc=0`**.
+  - `area2` (`p3a_05..09.png`): `依頼` (`公認試験1/2` + `【食材報酬】`), `コンテナ 27/100 ↔ 104/500`, JP `02_Field_Title` (`リブルム 風雅なる紅`), `MapArea_02_001` (EN OBB, zero pink shaders), **`AUDIT rc=0`**.
+  - `extra` & `v2_d20001` (`p3a_13..15.png`, `p3a_02_002_thorn_front.png`): `MapArea_02_003` (`ウーファ前`, grapevines, `→：ウーファ`) và `MapArea_02_002` (`歴代のリブルム当主の墓`) đều render sắc nét zero pink shaders, `FieldReload -> Area=2`, **`AUDIT rc=0`**. *(Ghi chú: Village 2 `ウーファ` & Dungeon `20001` đã pass HTTP đầy đủ ở SmokeTest `11D/11F`; run swipe tự động dừng trước hàng rào nho/cột đình nên chưa vào thẳng cảnh 2D/1F trong run này.)*
+- **Toàn vẹn `ao_private.db`:** `SHA-256 = 9D969B226512A06E3E5608B6ECB0DA33EC13F3963C38B63C20B3087D4A343D4F` (khớp từng byte trước & sau test), không còn tiến trình `AOPrivateServer.exe` chạy ngầm.
+- **Git:** Chưa `git commit` / `git push` (nhánh `Develop`, baseline `a34b026`).
+
+---
+
+## 24. Hoàn Tất Toàn Bộ Giai Đoạn 3 (`3B–3E`) — Ch.12–52, Areas `3/5/6/7`, `29` Dungeons, `鏡界` (`101/102/106/107`), ExtraQuest, `2,547` JP Voices & Vá Lỗi Bare `\r` `SpawnList` (2026-12-21)
+
+### 1. Phân Tách Nguồn Dữ Liệu (`AGENTS.md §4.9`)
+- **`[Xác minh OG]`:**
+  - `exportAOJP.c`: `Game_Spawner_Manager__MakeSpawnerList` tách `TextAsset.text` **chỉ theo `'\n'` (ASCII 10)**; `Game_UI_GateMap__OnAPI_GateInfo` lọc các cột Area List thường bằng `iUnlockGateId > 0` trong `Gates` (riêng `鏡界` có `iUnlockGateId` âm `-4/-3/-6/-5` tự hiện trên bản đồ `HARD`); `MasterHardModeInfo` kiểm `Profile.TTLS` chứa `DF=1001`.
+  - `quest.json` / `extraquest.json` / `gateInfo.json` / `areaDetail.json` / `enemy.json`: trọn bộ `52` chương, chuỗi `Event == 28` (`800028001..120`, rematch `800028988..998`), `ExtraQuest` (`850001001..1006` tại `8020001 5F POS=1001/1002`, thưởng `EX_DF0..4`), `Valerian (DF=7)` qua `200016006`, `8/8` bài `公認試験`, và `2,547` file thoại JP `.m4a` thật (build từ `atelier_online_data_unpack/public/audios`, **`0` silent fallback**).
+- **`[Thiếu Data OG / Server-Only]`:**
+  - Cấp độ quái mặt đất (`Area 3: 18–28`, `Area 5: 28–38`, `Area 6: 38–52`, `Area 7: 52–65`, `鏡界 101/102/106/107: 60–75`), trọng số drop chi tiết & Boss thiếu mô tả `"落とす"` trong `enemy.json` đều được gắn `[Server-Only]` trong CSV để chỉnh tự do.
+  - `8` scene + `2` BattleArea thiếu của `106_*`/`107_*` được **nhân bản bằng UnityPy (`5A-A`)** từ địa hình EN OBB `06_*`/`07_*` vào `CustomBundles/` (hiệu ứng lọc màu tím/đỏ hoạt động tự nhiên qua `MasterCameraFilterInfo`, nhưng chưa có hạt bụi tím riêng).
+  - Duy nhất `1` texture không phải kịch bản còn thiếu trên toàn `version.dat`: **`ADV/ADV_Item_Texture/adv_item_texture_0043`** (không có trong Cache, Custom hay EN OBB).
+
+### 2. Thay Đổi Mã Nguồn, CSV & AssetBundles (`3B–3E`)
+- **C# Server:** `MasterQuestCatalog.cs` (`Event`, `ExtraTiers`, Mirror linear chain `Event==28`), `PlayerStateService.Field.cs` (`SyncUnlockedAreasLocked` hỗ trợ `HardModeTitle`, `ResolveEnemyDf` tự nâng `100xxxx` cho `areaId >= 100`, sửa `QuestDF != EnemyDF`, **tách `'\n'` thuần**), `PlayerStateService.DungeonAndVillage.cs` (`ReturnArea`, `8020001 5F POS=1001/1002`, **tách `'\n'` thuần**), `PlayerStateService.Quest.cs` (Mirror Story/Rematch + ExtraQuest + `extraKeyCharaTier`), `PlayerStateService.Degree.cs` (guard `DF=1001` khi `< HardModeUnlockChapter`), `QuestAndPartyEndpoints.cs` (`/explore/dungeon/quest2/Extra/Finish`).
+- **CSV Config (`42` bảng):** `QuestChapterPolicy.csv` (`52/52/31`), `AreaUnlockRule.csv` (`3/5/6/7/101/102/106/107` bật; `4/8/9/90` giữ khóa), `CompanionJoin.csv` (`Valerian DF=7`), `DegreeMissionRules.csv` (`810` dòng, `0` thiếu UNLOCK), `SideQuestPrerequisite.csv` (`+15`), `CommissionPool.csv` (`+83`), `DungeonConfig.csv` (`29/32` bật, giữ khóa `1/10002/20002/20003/40001/40002/9990001`), `DungeonFloorRule.csv` (`+33`), `FieldEnemyZone.csv` (`+28`), `QuestEnemySpawn.csv` (`+149`), `EnemyDropPool.csv` (`+100`, `ForceRareChest => IsRare`), `GatherDropPool.csv` (`364` dòng, `119/119` nguyên liệu thô quest), `GimmickDropPool.csv` (`+20`), `config/README.md`.
+- **AssetBundles ([build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py)):** `--only mirror_clone` (`10` bundle với `ext.path`/`ext.name` lowercase), `--only voice` (`2,547` JP ADV voice, skip `7,764` bundle EN OBB), và sửa `--only spawnlist_jp` + `build_spawnlist_99`.
+
+### 3. Lỗi Nghiêm Trọng Phát Hiện Khi Test Live & Cách Xử Lý
+- **Crash `IndexOutOfRangeException` tại `85.00%` khi vào Area 3 (`Game_Spawner_Manager.MakeSpawnerList`):**
+  - *Nguyên nhân gốc:* `17/73` file JP `SpawnList_*.txt` chứa ký tự **bare `\r`** bên trong nội dung biển chỉ dẫn (vd `11007,5,...,アーテルトンネル\r<br>「エルレウム領への通り道」/4/3`). `build_tutorial_bundles.py` dùng `read_text(encoding="utf-8")` khiến Python universal-newlines tự biến `\r` thành `\n`, chặt đôi dòng biển chỉ dẫn! Unity chỉ tách theo `'\n'` nên ném `IndexOutOfRangeException` trên Areas `3, 5, 6, 7` (và có thể cả `1, 2, 10`).
+  - *Khắc phục:* Đổi sang `read_bytes().decode("utf-8-sig")` tại [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py#L852) & [line 1489](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py#L1489); đổi `File.ReadAllLines` sang `File.ReadAllText(...).Split('\n')` tại [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs#L386) & [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs#L366).
+  - *Xác minh:* Rebuild `--only spawnlist_jp` (`55` bundle); UnityPy audit toàn bộ `57` custom `spawnlist_*` bundles: **`checked=57, total_cr=1261, bad_lines=0`**.
+- **Ghi chú nhỏ khi test trận `Mirror 101` (`p3f2_13b_mirror101_native.png`):** `logcat.txt` ghi `1` lỗi `NullReferenceException` ở `Game_Chara_BA_Base+<AnimLoad>` khi 1 đồng đội trong party clone nạp animation Blaze Arts lúc vào trận `Lv62 鏡ぷに` (`1003101`), không liên quan tới bản đồ `Mirror 101` hay `Mirror 106` (`Logcat lines : 0`).
+- **Tối ưu script E2E:** Sửa `wait_home` kiểm `"/assets/Android/AssetVersion/version.dat"` thay vì `"version.dat"` (tránh khớp dòng banner startup) và thêm kiểm pixel `is_arealist_open`/`is_hard_mode`.
+
+### 4. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:**
+  - `verify_bundle.py --manifest --check-known`: **PASS** (`entries=8213, missing=0, bad_size=0, bad_hash=0`).
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest` (cập nhật `3A` + thêm **Suite `12A–12E`**): **`Summary: PASS=155, FAIL=0 (29.20s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `phase3_full_clone.db` đã stamp 5 cổng `3,6,8,24,33`):**
+  - `p3_live_step2a.py` (**`AUDIT rc=0`**): **`39章 巫女チコリ`** + đủ 3 Degree khóa (`40..43章` khóa), **`【腕試し】プニ左衛門` + `公認試験1..4`**, **`特殊` (`みんなで討伐 Lv5` + `強化`)**, **`注目イベント！` (0 NRE)**, Area List đủ `2/3/5/6/7`, **`HARD` World Map + `EXクエスト` + Hard Area List (`101/102/106/107`)**.
+  - `p3_live_step2b.py` (sau vá bare `\r`): **Area 3 (`ゴール・西門` + `03_Field_Title` + biển `宝石と鉱山の町「ゴール」` + `Lv20 黄ぷに`)** & **Area 6 (`茶屋きみどり前` EN OBB)** load sắc nét zero pink shaders, `logcat.txt` rỗng.
+  - `p3_live_step2c.py`: **`EXクエスト` dialog OG (`「エクストラクエスト」は『みんなで』でのみ参加可能です`)**, **Mirror `101` (`鏡界白蓮池`)** vào trận `Lv62 鏡ぷに` (`1003101`) + hộp thoại `10コール でコンティニューしますか？`.
+  - `p3_live_step2d.py` (**`AUDIT rc=0`**, `Logcat lines : 0`, `Frida Patch OK : True`): **UnityPy-cloned `maparea_106_003.dat` + `battlearea_1060001.dat` + `spawnlist_106_003.dat`** (`鏡界治定の道前`) render sạch **zero black screen, zero pink shaders**, filter đỏ/tím `MasterCameraFilterInfo` hoạt động, **`Lv70 鏡のレッドキャップ`** xuất hiện, mở lại `マップ` phản hồi mượt!
+- **Toàn vẹn `ao_private.db`:** `stop --restore-db` hoàn nguyên chính xác từng byte (`SHA-256 = 9D969B226512A06E3E5608B6ECB0DA33EC13F3963C38B63C20B3087D4A343D4F`), khôi phục `PlayerPrefs`, `0` tiến trình `AOPrivateServer`/`frida` sót lại.
+- **Git:** Chưa `git commit` / `git push` (nhánh `Develop`, baseline `a34b026`).

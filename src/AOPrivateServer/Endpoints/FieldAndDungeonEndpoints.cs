@@ -21,7 +21,22 @@ public static class FieldAndDungeonEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var room = stateSvc.CreateRoom(account, parsed?.PHO, parsed?.DF ?? 1);
+            var reqArea = parsed?.DF ?? 1;
+            var access = stateSvc.TryCheckAreaAccess(account, reqArea);
+            if (!access.Allowed)
+            {
+                ctx.Log($"    [RESP] RoomCreate (AreaDF={reqArea}) -> BLOCKED ERR={access.Err} ({access.Reason})");
+                return AoEndpointContext.MsgPackResult(new ExploreRoomCreateResponse
+                {
+                    ERR = access.Err,
+                    POP = access.Pop,
+                    SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                    SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                    USER = AoEndpointContext.ToUserInfo(account)
+                });
+            }
+
+            var room = stateSvc.CreateRoom(account, parsed?.PHO, reqArea);
             ctx.Log($"    [RESP] RoomCreate -> RID={room.RID}, AreaDF={parsed?.DF}");
             return AoEndpointContext.MsgPackResult(new ExploreRoomCreateResponse
             {
@@ -69,6 +84,19 @@ public static class FieldAndDungeonEndpoints
 
         IResult BuildFieldEnterPayload(PlayerAccount account, int scnt, int areaId, string tag, string extra = "", bool isReload = false)
         {
+            var access = stateSvc.TryCheckAreaAccess(account, areaId);
+            if (!access.Allowed)
+            {
+                ctx.Log($"    [RESP] {tag}{extra} -> Area={areaId} BLOCKED ERR={access.Err} ({access.Reason})");
+                return AoEndpointContext.MsgPackResult(new FieldEnterResponse
+                {
+                    ERR = access.Err,
+                    POP = access.Pop,
+                    SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
+                    SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
+                    USER = AoEndpointContext.ToUserInfo(account)
+                });
+            }
             var (field, qstDelta, reg) = stateSvc.OnEnterField(account, areaId, isReload);
             var (pty, inv, wth, gt, _, alc, pnt, _) = stateSvc.GetHomeSnapshot(account);
             ctx.Log($"    [RESP] {tag}{extra} -> Area={areaId}, SPT={field.SPT.Length}, ENS={field.ENS.Length}, GIM={field.GIM.Length}, NPC={field.NPC.Length}, EXPR='{field.EXPR}', QST_DELTA={qstDelta?.LIST?.Length ?? 0}");

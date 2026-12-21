@@ -1,0 +1,6 @@
+﻿//,AreaID,SpotKind,Sun,Rain,AfterRain,Snow,Note
+Gõ // hoặc # để ẩn dòng,Mã AreaID (0=áp dụng chung mọi map trừ khi có dòng riêng AreaID>0),"Mã AoSpotKind (8=RainWater, 10=FrogOil)","1=hiện khi Nắng (WEA_FIN), 0=ẩn","1=hiện khi Mưa (WEA_RAI), 0=ẩn","1=hiện khi Sau mưa (WEA_AFR), 0=ẩn","1=hiện khi Tuyết (WEA_SNO), 0=ẩn",Ghi chú nguồn OG / [Server-Only]
+,0,10,0,1,1,0,FrogOil (ガマの油): OG item.json 雨の時、カエルから採取できる -> chỉ Rain + AfterRain
+,1,8,1,1,1,0,[Server-Only] Area 1 RainWater (朝露の雫): giữ Sun+Rain+AfterRain để Ch.1 không phải chờ mưa
+,10,8,1,1,1,0,"Area 10 妖精郷: ánh sáng mùa xuân cố định (常春の七彩, không mưa) -> luôn hiện"
+,0,8,0,1,1,0,RainWater Area 2+: chỉ hiện khi Rain + AfterRain (chốt 4A)

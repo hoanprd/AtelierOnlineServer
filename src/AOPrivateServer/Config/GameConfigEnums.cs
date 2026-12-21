@@ -46,20 +46,26 @@ public enum AoInventoryPlace
 
 public enum AoSpotKind
 {
+    Egg = 0,
     Kinoko = 1,
     Grass = 2,
     Stone = 3,
     Flower = 4,
     Fishing = 5,
+    CatchNet = 6,
+    Quest = 7,
     RainWater = 8,
     Tree = 9,
     FrogOil = 10,
+    Grape = 11,
     Bird = 12,
     Rabbits = 13,
     Carriage = 14,
     TreeS = 15,
     FlowerN = 16,
     StoneN = 17,
+    Mouse = 18,
+    Gull = 19,
     ShiningFishing = 20
 }
 
@@ -240,7 +246,9 @@ public enum AoDegreeMetricKind
     AlchemyCraftCount = 9,
     SpecificQuestCleared = 10,
     FlagSet = 11,
-    EnemyKindKillCount = 12
+    EnemyKindKillCount = 12,
+    AcademyPoints = 13,
+    SpecificEnemyKillCount = 14
 }
 
 public enum AoCommissionCycle
@@ -370,6 +378,14 @@ public enum AoDungeonUnlockMode
     None = 0,
     QuestCleared = 1,
     QuestOrderedOrCleared = 2
+}
+
+public enum AoAreaUnlockMode
+{
+    None = 0,
+    QuestCleared = 1,
+    QuestOrderedOrCleared = 2,
+    HardModeTitle = 3
 }
 
 public enum AoDungeonKind

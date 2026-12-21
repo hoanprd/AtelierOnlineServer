@@ -420,7 +420,7 @@ public sealed record QuestChapterPolicyValues
     public bool AllowSoloOnlineBoss { get; init; } = true;
     public bool EnableOfficialExams { get; init; } = false;
     public int DailyResetHourJst { get; init; } = 0;
-    public int HardModeUnlockChapter { get; init; } = 21;
+    public int HardModeUnlockChapter { get; init; } = 31;
 }
 
 public sealed record CharacterGrowthConfigValues
@@ -470,7 +470,25 @@ public sealed record QuestEnemySpawnRow(
     int GuaranteedDropCount,
     bool OnlyOnlineInOg,
     int Level = 1,
-    int WaveCount = 1);
+    int WaveCount = 1,
+    int DungeonId = 0,
+    int DungeonFloor = 0);
+
+public sealed record AreaUnlockRuleRow(
+    int AreaId,
+    string Name,
+    AoAreaUnlockMode UnlockMode,
+    int UnlockQuestDf,
+    bool Enabled,
+    string LockedMessage);
+
+public sealed record SpotWeatherRuleRow(
+    int AreaId,
+    int SpotKind,
+    bool Sun,
+    bool Rain,
+    bool AfterRain,
+    bool Snow);
 
 public sealed record SideQuestPrerequisiteRow(
     int QuestDf,
@@ -607,6 +625,8 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<RestoreRuleRow> RestoreRules { get; init; } = [];
     public IReadOnlyDictionary<int, VillageConfigRow> Villages { get; init; } = new Dictionary<int, VillageConfigRow>();
     public IReadOnlyList<DungeonFloorRuleRow> DungeonFloorRules { get; init; } = [];
+    public IReadOnlyDictionary<int, AreaUnlockRuleRow> AreaUnlockRules { get; init; } = new Dictionary<int, AreaUnlockRuleRow>();
+    public IReadOnlyList<SpotWeatherRuleRow> SpotWeatherRules { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }

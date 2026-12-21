@@ -308,12 +308,24 @@ public sealed partial class PlayerStateService
         _ => (int)AoSpotKind.Grass
     };
 
-    private string? ResolveFieldDungeonSpawnListName(int dungeonId, int floorNo) => dungeonId switch
+    private string? ResolveFieldDungeonSpawnListName(int dungeonId, int floorNo)
     {
-        100002 => $"SpawnList_10_10{floorNo}_Dun.txt",
-        100003 => $"SpawnList_10_20{floorNo}_Dun.txt",
-        _ => null
-    };
+        var flrKey = floorNo > 0 ? floorNo : 1;
+        if (GetMapInfoLookup().FieldDungeonStageMap.TryGetValue((dungeonId, flrKey), out var mapped))
+        {
+            var dunFile = $"SpawnList_{mapped.AreaId:D2}_{mapped.StageId:D3}_Dun.txt";
+            if (!string.IsNullOrEmpty(_spawnListDir) && File.Exists(Path.Combine(_spawnListDir, dunFile)))
+            {
+                return dunFile;
+            }
+            var baseFile = $"SpawnList_{mapped.AreaId:D2}_{mapped.StageId:D3}.txt";
+            if (!string.IsNullOrEmpty(_spawnListDir) && File.Exists(Path.Combine(_spawnListDir, baseFile)))
+            {
+                return baseFile;
+            }
+        }
+        return null;
+    }
 
     private FieldDataPayload BuildFieldDungeonPayloadLocked(
         PlayerAccount acc,
@@ -324,7 +336,22 @@ public sealed partial class PlayerStateService
     {
         var gatherArea = rule?.GatherAreaId > 0 ? rule.GatherAreaId : dCfg.ReturnArea;
         var qBonus = rule is { GatherQualityBonusPerFloor: > 0 } ? (floorNo / 2) * rule.GatherQualityBonusPerFloor : 0;
-        var activeQuestDfs = s.Quests.Where(q => q.STT == (int)AoQuestState.Ordering).Select(q => q.DF).ToHashSet();
+        var activeQuestDfs = new HashSet<int>();
+        var activeEnemyDfs = new HashSet<int>();
+        var activeQuestAreaSpots = new HashSet<int>();
+        foreach (var q in s.Quests)
+        {
+            if (q.STT != (int)AoQuestState.Ordering) continue;
+            activeQuestDfs.Add(q.DF);
+            foreach (var c in q.ENM ?? [])
+            {
+                if (c.DF > 0 && c.NOW < c.BDR) activeEnemyDfs.Add(c.DF);
+            }
+            foreach (var a in q.ARA ?? [])
+            {
+                if (a.DF > 0 && a.NOW < a.BDR) activeQuestAreaSpots.Add(a.DF);
+            }
+        }
 
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
@@ -336,57 +363,82 @@ public sealed partial class PlayerStateService
             var slPath = Path.Combine(_spawnListDir, slName);
             if (File.Exists(slPath))
             {
-                foreach (var raw in File.ReadAllLines(slPath))
+                foreach (var raw in File.ReadAllText(slPath).Split('\n'))
                 {
                     var line = raw.Trim();
                     if (string.IsNullOrEmpty(line)) continue;
                     var cols = line.Split(',');
-                    if (cols.Length < 11) continue;
-                    if (!int.TryParse(cols[0], out var posId) || !int.TryParse(cols[1], out var typeId)) continue;
-                    var payload = cols[10].Trim();
+                    if (cols.Length < 10) continue;
+                    if (!int.TryParse(cols[0].Trim(), out var posId) || !int.TryParse(cols[1].Trim(), out var typeId)) continue;
+                    var payload = cols[9].Trim();
                     if (typeId == 4) // Gather spot
                     {
                         var kindPart = payload.Split('/')[0];
                         var spotKind = int.TryParse(kindPart, out var sk) ? sk : (int)AoSpotKind.Grass;
+                        var (wFin, wClo, wRai, wSno, wAfr) = ResolvePickupWeather(gatherArea, spotKind);
                         var no = spt.Count + 1;
                         spt.Add(new PickupSpotData
                         {
                             NO = no, POS = posId,
                             OC_00 = 1, OC_02 = 1, OC_04 = 1, OC_06 = 1, OC_08 = 1, OC_10 = 1,
                             OC_12 = 1, OC_14 = 1, OC_16 = 1, OC_18 = 1, OC_20 = 1, OC_22 = 1,
-                            WEA_FIN = 1, WEA_CLO = 1, WEA_RAI = 1, WEA_SNO = 1, WEA_AFR = 1,
-                            ICON = string.Empty, TL = [], PK = string.Empty
+                            WEA_FIN = wFin, WEA_CLO = wClo, WEA_RAI = wRai, WEA_SNO = wSno, WEA_AFR = wAfr,
+                            ICON = string.Empty, TL = ResolveSpotTools(gatherArea, spotKind), PK = string.Empty
                         });
                         _dungeonSpotMeta[(acc.Id, dCfg.DungeonId, floorNo, no)] = new DungeonSpotMeta(spotKind, gatherArea, qBonus);
                     }
-                    else if (typeId == 3) // Enemy (quest-gated when posId >= 100_000_000)
+                    else if (typeId == 3) // Enemy (quest-gated when posId >= 100_000_000 or segs[9] != 0)
                     {
-                        if (posId >= 100_000_000 && !activeQuestDfs.Contains(posId)) continue;
-                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == posId || x.EnemyDf == posId);
-                        var lv = qSp is { Level: > 0 } ? qSp.Level : ComputeDungeonEnemyLevel(rule, floorNo);
                         var parts = payload.Split('/');
+                        var isQuestOnly = posId >= 100_000_000 || (parts.Length > 9 && int.TryParse(parts[9], out var qo) && qo != 0);
+                        if (isQuestOnly && !activeQuestDfs.Contains(posId) && !activeEnemyDfs.Contains(posId)) continue;
+                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x =>
+                            x.DungeonId == dCfg.DungeonId && (x.QuestDf == posId || x.SpotPosId == posId || x.EnemyDf == posId))
+                            ?? Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == posId || x.EnemyDf == posId);
+                        var lv = qSp is { Level: > 0 } ? qSp.Level : ComputeDungeonEnemyLevel(rule, floorNo);
                         var eKind = parts.Length > 0 && int.TryParse(parts[0], out var ek) ? ek : 31;
                         var eSub = parts.Length > 1 && int.TryParse(parts[1], out var es) ? es : 1;
-                        var enemyDf = posId >= 100_000_000 ? posId : ResolveEnemyDf(posId, eKind, eSub);
+                        var enemyDf = qSp is { EnemyDf: > 0 }
+                            ? qSp.EnemyDf
+                            : (isQuestOnly ? posId : ResolveEnemyDf(posId, eKind, eSub, dCfg.ReturnArea));
+                        var oc = ResolveTimeMaskArray(dCfg.ReturnArea, posId, enemyDf, parts.Length > 3 ? parts[3] : string.Empty);
+                        var wea = ResolveWeatherMaskArray(parts.Length > 4 ? parts[4] : string.Empty);
                         ens.Add(new EnemySpotData
                         {
                             NO = ens.Count + 1, POS = posId,
-                            OC_00 = 1, OC_02 = 1, OC_04 = 1, OC_06 = 1, OC_08 = 1, OC_10 = 1,
-                            OC_12 = 1, OC_14 = 1, OC_16 = 1, OC_18 = 1, OC_20 = 1, OC_22 = 1,
-                            WEA_FIN = 1, WEA_CLO = 1, WEA_RAI = 1, WEA_SNO = 1, WEA_AFR = 1,
+                            OC_00 = oc[0], OC_02 = oc[1], OC_04 = oc[2], OC_06 = oc[3], OC_08 = oc[4], OC_10 = oc[5],
+                            OC_12 = oc[6], OC_14 = oc[7], OC_16 = oc[8], OC_18 = oc[9], OC_20 = oc[10], OC_22 = oc[11],
+                            WEA_FIN = wea[0], WEA_CLO = wea[1], WEA_RAI = wea[2], WEA_SNO = wea[3], WEA_AFR = wea[4],
                             DF = enemyDf, LV = lv, RP = string.Empty
                         });
+                    }
+                    else if (typeId == 9) // Gimmick
+                    {
+                        var slashIdx = payload.IndexOf('\\');
+                        var dfStr = slashIdx >= 0 ? payload[..slashIdx] : payload.Split('/')[0];
+                        var dfVal = int.TryParse(dfStr, out var gdf) ? gdf : 0;
+                        _gimmickPrefabs[(gatherArea, posId)] = payload;
+                        var no = gim.Count + 1;
+                        gim.Add(new GimmickSpotData { NO = no, POS = posId, DF = dfVal, STA = 0, KILL = 0 });
+                        _dungeonGimmickPos[(acc.Id, dCfg.DungeonId, floorNo, no)] = posId;
+                    }
+                    else if (typeId == 12) // QuestArea
+                    {
+                        if (!activeQuestAreaSpots.Contains(posId)) continue;
+                        var no = gim.Count + 1;
+                        gim.Add(new GimmickSpotData { NO = no, POS = posId, DF = posId, STA = 0, KILL = 0 });
+                        _dungeonGimmickPos[(acc.Id, dCfg.DungeonId, floorNo, no)] = posId;
                     }
                 }
             }
         }
 
-        // Fallback: if an active ticket quest belongs to this FieldDungeon and wasn't in SpawnList
+        // Data-driven fallback: inject any active QuestEnemySpawn mapped to this FieldDungeon/floor not already in SpawnList.
         foreach (var qSp in Config.QuestEnemySpawns)
         {
-            var isForThis = (dCfg.DungeonId == 100002 && qSp.QuestDf is >= 900000013 and <= 900000039)
-                || (dCfg.DungeonId == 100003 && qSp.QuestDf is >= 900000040 and <= 900000042);
-            if (!isForThis || !activeQuestDfs.Contains(qSp.QuestDf)) continue;
+            if (qSp.DungeonId != dCfg.DungeonId) continue;
+            if (qSp.DungeonFloor > 0 && qSp.DungeonFloor != floorNo) continue;
+            if (!activeQuestDfs.Contains(qSp.QuestDf)) continue;
             if (ens.Any(e => e.DF == qSp.EnemyDf)) continue;
             ens.Add(new EnemySpotData
             {
@@ -460,7 +512,7 @@ public sealed partial class PlayerStateService
                 var qBonus = rule is { GatherQualityBonusPerFloor: > 0 } ? (flr / 2) * rule.GatherQualityBonusPerFloor : 0;
                 var activeQuestDfs = s.Quests.Where(q => q.STT == (int)AoQuestState.Ordering).Select(q => q.DF).ToHashSet();
                 var catalog = GetMasterQuestCatalog();
-                var activeQuestAreaMatches = s.Quests
+                var activeQuestAreaMatches = flr == 5 && s.Quests
                     .Where(q => q.STT == (int)AoQuestState.Ordering && q.ARA is { Length: > 0 })
                     .Any(q => q.ARA!.Any(a => a.DF == 4001 && a.NOW < a.BDR)
                         && catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
@@ -523,6 +575,11 @@ public sealed partial class PlayerStateService
                         // Collect boss room anchor spawners (2997..2999); emit at most 1 floor boss only on actual boss floor.
                         if (!bossAnchors.Contains(e.POS)) bossAnchors.Add(e.POS);
                     }
+                    else if (did == 8020001 && e.POS is 1001 or 1002)
+                    {
+                        // Extra Dungeon 8020001 anchors 1001 (Fafnir) & 1002 (Onodrim) are injected by EnsureActiveDungeonQuestBossesLocked.
+                        continue;
+                    }
                     else
                     {
                         for (var i = 0; i < cnt; i++)
@@ -583,11 +640,10 @@ public sealed partial class PlayerStateService
         var added = false;
         foreach (var qSp in Config.QuestEnemySpawns)
         {
-            if (qSp.AreaId != dCfg.ReturnArea || !activeQuestDfs.Contains(qSp.QuestDf)) continue;
-            var isThisFloor = (dungeonId == 10001 && floorNo == 5 && qSp.QuestDf is 100004005 or 200004005 or 400004001)
-                || (dungeonId == 100001 && floorNo == 1 && qSp.QuestDf == 100005004)
-                || (dungeonId == 100001 && floorNo == 5 && qSp.QuestDf == 400005001);
-            if (!isThisFloor || ens.Any(x => x.DF == qSp.EnemyDf)) continue;
+            if (qSp.DungeonId != dungeonId) continue;
+            if (qSp.DungeonFloor > 0 && qSp.DungeonFloor != floorNo) continue;
+            if (!activeQuestDfs.Contains(qSp.QuestDf)) continue;
+            if (ens.Any(x => x.DF == qSp.EnemyDf)) continue;
             ens.Add(new EnemySpotData
             {
                 NO = nextNo++,
@@ -797,21 +853,28 @@ public sealed partial class PlayerStateService
             var dropped = new List<InventoryInfoData>();
             var changedQuests = new List<QuestDetailData>();
 
-            // QuestArea (POS=4001) on 5F advances 100004004 / 100005005
-            if (pos == 4001 || gimmickNo == 4001)
+            // QuestArea (POS=4001 on 5F PartsProcedural, or typeId=12 QuestArea POS in FieldDungeon such as 15007)
+            var targetAraDf = pos > 0 ? pos : gimmickNo;
+            var isMatchingQuestArea = targetAraDf == 4001
+                || gimmickNo == 4001
+                || s.Quests.Any(q => q.STT == (int)AoQuestState.Ordering
+                    && q.ARA is { Length: > 0 }
+                    && q.ARA.Any(a => a.DF == targetAraDf && a.NOW < a.BDR));
+            if (isMatchingQuestArea)
             {
                 var catalog = GetMasterQuestCatalog();
                 foreach (var q in s.Quests.ToList())
                 {
                     if (q.STT != (int)AoQuestState.Ordering || q.ARA is null || q.ARA.Length == 0) continue;
+                    var matchDf = gimmickNo == 4001 ? 4001 : targetAraDf;
                     var areaMatches = catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
-                        && mq.Ara.Any(ma => ma.Df == 4001 && (ma.Area == 0 || ma.Area == dArea));
+                        && mq.Ara.Any(ma => ma.Df == matchDf && (ma.Area == 0 || ma.Area == dArea));
                     if (!areaMatches) continue;
                     var hit = false;
                     foreach (var cond in q.ARA)
                     {
                         if (cond.NOW >= cond.BDR) continue;
-                        if (cond.DF != 4001) continue;
+                        if (cond.DF != matchDf) continue;
                         cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
                         hit = true;
                     }

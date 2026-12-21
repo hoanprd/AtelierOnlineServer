@@ -15,10 +15,12 @@ public sealed partial class PlayerStateService
             var rules = Config.DegreeMissionRules;
             if (rules.Count == 0) return [];
 
+            var hardUnlocked = GetHighestClearedMainChapterLocked(s) >= Config.QuestChapterPolicy.HardModeUnlockChapter;
             var list = new List<DegreeMissionInfoData>();
             foreach (var grp in rules.GroupBy(r => r.DegreeDf).OrderBy(g => g.Key))
             {
                 var df = grp.Key;
+                if (df == 1001 && !hardUnlocked) continue;
                 var ordered = grp.OrderBy(r => r.Step).ToList();
 
                 var stepDtos = new DegreeMissionStepData[ordered.Count];
@@ -164,6 +166,8 @@ public sealed partial class PlayerStateService
             AoDegreeMetricKind.SpecificQuestCleared => s.ClearedQuestDfs.Contains(rule.TargetParam) ? 1 : 0,
             AoDegreeMetricKind.FlagSet => s.UnlockedFlags.GetValueOrDefault(rule.TargetParam, 0) > 0 ? 1 : 0,
             AoDegreeMetricKind.EnemyKindKillCount => s.Stats.KillsByEnemyKind.GetValueOrDefault(rule.TargetParam, 0),
+            AoDegreeMetricKind.AcademyPoints => GetWealthAmountLocked(s, (int)AoWealthType.AcademyPoint),
+            AoDegreeMetricKind.SpecificEnemyKillCount => s.Stats.KillsByEnemyDf?.GetValueOrDefault(rule.TargetParam, 0) ?? 0,
             _ => 0
         };
 
