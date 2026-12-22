@@ -753,12 +753,448 @@ def _configure_academy_field_title_scene(env: UnityPy.Environment, sprites: list
     return [go_05_pid, tf_05_pid, sp_05_pid]
 
 
+def _mk_ui_sprite_entry(name: str, x: int, y: int, w: int, h: int) -> dict:
+    return {
+        "name": name,
+        "x": x,
+        "y": y,
+        "width": w,
+        "height": h,
+        "borderLeft": 0,
+        "borderRight": 0,
+        "borderTop": 0,
+        "borderBottom": 0,
+        "paddingLeft": 0,
+        "paddingRight": 0,
+        "paddingTop": 0,
+        "paddingBottom": 0,
+    }
+
+
+def _load_field_title_names(master_dir: Path | None) -> dict[int, tuple[str, str]]:
+    """Loads OG JP (strAreaName, strAreaNameSub) by AreaID from areaInfo.json + fieldName.json."""
+    fallback: dict[int, tuple[str, str]] = {
+        3: ("アーテリア", "黒き鉱脈"),
+        6: ("フラーレス", "金の木漏れ日"),
+        7: ("カヌス", "灰の絶佳"),
+    }
+    if master_dir is None:
+        return fallback
+    ai_path = master_dir / "areaInfo.json"
+    fn_path = master_dir / "fieldName.json"
+    if not (ai_path.exists() and fn_path.exists()):
+        return fallback
+    try:
+        fn_rows = json.loads(fn_path.read_text(encoding="utf-8-sig")).get("List", [])
+        fn_map = {
+            int(r["iAreaNameId"]): (str(r.get("strAreaName", "")), str(r.get("strAreaNameSub", "")).strip())
+            for r in fn_rows
+        }
+        ai_rows = json.loads(ai_path.read_text(encoding="utf-8-sig")).get("List", [])
+        out = dict(fallback)
+        for r in ai_rows:
+            aid = int(r["iAreaId"])
+            nid = int(r["iAreaNameId"])
+            if nid in fn_map and fn_map[nid][0]:
+                out[aid] = fn_map[nid]
+        return out
+    except Exception as ex:
+        print(f"  [WARN] Failed to load fieldName.json/areaInfo.json ({ex}); using verified JP fallback.")
+        return fallback
+
+
+def _extract_jp_font_patch(tpl_bytes: bytes, font_pid: int = -2978649124248125479) -> dict:
+    """Extracts JP FOT-CHIAROSTD-B Font metrics & glyph data fields from JP 01_field_title.dat."""
+    env = UnityPy.load(tpl_bytes)
+    keys = ("m_Ascent", "m_Descent", "m_LineSpacing", "m_FontNames", "m_FontData")
+    for obj in env.objects:
+        if obj.path_id == font_pid and obj.type.name == "Font":
+            tree = obj.read_typetree()
+            return {k: copy.deepcopy(tree[k]) for k in keys if k in tree}
+    raise KeyError(f"JP Font PathID {font_pid} not found in 01_field_title template.")
+
+
+def _patch_en_03_field_title_to_jp(
+    en_03_bytes: bytes,
+    jp_font_patch: dict,
+    area_name: str,
+    area_sub: str,
+) -> UnityPy.Environment:
+    """Uses authentic EN OBB 03_field_title.dat (pixel-identical art & 03_Field_Tex curves),
+    swaps Gentium Basic -> JP FOT-CHIAROSTD-B metrics/data (preserving EN's own m_Texture/m_DefaultMaterial),
+    and restores exact OG JP labels from fieldName.json."""
+    FONT_PID = -2978649124248125479
+    GO_TXT_05 = 3836114416294964181
+    LABEL_MAP = {
+        2381796170799863607: 0,    # Txt_01_Lab -> ア
+        324575175934801890: 1,     # Txt_02_Lab -> ー
+        -9191995936733924302: 2,   # Txt_03_Lab -> テ
+        -8163911170425252733: 3,   # Txt_04_Lab -> リ
+        2149371331149867127: 4,    # Txt_05_Lab -> ア
+    }
+    SUBTITLE_MB = -1247990803343523887
+    TXT_01_LAB_GO = -2249010024191197029
+
+    env = UnityPy.load(en_03_bytes)
+    sf = [v for v in env.file.files.values() if hasattr(v, "types")][0]
+    objs = sf.objects
+
+    # Patch JP font metrics + m_FontData while keeping EN's own m_Texture/m_DefaultMaterial refs intact
+    font_obj = objs[FONT_PID]
+    ft = font_obj.read_typetree()
+    for k, v in jp_font_patch.items():
+        ft[k] = copy.deepcopy(v)
+    font_obj.save_typetree(ft)
+
+    # Activate Txt_05 (EN hid it because "Ateria" was packed into Txt_01_Lab)
+    g5 = objs[GO_TXT_05].read_typetree()
+    g5["m_IsActive"] = True
+    objs[GO_TXT_05].save_typetree(g5)
+
+    # Reset Txt_01_Lab localPosition (EN shifted it to x=493.9 for the combined word "Ateria")
+    g1 = objs[TXT_01_LAB_GO].read_typetree()
+    for c in g1["m_Component"]:
+        cp = c["component"]["m_PathID"]
+        if objs[cp].type.name == "Transform":
+            tf1 = objs[cp].read_typetree()
+            tf1["m_LocalPosition"] = {"x": 0.0, "y": 0.0, "z": 0.0}
+            objs[cp].save_typetree(tf1)
+            break
+
+    chars = list(area_name)
+    for mb_pid, idx in LABEL_MAP.items():
+        mb = objs[mb_pid].read_typetree()
+        ch = chars[idx] if idx < len(chars) else ""
+        mb["mText"] = ch
+        mb["mWidth"] = 200
+        mb["mHeight"] = 200
+        if idx == 0:
+            mb["mFontSize"] = 180
+        elif ch == "ー":
+            mb["mFontSize"] = 140
+        objs[mb_pid].save_typetree(mb)
+
+    sub_mb = objs[SUBTITLE_MB].read_typetree()
+    sub_mb["mText"] = area_sub
+    sub_mb["mFontSize"] = 55
+    sub_mb["mWidth"] = 360
+    sub_mb["mHeight"] = 66
+    objs[SUBTITLE_MB].save_typetree(sub_mb)
+
+    return env
+
+
+def _compose_area_field_title_atlas(
+    src_img: Image.Image,
+    tpl_img: Image.Image,
+    sprite_defs: list[tuple[str, int, int, int, int]],
+) -> tuple[Image.Image, list[dict]]:
+    """Preserves full 1024x1024 area art and stamps area_name_base3 + white Test patch in the empty top strip."""
+    atlas = src_img.convert("RGBA").copy()
+    tpl = tpl_img.convert("RGBA")
+    bar_crop = tpl.crop((0, 67, 13, 70))
+    atlas.paste(bar_crop, (2, 2))
+    white_patch = Image.new("RGBA", (32, 32), (255, 255, 255, 255))
+    atlas.paste(white_patch, (24, 2))
+
+    sprites = [
+        _mk_ui_sprite_entry("area_name_base3", 2, 2, 13, 3),
+        _mk_ui_sprite_entry("Test", 24, 2, 32, 32),
+    ]
+    for name, x, y, w, h in sprite_defs:
+        sprites.append(_mk_ui_sprite_entry(name, x, y, w, h))
+    return atlas, sprites
+
+
+def _set_curve_endpoints(
+    curve_keys: list[dict],
+    start_xyz: tuple[float, float, float],
+    end_xyz: tuple[float, float, float],
+) -> None:
+    if not curve_keys:
+        return
+    t0 = float(curve_keys[0]["time"])
+    t1 = float(curve_keys[-1]["time"])
+    span = t1 - t0
+    for k in curve_keys:
+        alpha = 0.0 if span <= 1e-6 else (float(k["time"]) - t0) / span
+        k["value"] = {
+            "x": start_xyz[0] + (end_xyz[0] - start_xyz[0]) * alpha,
+            "y": start_xyz[1] + (end_xyz[1] - start_xyz[1]) * alpha,
+            "z": start_xyz[2] + (end_xyz[2] - start_xyz[2]) * alpha,
+        }
+
+
+def _configure_custom_area_field_title_scene(
+    env: UnityPy.Environment,
+    xx: str,
+    sprites: list[dict],
+    area_name: str,
+    area_sub: str,
+) -> None:
+    """Rewires a cloned JP 01_field_title.dat into a properly layered Area 03/06/07 splash
+    with exact JP UILabel text from fieldName.json and clean NGUI 1136x640 framing."""
+    GO_TXT_ROOT = 2661256869221688803
+    GO_ANIM_ROOT = -6098980531220997942
+    GO_TEX_CONTAINER = 2869436907319769763  # was 01_Field_Tex -> rename to {xx}_Field_Tex
+    GO_TEX_01 = 1763602563201640840         # Field_Tex_01
+    GO_TEX_02 = 4551291291345053304         # Field_Tex_02
+    GO_TEX_03 = 7216084956509574629         # Field_Tex_03 (formerly GO_CLOUDS)
+    GO_FLARE_MAIN = 4510374447743018739     # repurposed as Field_Tex_04 (06/07) or disabled (03 fallback)
+    GO_FLARE_SUB = -7116621321350670426
+    GO_BLACK = 8481088061576664476
+    GO_POLLEN_EFC = -5777676706512416727
+    GO_TXT_04_CHILD = 6165138965449432171
+    GO_SUB3_LAB = 87223897503137078
+
+    ANIM_SUB_COMP = 3269170007115769682
+    CLIP_TITLE = -2310287507925011372
+
+    TXT_SLOTS = [
+        (-7428441416033153086, 1446038381582405504),   # Txt_01
+        (-3205188095149652891, -2469004523669847697),  # Txt_02
+        (6278123833203547406, 5331586739302230797),    # Txt_03
+        (5960042426901296169, -3305081453892458438),   # Txt_04
+        (-8218955016954697967, 6559830908727522136),   # Txt_05
+        (-3170269686663961072, -7427667067715108991),  # Txt_06
+    ]
+    MB_TXT_04_CHILD = 4723635860879121004
+    MB_SUB2_LAB = -4776012864233102667
+    MB_SUB3_LAB = 9204445068227528839
+
+    sf = [v for v in env.file.files.values() if hasattr(v, "types")][0]
+    objs = sf.objects
+    gos = {pid: o.read_typetree() for pid, o in objs.items() if o.type.name == "GameObject"}
+
+    def get_tf_pid(go_pid: int) -> int:
+        for c in gos[go_pid]["m_Component"]:
+            cp = c["component"]["m_PathID"]
+            if objs[cp].type.name == "Transform":
+                return cp
+        raise KeyError(f"Transform missing for {go_pid}")
+
+    def get_sprite_pid(go_pid: int) -> int:
+        for c in gos[go_pid]["m_Component"]:
+            cp = c["component"]["m_PathID"]
+            if objs[cp].type.name == "MonoBehaviour":
+                t = objs[cp].read_typetree()
+                if "mSpriteName" in t:
+                    return cp
+        raise KeyError(f"UISprite missing for {go_pid}")
+
+    tf_anim_root = get_tf_pid(GO_ANIM_ROOT)
+    tf_txt_root = get_tf_pid(GO_TXT_ROOT)
+    tf_tex_container = get_tf_pid(GO_TEX_CONTAINER)
+    tf_tex_01 = get_tf_pid(GO_TEX_01)
+    tf_tex_02 = get_tf_pid(GO_TEX_02)
+    tf_tex_03 = get_tf_pid(GO_TEX_03)
+    tf_flare_main = get_tf_pid(GO_FLARE_MAIN)
+
+    atlas_pid = next(
+        pid for pid, o in objs.items()
+        if o.type.name == "MonoBehaviour" and "mSprites" in o.read_typetree()
+    )
+
+    # 1. Center Field_Title_Anm & align Field_Title_Txt top-right (keep Base dark bar & underline!)
+    for pid, pos in [
+        (tf_anim_root, {"x": 0.0, "y": 0.0, "z": 0.0}),
+        (tf_txt_root, {"x": 343.0, "y": 230.0, "z": 0.0}),
+    ]:
+        t = objs[pid].read_typetree()
+        t["m_LocalPosition"] = pos
+        objs[pid].save_typetree(t)
+
+    # 2. Rename container 01_Field_Tex -> {xx}_Field_Tex, remove ANIM_SUB_COMP from GO_TEX_03,
+    #    repurpose GO_FLARE_MAIN -> Field_Tex_04 (for 06/07) and disable pollen/sub-flare/extra kana/sub3
+    g_tex = objs[GO_TEX_CONTAINER].read_typetree()
+    g_tex["m_Name"] = f"{xx}_Field_Tex"
+    objs[GO_TEX_CONTAINER].save_typetree(g_tex)
+
+    g_t3 = objs[GO_TEX_03].read_typetree()
+    g_t3["m_Component"] = [c for c in g_t3["m_Component"] if c["component"]["m_PathID"] != ANIM_SUB_COMP]
+    objs[GO_TEX_03].save_typetree(g_t3)
+
+    use_tex_04 = xx in ("06", "07")
+    disable_pids = [GO_FLARE_SUB, GO_POLLEN_EFC, GO_TXT_04_CHILD, GO_SUB3_LAB]
+    if not use_tex_04:
+        disable_pids.append(GO_FLARE_MAIN)
+    for dpid in disable_pids:
+        if dpid in objs:
+            gd = objs[dpid].read_typetree()
+            gd["m_IsActive"] = False
+            objs[dpid].save_typetree(gd)
+
+    if use_tex_04:
+        g_fm = objs[GO_FLARE_MAIN].read_typetree()
+        g_fm["m_Name"] = "Field_Tex_04"
+        g_fm["m_IsActive"] = True
+        objs[GO_FLARE_MAIN].save_typetree(g_fm)
+
+    # Update parent-child links once per Transform
+    t_tex = objs[tf_tex_container].read_typetree()
+    if use_tex_04 and all(c["m_PathID"] != tf_flare_main for c in t_tex["m_Children"]):
+        t_tex["m_Children"].append({"m_FileID": 0, "m_PathID": tf_flare_main})
+    objs[tf_tex_container].save_typetree(t_tex)
+
+    # 3. Area-specific layer sizes, depths, positions & animation curves
+    white = {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}
+    if xx == "06":
+        layer_cfgs = [
+            (GO_TEX_01, tf_tex_01, "Field_Tex_01", 1340, 530, 0, (0.0, 100.0, 0.0)),
+            (GO_TEX_02, tf_tex_02, "Field_Tex_02", 1260, 708, 1, (0.0, -10.0, 0.0)),
+            # Place TL_bamboo (straight cut at right edge x=300) flush past right screen edge (+568)
+            # and BR_bamboo (straight cut at left edge x=801) flush past left screen edge (-568) so zero seams show!
+            (GO_TEX_03, tf_tex_03, "Field_Tex_03", 440, 674, 3, (450.0, 0.0, 0.0)),
+            (GO_FLARE_MAIN, tf_flare_main, "Field_Tex_04", 290, 662, 3, (-490.0, -25.0, 0.0)),
+        ]
+        anim_pos_overrides = {
+            "06_Field_Tex/Field_Tex_01": ((10.0, 100.0, 0.0), (-20.0, 100.0, 0.0)),
+            "06_Field_Tex/Field_Tex_02": ((-18.0, -10.0, 0.0), (18.0, -10.0, 0.0)),
+        }
+        remove_float_paths = {"06_Field_Tex/Field_Tex_01"}
+    elif xx == "07":
+        layer_cfgs = [
+            (GO_TEX_01, tf_tex_01, "Field_Tex_01", 1400, 498, 0, (0.0, 130.0, 0.0)),
+            (GO_TEX_02, tf_tex_02, "Field_Tex_02", 1340, 506, 1, (0.0, 35.0, 0.0)),
+            (GO_FLARE_MAIN, tf_flare_main, "Field_Tex_04", 660, 297, 2, (140.0, 120.0, 0.0)),
+            (GO_TEX_03, tf_tex_03, "Field_Tex_03", 1320, 534, 3, (0.0, -100.0, 0.0)),
+        ]
+        anim_pos_overrides = {
+            "07_Field_Tex": ((0.0, 0.0, 0.0), (0.0, -24.0, 0.0)),
+            "07_Field_Tex/Field_Tex_01": ((20.0, 130.0, 0.0), (-20.0, 130.0, 0.0)),
+            "07_Field_Tex/Field_Tex_02": ((-20.0, 35.0, 0.0), (30.0, 35.0, 0.0)),
+            "07_Field_Tex/Field_Tex_04": ((80.0, 120.0, 0.0), (200.0, 120.0, 0.0)),
+        }
+        remove_float_paths = set()
+    else:
+        # Generic fallback for 03 (only used if EN OBB is unavailable)
+        layer_cfgs = [
+            (GO_TEX_01, tf_tex_01, "Field_Tex_01", 1073, 683, 0, (-133.0, 98.0, 0.0)),
+            (GO_TEX_02, tf_tex_02, "Field_Tex_02", 883, 640, 1, (41.0, 121.0, 0.0)),
+            (GO_TEX_03, tf_tex_03, "Field_Tex_03", 1140, 468, 3, (-91.0, 35.0, 0.0)),
+        ]
+        anim_pos_overrides = {}
+        remove_float_paths = set()
+
+    for go_pid, tf_pid, sp_name, w, h, depth, pos_xyz in layer_cfgs:
+        tf = objs[tf_pid].read_typetree()
+        if go_pid == GO_FLARE_MAIN:
+            tf["m_Father"] = {"m_FileID": 0, "m_PathID": tf_tex_container}
+        if go_pid == GO_TEX_03:
+            tf["m_Children"] = []
+        tf["m_LocalPosition"] = {"x": pos_xyz[0], "y": pos_xyz[1], "z": pos_xyz[2]}
+        tf["m_LocalScale"] = {"x": 1.0, "y": 1.0, "z": 1.0}
+        objs[tf_pid].save_typetree(tf)
+
+        sp_pid = get_sprite_pid(go_pid)
+        sp = objs[sp_pid].read_typetree()
+        sp["m_GameObject"] = {"m_FileID": 0, "m_PathID": go_pid}
+        sp["mAtlas"] = {"m_FileID": 0, "m_PathID": atlas_pid}
+        sp["keepAspectRatio"] = 0
+        sp["mSpriteName"] = sp_name
+        sp["mWidth"] = w
+        sp["mHeight"] = h
+        sp["mDepth"] = depth
+        sp["mColor"] = white
+        objs[sp_pid].save_typetree(sp)
+
+    # Full-screen solid black fade sprite
+    sp_black_pid = get_sprite_pid(GO_BLACK)
+    sp_b = objs[sp_black_pid].read_typetree()
+    sp_b["mAtlas"] = {"m_FileID": 0, "m_PathID": atlas_pid}
+    sp_b["keepAspectRatio"] = 0
+    sp_b["mSpriteName"] = "Test"
+    sp_b["mWidth"] = 1400
+    sp_b["mHeight"] = 800
+    sp_b["mDepth"] = 15
+    sp_b["mColor"] = {"r": 0.0, "g": 0.0, "b": 0.0, "a": 1.0}
+    objs[sp_black_pid].save_typetree(sp_b)
+
+    # 4. Update UIAtlas mSprites & clear unused labels (each MB touched exactly once!)
+    chars = list(area_name)
+    start_idx = max(0, len(TXT_SLOTS) - len(chars))
+    slot_pos_overrides: dict[int, tuple[float, float, float]] = {}
+    if xx == "06" and len(chars) == 5:
+        slot_pos_overrides = {
+            1: (-435.0, 6.0, 0.0),
+            2: (-300.0, -15.0, 0.0),
+            3: (-165.0, 2.0, 0.0),
+            4: (-35.0, 6.0, 0.0),
+            5: (95.0, -6.0, 0.0),
+        }
+    elif xx == "07" and len(chars) == 3:
+        slot_pos_overrides = {
+            3: (-220.0, 5.0, 0.0),
+            4: (-65.0, -8.0, 0.0),
+            5: (90.0, 2.0, 0.0),
+        }
+
+    for slot_i, (go_pid, mb_pid) in enumerate(TXT_SLOTS):
+        is_used = slot_i >= start_idx and (slot_i - start_idx) < len(chars)
+        ch = chars[slot_i - start_idx] if is_used else ""
+
+        g_sl = objs[go_pid].read_typetree()
+        g_sl["m_IsActive"] = is_used
+        objs[go_pid].save_typetree(g_sl)
+
+        if slot_i in slot_pos_overrides:
+            tf_sl_pid = get_tf_pid(go_pid)
+            tf_sl = objs[tf_sl_pid].read_typetree()
+            px, py, pz = slot_pos_overrides[slot_i]
+            tf_sl["m_LocalPosition"] = {"x": px, "y": py, "z": pz}
+            objs[tf_sl_pid].save_typetree(tf_sl)
+
+        mb = objs[mb_pid].read_typetree()
+        mb["mText"] = ch
+        mb["mWidth"] = 200
+        mb["mHeight"] = 200
+        if is_used:
+            mb["mFontSize"] = 140 if ch == "ー" else (180 if len(chars) <= 3 and slot_i == start_idx else 175)
+        objs[mb_pid].save_typetree(mb)
+
+    mb_child = objs[MB_TXT_04_CHILD].read_typetree()
+    mb_child["mText"] = ""
+    objs[MB_TXT_04_CHILD].save_typetree(mb_child)
+
+    mb_sub2 = objs[MB_SUB2_LAB].read_typetree()
+    mb_sub2["mText"] = area_sub
+    mb_sub2["mFontSize"] = 50
+    mb_sub2["mWidth"] = 494
+    mb_sub2["mHeight"] = 66
+    mb_sub2["mAlignment"] = 3
+    objs[MB_SUB2_LAB].save_typetree(mb_sub2)
+
+    mb_sub3 = objs[MB_SUB3_LAB].read_typetree()
+    mb_sub3["mText"] = ""
+    objs[MB_SUB3_LAB].save_typetree(mb_sub3)
+
+    atlas_tree = objs[atlas_pid].read_typetree()
+    atlas_tree["mSprites"] = sprites
+    objs[atlas_pid].save_typetree(atlas_tree)
+
+    # 5. Update shared AnimationClip curves (MUST remove 06_Field_Tex/Field_Tex_01 m_IsActive=0!)
+    clip_title = objs[CLIP_TITLE].read_typetree()
+    if remove_float_paths:
+        clip_title["m_FloatCurves"] = [
+            c for c in clip_title.get("m_FloatCurves", [])
+            if c.get("path") not in remove_float_paths
+        ]
+    for c in clip_title.get("m_PositionCurves", []):
+        p = c.get("path")
+        if p in anim_pos_overrides:
+            s_xyz, e_xyz = anim_pos_overrides[p]
+            _set_curve_endpoints(c["curve"]["m_Curve"], s_xyz, e_xyz)
+    objs[CLIP_TITLE].save_typetree(clip_title)
+
+
 def build_field_title_bundles(
     cache_dir: Path,
     field_title_dir: Path,
     out_dir: Path,
     vl_all_paths: dict[str, str],
     manifest: dict[str, dict],
+    en_obb_assets_dir: Path | None = None,
+    master_dir: Path | None = None,
 ) -> int:
     tpl_path = cache_dir / md5_hex("Game/UI/MapArea/UI_Field_Title/01_field_title.dat")
     if not tpl_path.exists():
@@ -766,6 +1202,8 @@ def build_field_title_bundles(
     if not field_title_dir.exists():
         return 0
     tpl_bytes = tpl_path.read_bytes()
+    jp_font_patch = _extract_jp_font_patch(tpl_bytes)
+    area_titles = _load_field_title_names(master_dir)
 
     built = 0
     for png_path in sorted(field_title_dir.glob("*_Field_Title.png")):
@@ -779,26 +1217,68 @@ def build_field_title_bundles(
 
         lower_dat = rel_dat.lower()
         asset_container = f"assets/assetbundles/{vl_path.lower()}.prefab"
-        env = UnityPy.load(tpl_bytes)
-
-        src_img = Image.open(png_path).convert("RGBA")
-        academy_sprites = None
-        for obj in env.objects:
-            if obj.type.name == "Texture2D":
-                d = obj.read()
-                if d.m_Name == "01_Field_Title":
-                    if xx == "00":
-                        composed, academy_sprites = _compose_academy_field_title_atlas(src_img, d.image)
-                        d.m_Name = "00_Field_Title"
-                        d.image = composed
-                    else:
-                        d.m_Name = f"{xx}_Field_Title"
-                        d.image = src_img
-                    d.save()
-
         extra_preload_pids: list[int] = []
-        if xx == "00" and academy_sprites is not None:
-            extra_preload_pids = _configure_academy_field_title_scene(env, academy_sprites)
+        src_img = Image.open(png_path).convert("RGBA")
+
+        area_id = int(xx) if xx.isdigit() else -1
+        area_name, area_sub = area_titles.get(area_id, ("", ""))
+
+        # Area 03: prefer authentic EN OBB 03_field_title.dat patched with JP font + JP labels
+        en_03_path = (
+            en_obb_assets_dir / "Game" / "UI" / "MapArea" / "UI_Field_Title" / "03_field_title.dat"
+            if (xx == "03" and en_obb_assets_dir is not None)
+            else None
+        )
+        if en_03_path is not None and en_03_path.exists():
+            env = _patch_en_03_field_title_to_jp(en_03_path.read_bytes(), jp_font_patch, area_name, area_sub)
+            print(f"  [FieldTitle] {xx}_field_title: patched EN OBB prefab -> JP '{area_name}' / '{area_sub}'")
+        else:
+            env = UnityPy.load(tpl_bytes)
+            academy_sprites = None
+            area_sprites = None
+            area_sprite_defs = {
+                "03": [
+                    ("Field_Tex_01", 513, 122, 510, 510),
+                    ("Field_Tex_02", 0, 120, 512, 512),
+                    ("Field_Tex_03", 0, 633, 1024, 391),
+                ],
+                "06": [
+                    ("Field_Tex_01", 302, 356, 550, 217),
+                    ("Field_Tex_02", 0, 574, 800, 450),
+                    ("Field_Tex_03", 0, 112, 301, 461),
+                    ("Field_Tex_04", 801, 613, 180, 411),
+                ],
+                "07": [
+                    ("Field_Tex_01", 0, 39, 512, 182),
+                    ("Field_Tex_02", 0, 222, 1024, 387),
+                    ("Field_Tex_03", 0, 610, 1024, 414),
+                    ("Field_Tex_04", 513, 86, 300, 135),
+                ],
+            }
+            for obj in env.objects:
+                if obj.type.name == "Texture2D":
+                    d = obj.read()
+                    if d.m_Name == "01_Field_Title":
+                        if xx == "00":
+                            composed, academy_sprites = _compose_academy_field_title_atlas(src_img, d.image)
+                            d.m_Name = "00_Field_Title"
+                            d.image = composed
+                        elif xx in area_sprite_defs:
+                            composed, area_sprites = _compose_area_field_title_atlas(
+                                src_img, d.image, area_sprite_defs[xx]
+                            )
+                            d.m_Name = f"{xx}_Field_Title"
+                            d.image = composed
+                        else:
+                            d.m_Name = f"{xx}_Field_Title"
+                            d.image = src_img
+                        d.save()
+
+            if xx == "00" and academy_sprites is not None:
+                extra_preload_pids = _configure_academy_field_title_scene(env, academy_sprites)
+            elif xx in area_sprite_defs and area_sprites is not None:
+                _configure_custom_area_field_title_scene(env, xx, area_sprites, area_name, area_sub)
+                print(f"  [FieldTitle] {xx}_field_title: layered JP prefab -> '{area_name}' / '{area_sub}'")
 
         for obj in env.objects:
             if obj.type.name == "AssetBundle":
@@ -3350,8 +3830,15 @@ def main() -> None:
         print(f"Built {still_count} ADV Still texture bundles.")
 
     if "field_title" in selected:
+        en_obb_assets_dir = resolve_en_obb_assets_dir(args.en_obb_dir)
         ft_count = build_field_title_bundles(
-            args.cache_dir, args.field_title_dir, args.out_dir, vl_all_paths, manifest
+            args.cache_dir,
+            args.field_title_dir,
+            args.out_dir,
+            vl_all_paths,
+            manifest,
+            en_obb_assets_dir=en_obb_assets_dir,
+            master_dir=DEFAULT_MASTER_QUEST_JSON.parent,
         )
         print(f"Built {ft_count} FieldTitle prefab bundles.")
 

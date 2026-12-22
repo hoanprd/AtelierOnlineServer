@@ -793,7 +793,7 @@ def cmd_reset_area_title(args: argparse.Namespace) -> int:
 
     raw_xml = tmp_xml.read_text(encoding="utf-8")
     tree = ET.fromstring(raw_xml)
-    target_str = str(args.area)
+    targets = [tok.strip() for tok in str(args.area).split(",") if tok.strip()]
     found_el = None
     for child in tree:
         if child.tag == "string" and child.attrib.get("name") == "ViArea":
@@ -801,18 +801,19 @@ def cmd_reset_area_title(args: argparse.Namespace) -> int:
             break
 
     if found_el is None or not (found_el.text or "").strip():
-        print(f"[E2E] ViArea is empty/absent; area {target_str} title already unseen.")
+        print(f"[E2E] ViArea is empty/absent; area(s) {','.join(targets)} title already unseen.")
         tmp_xml.unlink(missing_ok=True)
         return 0
 
     decoded = urllib.parse.unquote(found_el.text.strip())
     tokens = [t.strip() for t in decoded.split(",") if t.strip()]
-    if target_str not in tokens:
-        print(f"[E2E] Area {target_str} not present in ViArea='{decoded}'. Nothing to change.")
+    target_set = set(targets)
+    if not any(t in target_set for t in tokens):
+        print(f"[E2E] Area(s) {','.join(targets)} not present in ViArea='{decoded}'. Nothing to change.")
         tmp_xml.unlink(missing_ok=True)
         return 0
 
-    remaining = [t for t in tokens if t != target_str]
+    remaining = [t for t in tokens if t not in target_set]
     new_raw = urllib.parse.quote(",".join(remaining), safe="")
     old_quoted = found_el.text
     updated_xml = re.sub(
@@ -843,7 +844,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
     p_st.add_argument("--port", type=int, default=None)
     p_st.add_argument("--build", action="store_true", help="Rebuild AOPrivateServer before starting")
-    p_st.add_argument("--reset-area-title", type=int, default=None, help="Optionally clear seen ViArea title flag for an AreaID right after backing up PlayerPrefs")
+    p_st.add_argument("--reset-area-title", type=str, default=None, help="Optionally clear seen ViArea title flag for AreaID(s) (comma-separated, e.g. 3,6,7) right after backing up PlayerPrefs")
 
     p_sp = sub.add_parser("stop", help="Kill Server + Frida + Logcat, force-stop APK, optionally restore DB")
     p_sp.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))

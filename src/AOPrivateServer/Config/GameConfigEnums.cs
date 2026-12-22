@@ -405,6 +405,12 @@ public enum AoDungeonSpotRole
     ExitPortal = 7
 }
 
+public enum AoDungeonAnchorKind
+{
+    Boss = 1,
+    QuestArea = 2
+}
+
 public enum AoShopLimitKind
 {
     None = 0,

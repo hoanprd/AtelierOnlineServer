@@ -49,6 +49,8 @@ internal static class Program
         await RunQuestSmallPosSpawnTestsAsync();
         await RunPhase3ACoreAndArea2TestsAsync();
         await RunPhase3FullWorldAndMirrorTestsAsync();
+        await RunPhase3AcceptanceAuditSuiteAsync();
+        await RunPhase3BattleAndDropAuditSuiteAsync();
 
         sw.Stop();
         Console.WriteLine("------------------------------------------------------------");
@@ -1245,7 +1247,9 @@ internal static class Program
         var snap = store.Current;
         Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
             enumTable.Rows.Count >= 100
-            && snap.LoadedTableCount == 42
+            && snap.LoadedTableCount == 44
+            && snap.DungeonAnchorAliases.Count == 10
+            && snap.QuestOverrides.Count == 6
             && snap.AreaUnlockRules.Count >= 12
             && snap.SpotWeatherRules.Count >= 3
             && snap.EquipQualityTiers.Count == 8
@@ -4678,7 +4682,7 @@ internal static class Program
                 [400005001] = ([10060003], true),
                 [601] = ([10100005], false),
                 [10601] = ([10100005], true),
-                [3111] = ([10330003, 10040001], true)
+                [3111] = ([10330003], true)
             };
             var allDropRows = ctx.ConfigStore.Current.EnemyDropPools;
             var dropMismatches = new List<string>();
@@ -5229,10 +5233,10 @@ internal static class Program
             var fd60001F3 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 60001, NO = 3 });
             var fd70004 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 70004, NO = 1 });
             await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
-                new DungeonFloorCreateRequest { DF = 60002, NO = 10, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2999, CNT = 1 }] } });
+                new DungeonFloorCreateRequest { DF = 60002, NO = 10, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2006, CNT = 1 }] } });
             var d60002F10 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 60002, NO = 10 });
             await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
-                new DungeonFloorCreateRequest { DF = 70002, NO = 35, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2999, CNT = 1 }] } });
+                new DungeonFloorCreateRequest { DF = 70002, NO = 35, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 402007, CNT = 1 }] } });
             var d70002F35 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 70002, NO = 35 });
             var d70003F5 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 70003, NO = 5 });
             var mTitles = await PostAoAsync<MissionTitleResponse>(http, baseUrl, "/aoserver/nat/api/com/mission/Title", ses);
@@ -5283,12 +5287,12 @@ internal static class Program
             var ach28996 = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/quest2/Achieve", ses, new QuestAchieveRequest { DF = 800028996 });
             var ok28996Repeat = has28996 && (ach28996.QST?.LIST?.Any(q => q.DF == 800028996 && q.STT == 2 && q.CC >= 1) ?? false);
 
-            // ExtraQuest 850001001 in Extra Dungeon 8020001 (5F POS=1001) + dungeon Extra/Finish route
+            // ExtraQuest 850001001 in Extra Dungeon 8020001 (5F real anchor POS=850000000_Boss) + dungeon Extra/Finish route
             await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 850001001 });
             await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
-                new DungeonFloorCreateRequest { DF = 8020001, NO = 5, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 1001, CNT = 1 }] } });
+                new DungeonFloorCreateRequest { DF = 8020001, NO = 5, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 850000000, CNT = 1 }] } });
             var d8020001F5 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 8020001, NO = 5 });
-            var hasFafnirAt1001 = d8020001F5.API?.DGN?.ENS.Any(e => e.DF == 850001001 && e.POS == 1001) ?? false;
+            var hasFafnirAt1001 = d8020001F5.API?.DGN?.ENS.Any(e => e.DF == 850001001 && e.POS == 850000000) ?? false;
             var exFin = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/quest2/Extra/Finish", ses,
                 new ExtraQuestFinishRequest { QUEST_DF = 850001001, KEY_CHARA_NUM = 4 });
             var exGotReward = exFin.INV_ADD?.RCK?.Count(i => i.DF == 10950034) == 3 && (exFin.INV_ADD?.RCK?.Any(i => i.DF == 50010003) ?? false);
@@ -5441,6 +5445,944 @@ internal static class Program
             await app.StopAsync();
             SqliteConnection.ClearAllPools();
             try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
+        }
+    }
+
+    private static async Task RunPhase3AcceptanceAuditSuiteAsync()
+    {
+        Console.WriteLine("\n--- Suite 13: Phase 3 Full Acceptance Audit (13A-13G) ---");
+        var repoRoot = AoPathResolver.FindRepoRoot();
+        var cacheDir = Path.Combine(repoRoot, "..", "LastestAtelierOnlineDataJP", "jp.nhnpa.SJAO", "files", "Caches");
+        var enObbDir = Path.Combine(repoRoot, "..", "LastestAtelierOnlineDataJP", "com.boltrend.atelieren-1.0.0.6");
+        var customDir = Path.Combine(repoRoot, "CustomBundles");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"ao_phase3_qa_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        var tempDb = Path.Combine(tempRoot, "phase3_qa.db");
+        var cfgDir = Path.Combine(repoRoot, "config");
+
+        try
+        {
+            long userId;
+            SessionData ses;
+            string masterDataDir;
+            {
+                var (app0, _, url0, _) = await StartTestServerAsync(tempDb, cfgDir);
+                masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(app0.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
+                try
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    var cr = await PostAoAsync<TitleUserCreateResponse>(http, url0, "/aoserver/nat/api/title/user/Create",
+                        new SessionData { ID = 0, CNT = 1, CV = 31503 },
+                        new CreateUserRequest { GUID = "phase3-qa-audit-guid", PLAT = 2, CV = 31503 });
+                    userId = cr.API!.USER.ID;
+                    ses = new SessionData { ID = (int)userId, CNT = 2, CV = 31503 };
+                    await PostAoAsync<HomeEnterResponse>(http, url0, "/aoserver/nat/api/home/Enter", ses);
+                }
+                finally
+                {
+                    await app0.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                }
+            }
+
+            void MutateDb(string dbFile, long pid, Action<PlayerGameState> mutate)
+            {
+                var db = new PlayerDatabase(dbFile);
+                var st = JsonSerializer.Deserialize<PlayerGameState>(db.GetStateJson(pid))!;
+                mutate(st);
+                db.SaveStateJson(pid, JsonSerializer.Serialize(st));
+                SqliteConnection.ClearAllPools();
+            }
+
+            // Seed full Ch.52 + Mirror DF=1001 (via ClearedQuestDfs reaching Ch.31+) + all key unlock quests
+            MutateDb(tempDb, userId, st =>
+            {
+                var masterCat = MasterQuestCatalog.Load(masterDataDir);
+                foreach (var q in masterCat.AllQuests)
+                {
+                    if (q.Categ == (int)AoQuestCategory.Main && q.Chapter <= 35)
+                        st.ClearedQuestDfs.Add(q.Df);
+                }
+                foreach (var qdf in new[]
+                {
+                    100004003, 100005003, 100005005, 100010001, 100011003, 100015002, 100020002, 100021002,
+                    100033001, 100034002, 100038001, 100041002, 100042002,
+                    200003003, 200004002, 200005012, 200006002, 200010008, 200016006, 200016013, 200020003,
+                    200026004, 200027003, 200028004, 200029001, 200031001, 200036002, 200042001
+                })
+                    st.ClearedQuestDfs.Add(qdf);
+
+                st.UnlockedFlags[57] = 1;
+                st.UnlockedFlags[59] = 1;
+                st.Areas ??= new UnlockAreaListData();
+                var areaList = (st.Areas.LIST ?? []).ToList();
+                foreach (var aid in new[] { 1, 2, 3, 5, 6, 7, 10, 99, 101, 102, 106, 107 })
+                {
+                    if (areaList.All(a => a.DF != aid)) areaList.Add(new UnlockAreaInfoData { DF = aid });
+                }
+                st.Areas.LIST = [.. areaList];
+                st.Alchemy.LV = 60;
+                st.Party.MMB![0].LV = 70;
+                var cole = st.Wealth.LIST!.FirstOrDefault(w => w.DF == 1);
+                if (cole is null) st.Wealth.LIST!.Add(new WealthInfoData { DF = 1, CHG = new WealthCompensationData { GVN = 5000 } });
+                else { cole.CHG!.GVN = 5000; cole.CHG.PRC = 0; }
+                st.Inventory.RCK ??= [];
+                st.Inventory.RCK.Add(new InventoryInfoData { ID = ++st.NextItemId, DF = 10510001, CATEG = 12, QTY = 60, QTYLM = 100, QUA = 1, STT = new InventoryStatusData(), PLC = 2 });
+                st.DungeonProgress ??= [];
+                foreach (var did in new[] { 10001, 20001, 30002, 50001, 50002, 60002, 70002, 70003, 100001, 8020001 })
+                    st.DungeonProgress[did] = new DungeonProgressState { ReachedFloorMax = 50, UnlockedWayPoints = [1], UnlockedDifficulties = [1, 2, 3, 4] };
+            });
+
+            var (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb, cfgDir, deleteExisting: false);
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var cfg = ctx.ConfigStore.Current;
+                var mCat = MasterQuestCatalog.Load(masterDataDir, cfg.QuestOverrides);
+
+                async Task RestartWithAsync(Action<PlayerGameState> mutate)
+                {
+                    await app.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                    MutateDb(tempDb, userId, mutate);
+                    (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb, cfgDir, deleteExisting: false);
+                }
+
+                void SetOrderingQuest(PlayerGameState st, int qdf, int? overrideAraDf = null)
+                {
+                    st.ClearedQuestDfs.Remove(qdf);
+                    st.Quests.RemoveAll(q => q.DF == qdf);
+                    var mq = mCat.QuestsByDf[qdf];
+                    var qd = MasterQuestCatalog.BuildQuestDetail(mq, (int)AoQuestState.Ordering, (int)AoQuestStep.TryTarget);
+                    if (overrideAraDf.HasValue && qd.ARA is { Length: > 0 })
+                        qd.ARA[0].DF = overrideAraDf.Value;
+                    st.Quests.Add(qd);
+                }
+
+                // 13A: 11 native Dungeon QuestAreas (ON/OFF) + 6 EN OBB alias QuestAreas (legacy & override ARA DF)
+                var nativeQaChecks = new (int Qdf, int Did, int Floor, int Pos)[]
+                {
+                    (100020002, 50001, 5, 607001),
+                    (100020004, 50001, 5, 607002),
+                    (100027004, 50001, 5, 100027004),
+                    (100050001, 50001, 35, 100050001),
+                    (100050002, 50001, 36, 100050002),
+                    (100050003, 50001, 40, 100050003),
+                    (100021002, 50002, 5, 707001),
+                    (100028003, 20001, 10, 100028003),
+                    (100034002, 60002, 1, 100034002),
+                    (100034004, 60002, 1, 100034004),
+                    (100031002, 100001, 30, 4002),
+                };
+                var aliasQaChecks = new (int Qdf, int Did, int Floor, int PrefabPos, int? LegacyAraDf)[]
+                {
+                    (100041002, 70003, 1, 100034002, 100041002),
+                    (100041003, 70003, 1, 100034004, null),
+                    (100042002, 70002, 1, 100034002, null),
+                    (100048002, 70002, 1, 100034002, 100042002),
+                    (200040003, 70002, 1, 100034004, 200040003),
+                    (100044003, 10001, 5, 4001, 100044003),
+                };
+
+                var qaFails = new List<string>();
+                await RestartWithAsync(st => { st.Quests.Clear(); });
+                foreach (var tc in nativeQaChecks)
+                {
+                    await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                        new DungeonFloorCreateRequest { DF = tc.Did, NO = tc.Floor, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = tc.Pos, CNT = 1 }] } });
+                    var entOff = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = tc.Did, NO = tc.Floor });
+                    var gOff = entOff.API?.DGN?.GIM.FirstOrDefault(g => g.POS == tc.Pos);
+                    if (gOff is not { STA: 1, KILL: 1 }) qaFails.Add($"OFF:{tc.Did}/{tc.Pos}(sta={gOff?.STA})");
+                }
+                await RestartWithAsync(st =>
+                {
+                    st.Quests.Clear();
+                    foreach (var tc in nativeQaChecks) SetOrderingQuest(st, tc.Qdf);
+                });
+                foreach (var tc in nativeQaChecks)
+                {
+                    await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                        new DungeonFloorCreateRequest { DF = tc.Did, NO = tc.Floor, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = tc.Pos, CNT = 1 }] } });
+                    var entOn = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = tc.Did, NO = tc.Floor });
+                    var gOn = entOn.API?.DGN?.GIM.FirstOrDefault(g => g.POS == tc.Pos);
+                    if (gOn is not { STA: 0, KILL: 0 }) qaFails.Add($"ON:{tc.Qdf}@{tc.Did}/{tc.Pos}(sta={gOn?.STA})");
+                }
+                foreach (var ac in aliasQaChecks)
+                {
+                    await RestartWithAsync(st =>
+                    {
+                        st.Quests.Clear();
+                        SetOrderingQuest(st, ac.Qdf, ac.LegacyAraDf);
+                    });
+                    await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                        new DungeonFloorCreateRequest { DF = ac.Did, NO = ac.Floor, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = ac.PrefabPos, CNT = 1 }] } });
+                    var ent = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = ac.Did, NO = ac.Floor });
+                    var g = ent.API?.DGN?.GIM.FirstOrDefault(x => x.POS == ac.PrefabPos);
+                    if (g is not { STA: 0, KILL: 0 } || g.DF != ac.PrefabPos)
+                    {
+                        qaFails.Add($"ALIAS_SPAWN:{ac.Qdf}@{ac.Did}/{ac.PrefabPos}(sta={g?.STA},df={g?.DF})");
+                        continue;
+                    }
+                    var act = await PostAoAsync<GimmickActivateResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/gimmick/Activate", ses, new GimmickActivateRequest { GI = g.NO });
+                    var cleared = act.QST?.LIST.Any(q => q.DF == ac.Qdf && q.CLR == 1) == true;
+                    if (!cleared) qaFails.Add($"ALIAS_CLEAR:{ac.Qdf}");
+                }
+                Check("13A Dungeon QuestAreas (11 native ON/OFF + 6 EN OBB alias spawn & clear, legacy+override ARA)",
+                    qaFails.Count == 0,
+                    qaFails.Count == 0 ? $"native={nativeQaChecks.Length}, alias={aliasQaChecks.Length}" : $"fails=[{string.Join(", ", qaFails)}]");
+
+                // 13B: Boss Anchors (60002=2006, 70002=402007, 70003=502007, 20001=2998), 5 EN OBB boss aliases (no duplicate POS), Extra 8020001 (850000000/001), 19 FieldDungeons
+                var bossFails = new List<string>();
+                await RestartWithAsync(st =>
+                {
+                    st.Quests.Clear();
+                    foreach (var uq in new[] { 100034002, 100041002, 100042002, 100020002, 100021002 })
+                        st.ClearedQuestDfs.Add(uq);
+                });
+                async Task CheckFloorBossAsync(int did, int flr, int[] piEns, int expectedDf, int expectedPos)
+                {
+                    await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                        new DungeonFloorCreateRequest { DF = did, NO = flr, PI = new DungeonPosInfoData { ENS = [.. piEns.Select(p => new DungeonPosCountData { POS = p, CNT = 1 })] } });
+                    var ent = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = did, NO = flr });
+                    var hit = ent.API?.DGN?.ENS.FirstOrDefault(e => e.DF == expectedDf && e.POS == expectedPos);
+                    var samePosCount = ent.API?.DGN?.ENS.Count(e => e.POS == expectedPos) ?? 0;
+                    if (hit is null || samePosCount != 1)
+                        bossFails.Add($"FB:{did}/{flr}F want {expectedDf}@{expectedPos} got=[{string.Join(",", ent.API?.DGN?.ENS.Select(x => $"{x.DF}@{x.POS}") ?? [])}]");
+                }
+                await CheckFloorBossAsync(60002, 10, [2006], 11104, 2006);
+                await CheckFloorBossAsync(70002, 10, [402007], 11506, 402007);
+                await CheckFloorBossAsync(20001, 10, [2998], 10601, 2998);
+
+                var questBossChecks = new (int Qdf, int Did, int Flr, int[] PiEns, int ExpectedDf, int ExpectedPos)[]
+                {
+                    (100041004, 70003, 5, [502007], 100041004, 502007),
+                    (100042003, 70002, 10, [402007], 100042003, 402007),
+                    (200049001, 70002, 35, [402007], 100048013, 402007),
+                    (100044004, 10001, 10, [2999], 100044004, 2999),
+                    (200044001, 10001, 30, [2999], 200044002, 2999),
+                    (850001001, 8020001, 5, [850000000, 850000001], 850001001, 850000000),
+                    (850001002, 8020001, 5, [850000000, 850000001], 850001002, 850000001),
+                    (100028004, 20001, 10, [2998], 100028041, 100028004),
+                };
+                foreach (var qb in questBossChecks)
+                {
+                    await RestartWithAsync(st => { st.Quests.Clear(); SetOrderingQuest(st, qb.Qdf); });
+                    await CheckFloorBossAsync(qb.Did, qb.Flr, qb.PiEns, qb.ExpectedDf, qb.ExpectedPos);
+                }
+                var fieldDngIds = new[] { 100002, 100003, 20101, 20102, 20103, 30001, 30003, 50101, 50102, 60001, 60003, 60004, 70004, 1020101, 1020102, 1020103, 1060003, 1060004, 1070004 };
+                var fdFails = new List<string>();
+                await RestartWithAsync(st => { st.Quests.Clear(); });
+                foreach (var fdid in fieldDngIds)
+                {
+                    var r = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = fdid, NO = 1 });
+                    if (r.ERR != 0 || (r.API?.DGN?.ENS.Length ?? 0) == 0)
+                        fdFails.Add($"{fdid}(err={r.ERR},ens={r.API?.DGN?.ENS.Length ?? 0})");
+                }
+                Check("13B Boss anchors (60002/70002/70003/20001), 5 EN OBB boss aliases (no duplicate POS), Extra 8020001 (850000000/001) & 19 FieldDungeons",
+                    bossFails.Count == 0 && fdFails.Count == 0,
+                    bossFails.Count == 0 && fdFails.Count == 0
+                        ? $"bossChecks={3 + questBossChecks.Length}, fieldDungeons={fieldDngIds.Length}"
+                        : $"bossFails=[{string.Join("; ", bossFails)}], fdFails=[{string.Join(",", fdFails)}]");
+
+                // 13C: All 8/8 Villages (Info CNT, Heal deducts Cole & rejects 0 Cole, Village Shop)
+                var vilFails = new List<string>();
+                foreach (var (tid, expectedCfg) in cfg.Villages.OrderBy(kv => kv.Key))
+                {
+                    if (!expectedCfg.Enabled) continue;
+                    var vi = await PostAoAsync<VillageInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/village/Info", ses, new VillageIdRequest { DF = tid });
+                    var vh = await PostAoAsync<VillageHealResponse>(http, baseUrl, "/aoserver/nat/api/explore/village/Heal", ses, new VillageIdRequest { DF = tid });
+                    var vs = await PostAoAsync<ShopComInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/village/shop/com/Info", ses);
+                    if (vi.ERR != 0 || vi.API?.CNT != expectedCfg.InnCostCole || vh.ERR != 0 || vh.API?.HEAL != 1 || vs.ERR != 0)
+                        vilFails.Add($"T{tid}(cnt={vi.API?.CNT}/{expectedCfg.InnCostCole},heal={vh.ERR},shop={vs.ERR})");
+                }
+                await RestartWithAsync(st => { st.Wealth.LIST!.First(w => w.DF == 1).CHG!.GVN = 0; });
+                var healBroke = await PostAoAsync<VillageHealResponse>(http, baseUrl, "/aoserver/nat/api/explore/village/Heal", ses, new VillageIdRequest { DF = 1 });
+                Check("13C All 8/8 Villages (Info CNT matches CSV, Heal deducts Cole / rejects 0 Cole, Village Shop OK)",
+                    cfg.Villages.Count >= 8 && vilFails.Count == 0 && healBroke.ERR != 0,
+                    $"villages={cfg.Villages.Count}, fails=[{string.Join(",", vilFails)}], brokeErr={healBroke.ERR}");
+
+                // 13D: Weather rules (Area 1 RainWater=8 Sun+Rain, Area 2+ RainOnly, FrogOil RainOnly, Area 7 Snow) & Fairy Powder Field pick (QTY>=25)
+                var a1 = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+                var a2 = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 2 });
+                var a7 = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 7 });
+                var wRuleA1Rw = cfg.SpotWeatherRules.FirstOrDefault(r => r.AreaId == 1 && r.SpotKind == 8);
+                var wRuleA2Rw = cfg.SpotWeatherRules.FirstOrDefault(r => r.AreaId == 2 && r.SpotKind == 8) ?? cfg.SpotWeatherRules.FirstOrDefault(r => r.AreaId == 0 && r.SpotKind == 8);
+                var wRuleFrog = cfg.SpotWeatherRules.FirstOrDefault(r => r.SpotKind == 10);
+                var a1HasRainWaterSun = wRuleA1Rw is { Sun: true, Rain: true, AfterRain: true };
+                var a2RainWaterRainOnly = wRuleA2Rw is { Sun: false, Rain: true, AfterRain: true };
+                var frogRainOnly = wRuleFrog is { Sun: false, Rain: true, AfterRain: true };
+                var a7HasSnowSpots = a7.API?.SPT.Any(s => s.WEA_SNO == 1) ?? false;
+                var spr = await PostAoAsync<ItemSprinkleResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/item/Sprinkle", ses, new FieldItemUseRequest { USE = [] });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 2 });
+                var a2SpotNo = a2.API?.SPT.FirstOrDefault()?.NO ?? 1;
+                var fPick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = a2SpotNo, US = 0 });
+                var powderBoostOk = spr.ERR == 0 && (fPick.INV_ADD?.RCK?.Count ?? 0) > 0 && fPick.INV_ADD!.RCK!.All(i => i.QTY >= 25);
+                Check("13D Weather rules (Area 1 RainWater Sun+Rain, Area 2+ RainOnly, FrogOil RainOnly, Area 7 Snow) & Fairy Powder Field pick (QTY>=25)",
+                    a1.ERR == 0 && a2.ERR == 0 && a7.ERR == 0 && a1HasRainWaterSun && a2RainWaterRainOnly && frogRainOnly && a7HasSnowSpots && powderBoostOk,
+                    $"rw1={a1HasRainWaterSun}, rw2={a2RainWaterRainOnly}, frog={frogRainOnly}, a7Sno={a7HasSnowSpots}, pdr={powderBoostOk}");
+
+                // 13E: 24 Online Bosses OnlyOnline=0, 8/8 Official Exams CATEG=4 JST cooldown & 8/8 Cooking commissions
+                var onlineBossOvCount = cfg.EnemyOverrides.Values.Count(e => e.OnlyOnline == 0);
+                var exams = mCat.AllQuests.Where(q => q.Categ == 4).Select(q => q.Df).OrderBy(x => x).ToArray();
+                var cookingInPool = cfg.CommissionPool.Count(c => c.QuestDf is >= 310001001 and <= 310001008 && c.Enabled);
+                var examStart = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 400004001 });
+                var examGive = await PostAoAsync<QuestGiveupResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Giveup", ses, new QuestGiveupRequest { DF = 400004001 });
+                var examRe = await PostAoAsync<QuestStartResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 400004001 });
+                Check("13E 24 Online Bosses OnlyOnline=0, 8/8 Official Exams CATEG=4 cooldown JST & 8/8 Cooking commissions",
+                    onlineBossOvCount >= 24 && exams.Length == 8 && cookingInPool == 8
+                    && examStart.ERR == 0 && examGive.ERR == 0 && examRe.ERR != 0,
+                    $"onlineBoss={onlineBossOvCount}, exams={exams.Length}, cooking={cookingInPool}, cd={examStart.ERR}/{examGive.ERR}/{examRe.ERR}");
+
+                // 13F: Cross-system regression — New Game invariants + real ao_private.db isolated clone auto-migrate check
+                var ngAcc = new PlayerAccount(99, "AONEWG", "ng-qa-g", "QA", 1, 9001, 1);
+                var ngParty = StarterStateBuilder.BuildParty(ngAcc, cfg);
+                var ngInv = StarterStateBuilder.BuildInventory(1, cfg);
+                var ngRecipes = cfg.StarterRecipes.Count(r => r.UnlockOnStart);
+                var ngComm = cfg.CommissionPool.Count(c => c.UnlockMainChapter == 1 && c.UnlockQuestDf == 0 && c.Enabled);
+                var ngOk = ngParty.MMB is { Count: 1 } && ngParty.ITM?.MANU?.LIM == 2 && ngParty.ITM.MANU.LIST.Count == 0
+                    && ngInv.EQU?.Any(e => e.DF == 30029999 && e.EC == 1) == true
+                    && ngRecipes == 3 && ngComm == 3;
+
+                var realDbOk = true;
+                var realDbDetail = "realDbMissing(skipped)";
+                var realDbSrc = Path.Combine(repoRoot, "src", "AOPrivateServer", "bin", "Debug", "net9.0", "data", "ao_private.db");
+                if (File.Exists(realDbSrc))
+                {
+                    var realCopy = Path.Combine(tempRoot, "cypha_qa_copy.db");
+                    File.Copy(realDbSrc, realCopy, overwrite: true);
+                    var (rApp, rCtx, rUrl, _) = await StartTestServerAsync(realCopy, cfgDir, deleteExisting: false);
+                    try
+                    {
+                        var rDb = new PlayerDatabase(realCopy);
+                        var firstAcc = rDb.GetByIdOrFirst(1);
+                        if (firstAcc is not null)
+                        {
+                            var rSes = new SessionData { ID = (int)firstAcc.Id, CNT = firstAcc.SessionCount + 1, CV = 31503 };
+                            var rHome = await PostAoAsync<HomeEnterResponse>(http, rUrl, "/aoserver/nat/api/home/Enter", rSes);
+                            var rShop = await PostAoAsync<ShopComInfoResponse>(http, rUrl, "/aoserver/nat/api/home/shop/com/Info", rSes);
+                            var rPnt = await PostAoAsync<ResponseDataCommon>(http, rUrl, "/aoserver/nat/api/home/present/Summary", rSes);
+                            var rQst = await PostAoAsync<QuestSummaryResponse>(http, rUrl, "/aoserver/nat/api/home/quest2/Summary", rSes);
+                            var badPntIcons = rPnt.PNT?.LIST?.Count(p => p.ITEM is { Length: > 0 } && p.ICON != 0) ?? 0;
+                            var hasShop204 = rShop.API?.CTG.FirstOrDefault(c => c.NO == 2)?.LIST.Any(i => i.DF == 204) == true;
+                            var hasShop909 = rShop.API?.CTG.FirstOrDefault(c => c.NO == 9)?.LIST.Any(i => i.DF == 909) == true;
+                            realDbOk = rHome.ERR == 0 && rShop.ERR == 0 && rPnt.ERR == 0 && rQst.ERR == 0
+                                && badPntIcons == 0 && hasShop204 && hasShop909 && rCtx.CatchAllCount == 0;
+                            realDbDetail = $"acc={firstAcc.Name}, badPntIcons={badPntIcons}, shop204={hasShop204}, shop909={hasShop909}, catchAll={rCtx.CatchAllCount}";
+                        }
+                    }
+                    finally
+                    {
+                        await rApp.StopAsync();
+                        SqliteConnection.ClearAllPools();
+                    }
+                }
+                Check("13F Regression: New Game invariants + real save clone (Home/Shop/Present ICON=0/Quest/CatchAll==0)",
+                    ngOk && realDbOk && ctx.CatchAllCount == 0,
+                    $"ng={ngOk}(rec={ngRecipes},comm={ngComm}), real=({realDbDetail})");
+
+                // 13F-2: Gate name lookup skips bDummy=1 (DF=14 -> 妖精郷) & GetOrLoadLocked auto-backfills blank/dummy UnlockGate.NA
+                var gCopy = Path.Combine(tempRoot, "gate_backfill_13f2.db");
+                if (File.Exists(realDbSrc))
+                {
+                    File.Copy(realDbSrc, gCopy, overwrite: true);
+                    var gDb = new PlayerDatabase(gCopy);
+                    var gAcc = gDb.GetByIdOrFirst(1)!;
+                    var gState = JsonSerializer.Deserialize<PlayerGameState>(gDb.GetStateJson(gAcc.Id)!)!;
+                    gState.Gates.LIST =
+                    [
+                        new UnlockGateData { DF = 14, NA = "妖精郷へ" },
+                        new UnlockGateData { DF = 20, NA = "" },
+                        new UnlockGateData { DF = 40, NA = "   " }
+                    ];
+                    gDb.SaveStateJson(gAcc.Id, JsonSerializer.Serialize(gState));
+                    var (gApp, _, gUrl, _) = await StartTestServerAsync(gCopy, cfgDir, deleteExisting: false);
+                    try
+                    {
+                        var gSes = new SessionData { ID = (int)gAcc.Id, CNT = gAcc.SessionCount + 1, CV = 31503 };
+                        await PostAoAsync<HomeEnterResponse>(http, gUrl, "/aoserver/nat/api/home/Enter", gSes);
+                        var gAfterLoad = JsonSerializer.Deserialize<PlayerGameState>(gDb.GetStateJson(gAcc.Id)!)!;
+                        var na14 = gAfterLoad.Gates.LIST?.FirstOrDefault(x => x.DF == 14)?.NA;
+                        var na20 = gAfterLoad.Gates.LIST?.FirstOrDefault(x => x.DF == 20)?.NA;
+                        var na40 = gAfterLoad.Gates.LIST?.FirstOrDefault(x => x.DF == 40)?.NA;
+
+                        var st14Resp = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/gate/Stamp", ses, new GateRequest { GT = 14 });
+                        var st20Resp = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/gate/Stamp", ses, new GateRequest { GT = 20 });
+                        var s14 = st14Resp.GT?.LIST?.FirstOrDefault(x => x.DF == 14)?.NA;
+                        var s20 = st20Resp.GT?.LIST?.FirstOrDefault(x => x.DF == 20)?.NA;
+
+                        Check("13F-2 UnlockGate.NA backfill & bDummy=1 skip (DF=14->妖精郷, DF=20->海底神殿前, DF=40->鏡界ギド村前)",
+                            na14 == "妖精郷" && na20 == "海底神殿前" && na40 == "鏡界ギド村前"
+                            && st14Resp.ERR == 0 && st20Resp.ERR == 0
+                            && s14 == "妖精郷" && s20 == "海底神殿前",
+                            $"reload=({na14},{na20},{na40}), stamp=({s14},{s20})");
+                    }
+                    finally
+                    {
+                        await gApp.StopAsync();
+                        SqliteConnection.ClearAllPools();
+                    }
+                }
+
+                // 13G: AoAssetStore 2A Whitelist/Blacklist & real HTTP /assets/ 200 verification
+                var idxCache = Path.Combine(tempRoot, "en_obb_idx_13g.json");
+                var store = new AoAssetStore(cacheDir, customDir, Directory.Exists(enObbDir) ? enObbDir : null, idxCache);
+                var resAdvTex = store.Resolve("Android/ADV/ADV_Item_Texture/adv_item_texture_0001.dat");
+                var resAnimal = store.Resolve("Android/Game/Animal/animal_bird.dat");
+                var resEnemyIcon = store.Resolve("Android/Icon/Enemy/icon_enemy/icon_enemy_030_02.dat");
+                var resQuestCustom = store.Resolve("Android/Master/Quest/quest.dat");
+                var resTown1Custom = store.Resolve("Android/Game/TownMap/townmap_map_01.dat");
+                var blkAdvScript = AoAssetStore.IsEnObbAllowedRelativePath("ADV/MQ_04_010.dat");
+                var blkMaster = AoAssetStore.IsEnObbAllowedRelativePath("Master/Quest/quest.dat");
+                var blkBanner = AoAssetStore.IsEnObbAllowedRelativePath("Banner/01_Top/banner.dat");
+                var blkTitle = AoAssetStore.IsEnObbAllowedRelativePath("Game/UI/MapArea/UI_Field_Title/01_field_title.dat");
+                var blkTownMap = AoAssetStore.IsEnObbAllowedRelativePath("Game/TownMap/townmap_map_01.dat");
+
+                var (assetApp, _) = AoServerApp.Build(
+                    args: [],
+                    configOverrides: new Dictionary<string, string?>
+                    {
+                        ["AOServer:DatabasePath"] = Path.Combine(tempRoot, "asset_13g.db"),
+                        ["AOServer:ConfigDir"] = cfgDir,
+                        ["AOServer:AssetCacheDir"] = cacheDir,
+                        ["AOServer:CustomBundlesDir"] = customDir,
+                        ["AOServer:EnObbAssetsPath"] = Directory.Exists(enObbDir) ? enObbDir : "",
+                        ["AOServer:VerboseLogging"] = "false",
+                        ["Logging:LogLevel:Default"] = "Error"
+                    },
+                    listenUrlOverride: "http://127.0.0.1:0",
+                    skipAssetStoreInit: false);
+                int httpQuestStatus = 0, httpAnimalStatus = 0;
+                try
+                {
+                    await assetApp.StartAsync();
+                    var assetUrl = assetApp.Urls.First().TrimEnd('/');
+                    using var assetHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                    httpQuestStatus = (int)(await assetHttp.GetAsync($"{assetUrl}/assets/Android/Master/Quest/quest.dat")).StatusCode;
+                    httpAnimalStatus = Directory.Exists(enObbDir)
+                        ? (int)(await assetHttp.GetAsync($"{assetUrl}/assets/Android/Game/Animal/animal_bird.dat")).StatusCode
+                        : 200;
+                }
+                finally
+                {
+                    await assetApp.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                }
+
+                Check("13G AoAssetStore 2A (ADV_Item_Texture/Animal/Icon_Enemy EN OBB, custom Quest/TownMap, JP blacklist, HTTP 200)",
+                    (!Directory.Exists(enObbDir) || (
+                        resAdvTex is not null && resAdvTex.MatchMode.StartsWith("enobb:")
+                        && resAnimal is not null && resAnimal.MatchMode.StartsWith("enobb:")
+                        && resEnemyIcon is not null && resEnemyIcon.MatchMode.StartsWith("enobb:")))
+                    && resQuestCustom is not null && resQuestCustom.MatchMode.StartsWith("custom:")
+                    && resTown1Custom is not null && resTown1Custom.MatchMode.StartsWith("custom:")
+                    && !blkAdvScript && !blkMaster && !blkBanner && !blkTitle && !blkTownMap
+                    && httpQuestStatus == 200 && httpAnimalStatus == 200,
+                    $"enCount={store.EnObbWhitelistCount}, advTex={resAdvTex?.MatchMode}, animal={resAnimal?.MatchMode}, enIcon={resEnemyIcon?.MatchMode}, quest={resQuestCustom?.MatchMode}/HTTP{httpQuestStatus}, animalHTTP={httpAnimalStatus}");
+            }
+            finally
+            {
+                await app.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task RunPhase3BattleAndDropAuditSuiteAsync()
+    {
+        Console.WriteLine("\n--- Suite 14: Phase 3 Battle, Spawn, Day/Night, Gather & Gimmick Full Audit (14A-14D) ---");
+        var repoRoot = AoPathResolver.FindRepoRoot();
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"ao_p3_bd_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        var tempDb = Path.Combine(tempRoot, "p3_bd.db");
+        var cfgDir = Path.Combine(repoRoot, "config");
+
+        try
+        {
+            long userId;
+            SessionData ses;
+            string masterDataDir;
+            {
+                var (app0, _, url0, _) = await StartTestServerAsync(tempDb, cfgDir);
+                masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(app0.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
+                try
+                {
+                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                    var cr = await PostAoAsync<TitleUserCreateResponse>(http, url0, "/aoserver/nat/api/title/user/Create",
+                        new SessionData { ID = 0, CNT = 1, CV = 31503 },
+                        new CreateUserRequest { GUID = "phase3-bd-audit-guid", PLAT = 2, CV = 31503 });
+                    userId = cr.API!.USER.ID;
+                    ses = new SessionData { ID = (int)userId, CNT = 2, CV = 31503 };
+                    await PostAoAsync<HomeEnterResponse>(http, url0, "/aoserver/nat/api/home/Enter", ses);
+                }
+                finally
+                {
+                    await app0.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                }
+            }
+
+            void MutateDb(Action<PlayerGameState> mutate)
+            {
+                var db = new PlayerDatabase(tempDb);
+                var st = JsonSerializer.Deserialize<PlayerGameState>(db.GetStateJson(userId))!;
+                mutate(st);
+                db.SaveStateJson(userId, JsonSerializer.Serialize(st));
+                SqliteConnection.ClearAllPools();
+            }
+
+            MutateDb(st =>
+            {
+                var mCatSeed = MasterQuestCatalog.Load(masterDataDir);
+                foreach (var q in mCatSeed.AllQuests)
+                {
+                    if (q.Categ == (int)AoQuestCategory.Main && q.Chapter <= 52)
+                        st.ClearedQuestDfs.Add(q.Df);
+                }
+                foreach (var qdf in new[]
+                {
+                    100004003, 100005003, 100005005, 100010001, 100011003, 100015002, 100020002, 100021002,
+                    100033001, 100034002, 100038001, 100041002, 100042002,
+                    200003003, 200004002, 200005012, 200006002, 200010008, 200016006, 200016013, 200020003,
+                    200026004, 200027003, 200028004, 200029001, 200031001, 200036002, 200042001
+                })
+                    st.ClearedQuestDfs.Add(qdf);
+
+                st.UnlockedFlags[57] = 1;
+                st.UnlockedFlags[59] = 1;
+                st.Areas ??= new UnlockAreaListData();
+                var areaList = (st.Areas.LIST ?? []).ToList();
+                foreach (var aid in new[] { 1, 2, 3, 5, 6, 7, 10, 99, 101, 102, 106, 107 })
+                {
+                    if (areaList.All(a => a.DF != aid)) areaList.Add(new UnlockAreaInfoData { DF = aid });
+                }
+                st.Areas.LIST = [.. areaList];
+                st.Alchemy.LV = 60;
+                st.Party.MMB![0].LV = 80;
+                st.Party.MMB![0].LVCAP = 99;
+                st.Party.MMB![0].EXP = 5000000;
+                st.DungeonProgress ??= [];
+                foreach (var did in new[] { 10001, 20001, 30001, 30002, 50001, 60002, 70002, 70003, 70004, 100001, 1060003, 1070004, 8020001 })
+                    st.DungeonProgress[did] = new DungeonProgressState { ReachedFloorMax = 50, UnlockedWayPoints = [1], UnlockedDifficulties = [1, 2, 3, 4] };
+            });
+
+            var (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb, cfgDir, deleteExisting: false);
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var cfg = ctx.ConfigStore.Current;
+                var mCat = MasterQuestCatalog.Load(masterDataDir, cfg.QuestOverrides);
+
+                // Load enemy.json strName / strDesc / eKind / iCategory for strict OG checks
+                var enemyInfo = new Dictionary<int, (string Desc, int Kind, int Cat, bool IsBoss, int Size)>();
+                var enJsonPath = Path.Combine(masterDataDir, "enemy.json");
+                if (File.Exists(enJsonPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(enJsonPath));
+                    foreach (var el in doc.RootElement.GetProperty("m_vList").EnumerateArray())
+                    {
+                        var df = el.GetProperty("DF").GetInt32();
+                        var desc = el.TryGetProperty("strDesc", out var dEl) ? (dEl.GetString() ?? "") : "";
+                        var kind = el.TryGetProperty("eKind", out var kEl) ? kEl.GetInt32() : 0;
+                        var cat = el.TryGetProperty("iCategory", out var cEl) ? cEl.GetInt32() : 0;
+                        var isBoss = el.TryGetProperty("bBoss", out var bEl) && bEl.GetInt32() != 0;
+                        var size = el.TryGetProperty("eSize", out var sEl) ? sEl.GetInt32() : 0;
+                        enemyInfo[df] = (desc, kind, cat, isBoss, size);
+                    }
+                }
+                var itemNameToDf = new Dictionary<string, int>();
+                var itJsonPath = Path.Combine(masterDataDir, "item.json");
+                if (File.Exists(itJsonPath))
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(itJsonPath));
+                    foreach (var el in doc.RootElement.GetProperty("m_vList").EnumerateArray())
+                    {
+                        if (el.TryGetProperty("NAME", out var nEl) && nEl.GetString() is { Length: > 0 } nm && el.TryGetProperty("DF", out var dEl))
+                            itemNameToDf.TryAdd(nm, dEl.GetInt32());
+                    }
+                }
+
+                HashSet<int> GetExpectedEnemyDrops(int enemyDf)
+                {
+                    var direct = cfg.EnemyDropPools.Where(r => r.EnemyDf == enemyDf).Select(r => r.ItemDf).ToHashSet();
+                    if (direct.Count > 0) return direct;
+                    if (enemyInfo.TryGetValue(enemyDf, out var info))
+                    {
+                        var baseDf = cfg.EnemyDropPools.Select(r => r.EnemyDf).Distinct()
+                            .Where(b => enemyInfo.TryGetValue(b, out var bi) && bi.Kind == info.Kind && bi.Cat == info.Cat && !bi.IsBoss)
+                            .OrderBy(b => b).FirstOrDefault();
+                        if (baseDf > 0)
+                        {
+                            var bp = cfg.EnemyDropPools.Where(r => r.EnemyDf == baseDf).Select(r => r.ItemDf).ToHashSet();
+                            if (bp.Count > 0) return bp;
+                        }
+                    }
+                    return [];
+                }
+
+                // 14A: FieldEnter + BattleStart + BattleFinish across ALL 9 Phase 3 Field Areas + 3 Area 7 Side Quests
+                var areaFails = new List<string>();
+                var areaBattleCount = 0;
+                var phase3Areas = new[] { 2, 3, 5, 6, 7, 101, 102, 106, 107 };
+                var fieldDataByArea = new Dictionary<int, FieldDataPayload>();
+                var allDropsChecked = 0;
+
+                foreach (var aid in phase3Areas)
+                {
+                    var fe = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = aid });
+                    if (fe.ERR != 0 || fe.API is null)
+                    {
+                        areaFails.Add($"A{aid}:enterErr={fe.ERR}");
+                        continue;
+                    }
+                    fieldDataByArea[aid] = fe.API;
+                    var ens = fe.API.ENS ?? [];
+                    var dfSet = ens.Select(e => e.DF).ToHashSet();
+
+                    bool IsDayOnly(EnemySpotData e) => e.OC_00 == 0 && e.OC_12 == 1;
+                    bool IsNightOnly(EnemySpotData e) => e.OC_00 == 1 && e.OC_12 == 0;
+                    bool Is24x7(EnemySpotData e) => e.OC_00 == 1 && e.OC_12 == 1;
+
+                    if (aid == 3)
+                    {
+                        if (dfSet.Contains(1903)) areaFails.Add("A3:hasInvalid1903");
+                        if (!ens.Where(e => e.DF == 405).All(IsDayOnly)) areaFails.Add("A3:405notDay");
+                        if (!ens.Where(e => e.DF is 1901 or 301).All(IsNightOnly)) areaFails.Add("A3:1901/301notNight");
+                        if (!ens.Where(e => e.POS is >= 20001 and <= 29999).All(e => e.LV == 22)) areaFails.Add("A3:st2Lv!=22");
+                    }
+                    else if (aid == 5)
+                    {
+                        if (!ens.Where(e => e.POS is >= 102001 and <= 199999).All(e => e.LV == 28)) areaFails.Add("A5:st1Lv!=28");
+                        if (!ens.Where(e => e.POS is >= 202001 and <= 299999).All(e => e.LV == 33)) areaFails.Add("A5:st2Lv!=33");
+                        if (!ens.Where(e => e.DF == 402).All(IsDayOnly)) areaFails.Add("A5:402notDay");
+                        if (!ens.Where(e => e.DF == 102).All(IsNightOnly)) areaFails.Add("A5:102notNight");
+                    }
+                    else if (aid == 6)
+                    {
+                        if (!ens.Where(e => e.POS is >= 102001 and <= 199999).All(e => e.LV == 38)) areaFails.Add("A6:st1Lv!=38");
+                        if (!ens.Where(e => e.POS is >= 202001 and <= 299999).All(e => e.LV == 44)) areaFails.Add("A6:st2Lv!=44");
+                        if (!ens.Where(e => e.POS is >= 302001 and <= 399999).All(e => e.LV == 50)) areaFails.Add("A6:st3Lv!=50");
+                        if (!ens.Where(e => e.DF == 401).All(IsDayOnly)) areaFails.Add("A6:401notDay");
+                        if (!ens.Where(e => e.DF == 1901).All(IsNightOnly)) areaFails.Add("A6:1901notNight");
+                    }
+                    else if (aid == 7)
+                    {
+                        var exp7 = new HashSet<int> { 102, 1505, 1902, 3123 };
+                        if (!dfSet.SetEquals(exp7)) areaFails.Add($"A7:dfs=[{string.Join(",", dfSet.OrderBy(x => x))}]");
+                        if (!ens.Where(e => e.DF is 3123 or 1505 or 1902).All(Is24x7)) areaFails.Add("A7:3123/1505/1902not24x7");
+                        if (!ens.Where(e => e.DF == 102).All(IsNightOnly)) areaFails.Add("A7:102notNight");
+                        if (!ens.Where(e => e.POS is >= 102001 and <= 199999).All(e => e.LV == 52)) areaFails.Add("A7:st1Lv!=52");
+                        if (!ens.Where(e => e.POS is >= 202001 and <= 299999).All(e => e.LV == 58)) areaFails.Add("A7:st2Lv!=58");
+                        if (!ens.Where(e => e.POS is >= 302001 and <= 399999).All(e => e.LV == 64)) areaFails.Add("A7:st3Lv!=64");
+                    }
+                    else if (aid == 101)
+                    {
+                        var mp = ens.Where(e => e.DF == 1003112).OrderBy(e => e.POS).ToList();
+                        if (!mp.Select(e => e.POS).SequenceEqual([12024, 12025, 12040])) areaFails.Add("A101:1003112pos");
+                        if (!ens.Where(e => e.DF == 1000401).All(IsDayOnly)) areaFails.Add("A101:1000401notDay");
+                        if (!ens.Where(e => e.DF == 1000301).All(IsNightOnly)) areaFails.Add("A101:1000301notNight");
+                    }
+                    else if (aid == 102)
+                    {
+                        var exp102 = new HashSet<int> { 1000301, 1000404, 1000801, 1003101, 1003102 };
+                        if (!dfSet.SetEquals(exp102)) areaFails.Add($"A102:dfs=[{string.Join(",", dfSet.OrderBy(x => x))}]");
+                        if (!ens.Where(e => e.DF == 1000404).All(IsDayOnly)) areaFails.Add("A102:1000404notDay");
+                        if (!ens.Where(e => e.DF == 1000301).All(IsNightOnly)) areaFails.Add("A102:1000301notNight");
+                    }
+                    else if (aid == 106)
+                    {
+                        if (!ens.Where(e => e.POS is >= 102001 and <= 199999).All(e => e.LV == 68)) areaFails.Add("A106:st1Lv!=68");
+                        if (!ens.Where(e => e.POS is >= 202001 and <= 299999).All(e => e.LV == 70)) areaFails.Add("A106:st2Lv!=70");
+                        if (!ens.Where(e => e.POS is >= 302001 and <= 399999).All(e => e.LV == 72)) areaFails.Add("A106:st3Lv!=72");
+                        if (!ens.Where(e => e.DF == 1000401).All(IsDayOnly)) areaFails.Add("A106:1000401notDay");
+                        if (!ens.Where(e => e.DF == 1001901).All(IsNightOnly)) areaFails.Add("A106:1001901notNight");
+                    }
+                    else if (aid == 107)
+                    {
+                        var exp107 = new HashSet<int> { 1000102, 1001505, 1001902, 1003123 };
+                        if (!dfSet.SetEquals(exp107)) areaFails.Add($"A107:dfs=[{string.Join(",", dfSet.OrderBy(x => x))}]");
+                        if (!ens.Where(e => e.DF is 1003123 or 1001505 or 1001902).All(Is24x7)) areaFails.Add("A107:3123/1505/1902not24x7");
+                        if (!ens.Where(e => e.DF == 1000102).All(IsNightOnly)) areaFails.Add("A107:1000102notNight");
+                        if (!ens.Where(e => e.POS is >= 102001 and <= 199999).All(e => e.LV == 72)) areaFails.Add("A107:st1Lv!=72");
+                        if (!ens.Where(e => e.POS is >= 202001 and <= 299999).All(e => e.LV == 74)) areaFails.Add("A107:st2Lv!=74");
+                        if (!ens.Where(e => e.POS is >= 302001 and <= 399999).All(e => e.LV == 76)) areaFails.Add("A107:st3Lv!=76");
+                    }
+
+                    // Run 5 real battles per area (always hitting 1003112 on Area 101 + diverse enemy DFs)
+                    var spotsToFight = ens.GroupBy(e => e.DF).Select(g => g.First()).Take(5).ToList();
+                    while (spotsToFight.Count < 5 && ens.Length > 0)
+                        spotsToFight.Add(ens[spotsToFight.Count % ens.Length]);
+
+                    foreach (var leadSpot in spotsToFight)
+                    {
+                        var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = leadSpot.NO });
+                        var wave = bs.API?.ENM ?? [];
+                        if (bs.ERR != 0 || wave.Length == 0)
+                        {
+                            areaFails.Add($"A{aid}/S{leadSpot.NO}:bsErr={bs.ERR},w={wave.Length}");
+                            continue;
+                        }
+                        if (wave.Any(e => (e.SPEC?.HP ?? 0) <= 0)) areaFails.Add($"A{aid}/S{leadSpot.NO}:zeroHP");
+                        if (leadSpot.DF == 1003112 && (wave.Length != 1 || wave[0].DR != 3))
+                            areaFails.Add($"A101/1003112:w={wave.Length},dr={wave[0].DR}");
+                        if (leadSpot.DF != 1003112 && wave.Length is < 1 or > 3)
+                            areaFails.Add($"A{aid}/S{leadSpot.NO}:badWave={wave.Length}");
+
+                        // Verify 24/7 lead never pulls day-only/night-only companion
+                        if (Is24x7(leadSpot))
+                        {
+                            foreach (var comp in wave.Skip(1))
+                            {
+                                var compRule = cfg.FieldEnemyZones.FirstOrDefault(z => z.AreaId == aid && !z.Disabled && z.EnemyDf == comp.DF && z.TimeMask12.Length >= 12);
+                                if (compRule is not null && compRule.TimeMask12.Contains('0'))
+                                    areaFails.Add($"A{aid}:24x7({leadSpot.DF})pulledTimed({comp.DF})");
+                            }
+                        }
+
+                        var fin = await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                            new BattleFinishRequest { BT = leadSpot.NO, KD = wave.Select(e => new BattleKillEnemyRequest { NO = e.NO }).ToArray() });
+                        if (fin.ERR != 0 || (fin.API?.EXP ?? 0) <= 0)
+                            areaFails.Add($"A{aid}/S{leadSpot.NO}:finErr={fin.ERR},exp={fin.API?.EXP}");
+
+                        var unionExpected = wave.SelectMany(e => GetExpectedEnemyDrops(e.DF)).ToHashSet();
+                        foreach (var rckItem in fin.INV_ADD?.RCK ?? [])
+                        {
+                            if (unionExpected.Count > 0 && !unionExpected.Contains(rckItem.DF))
+                                areaFails.Add($"A{aid}/S{leadSpot.NO}:unexpectedDrop={rckItem.DF}");
+                            allDropsChecked++;
+                        }
+                        areaBattleCount++;
+                    }
+                }
+
+                // Test 3 Area 7 Side Quests advance NOW > 0 from ground snow enemies (3123 / 1902 / 1505)
+                var a7SideFail = new List<string>();
+                await app.StopAsync();
+                SqliteConnection.ClearAllPools();
+                MutateDb(st =>
+                {
+                    st.Quests.RemoveAll(q => q.DF is 200038005 or 200039004 or 200041005);
+                    foreach (var qdf in new[] { 200038005, 200039004, 200041005 })
+                    {
+                        st.ClearedQuestDfs.Remove(qdf);
+                        st.Quests.Add(MasterQuestCatalog.BuildQuestDetail(mCat.QuestsByDf[qdf], (int)AoQuestState.Ordering, (int)AoQuestStep.TryTarget));
+                    }
+                });
+                (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb, cfgDir, deleteExisting: false);
+                var fe7q = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 7 });
+                foreach (var (targetDf, qdf) in new[] { (3123, 200038005), (1902, 200039004), (1505, 200041005) })
+                {
+                    var sp7 = fe7q.API?.ENS.FirstOrDefault(e => e.DF == targetDf);
+                    if (sp7 is null) { a7SideFail.Add($"noSpot:{targetDf}"); continue; }
+                    var bs7 = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = sp7.NO });
+                    var w7 = bs7.API?.ENM ?? [];
+                    await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                        new BattleFinishRequest { BT = sp7.NO, KD = w7.Select(e => new BattleKillEnemyRequest { NO = e.NO }).ToArray() });
+                    var db7 = new PlayerDatabase(tempDb);
+                    var st7 = JsonSerializer.Deserialize<PlayerGameState>(db7.GetStateJson(userId)!)!;
+                    SqliteConnection.ClearAllPools();
+                    var qObj = st7.Quests.FirstOrDefault(q => q.DF == qdf);
+                    if ((qObj?.ENM?.FirstOrDefault()?.NOW ?? 0) <= 0) a7SideFail.Add($"q{qdf}:now={qObj?.ENM?.FirstOrDefault()?.NOW}");
+                }
+
+                Check("14A All 9 Phase 3 Field Areas (spawn sets, Day/Night, Lv, 1003112 solo+rare, 45+ battles & drops, Area 7 Side Quests)",
+                    areaFails.Count == 0 && a7SideFail.Count == 0 && areaBattleCount >= 45,
+                    $"battles={areaBattleCount}, dropsChecked={allDropsChecked}, areaFails=[{string.Join(";", areaFails.Take(8))}], a7Q=[{string.Join(",", a7SideFail)}]");
+
+                // 14B: Phase 3 Dungeons BattleStart + BattleFinish (normal wave + boss solo)
+                var dgnChecks = new (int Did, int Floor, bool TestBoss)[]
+                {
+                    (30001, 1, false), (30002, 10, true), (50001, 10, true), (60002, 10, true),
+                    (70002, 10, true), (70003, 5, false), (70004, 1, false),
+                    (1060003, 1, false), (1070004, 1, false), (8020001, 5, true)
+                };
+                await app.StopAsync();
+                SqliteConnection.ClearAllPools();
+                MutateDb(st =>
+                {
+                    st.ClearedQuestDfs.Remove(850001001);
+                    st.Quests.RemoveAll(q => q.DF == 850001001);
+                    st.Quests.Add(MasterQuestCatalog.BuildQuestDetail(mCat.QuestsByDf[850001001], (int)AoQuestState.Ordering, (int)AoQuestStep.TryTarget));
+                });
+                (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb, cfgDir, deleteExisting: false);
+                var dgnFails = new List<string>();
+                var dgnBattles = 0;
+                foreach (var (did, flr, testBoss) in dgnChecks)
+                {
+                    var fc = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                        new DungeonFloorCreateRequest { DF = did, NO = flr, PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2001, CNT = 2 }] } });
+                    var feD = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = did, NO = flr });
+                    if (fc.ERR != 0 || feD.ERR != 0 || feD.API?.DGN is null)
+                    {
+                        dgnFails.Add($"D{did}/{flr}:enter={fc.ERR}/{feD.ERR}");
+                        continue;
+                    }
+                    var dEns = feD.API.DGN.ENS ?? [];
+                    var normSpot = dEns.FirstOrDefault(e =>
+                        e.POS is not (2997 or 2998 or 2999 or 2006 or 402007 or 502007 or 850000000 or 850000001)
+                        && (!enemyInfo.TryGetValue(e.DF, out var info) || (!info.IsBoss && info.Size < 2)));
+                    if (normSpot is not null)
+                    {
+                        var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Start", ses, new BattleStartRequest { BT = normSpot.NO });
+                        var w = bs.API?.ENM ?? [];
+                        if (bs.ERR != 0 || w.Length is < 1 or > 3) dgnFails.Add($"D{did}/{flr}:normWave={w.Length}/err={bs.ERR}");
+                        else
+                        {
+                            var fin = await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Finish", ses,
+                                new BattleFinishRequest { BT = normSpot.NO, KD = w.Select(e => new BattleKillEnemyRequest { NO = e.NO }).ToArray() });
+                            if (fin.ERR != 0 || (fin.API?.EXP ?? 0) <= 0) dgnFails.Add($"D{did}/{flr}:normFin={fin.ERR}/{fin.API?.EXP}");
+                            dgnBattles++;
+                        }
+                    }
+                    if (testBoss)
+                    {
+                        var bossSpot = dEns.FirstOrDefault(e => e.POS is >= 2997 and <= 2999 || e.POS is 2006 or 402007 or 502007 or 850000000 or 850000001 || (enemyInfo.TryGetValue(e.DF, out var bi) && bi.IsBoss));
+                        if (bossSpot is null) dgnFails.Add($"D{did}/{flr}:noBossSpot");
+                        else
+                        {
+                            var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Start", ses, new BattleStartRequest { BT = bossSpot.NO });
+                            var w = bs.API?.ENM ?? [];
+                            if (bs.ERR != 0 || w.Length != 1) dgnFails.Add($"D{did}/{flr}:bossWave={w.Length}/err={bs.ERR}");
+                            else
+                            {
+                                var fin = await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Finish", ses,
+                                    new BattleFinishRequest { BT = bossSpot.NO, KD = w.Select(e => new BattleKillEnemyRequest { NO = e.NO }).ToArray() });
+                                if (fin.ERR != 0 || (fin.API?.EXP ?? 0) <= 0) dgnFails.Add($"D{did}/{flr}:bossFin={fin.ERR}/{fin.API?.EXP}");
+                                dgnBattles++;
+                            }
+                        }
+                    }
+                }
+                Check("14B All Phase 3 Dungeons (30001/30002/50001/60002/70002/70003/70004/1060003/1070004/8020001) normal & boss battles",
+                    dgnFails.Count == 0 && dgnBattles >= 12,
+                    $"battles={dgnBattles}, fails=[{string.Join(";", dgnFails)}]");
+
+                // 14C: Gather SpotKind coverage + live spot/Pick (Egg/Grape) + live gimmick/Activate (break/Break_Rock/GrowthBomb/IceBomb/tree)
+                var unpackSpawnDir = Path.GetFullPath(Path.Combine(repoRoot, "..", "atelier_online_data_unpack", "public", "jp", "export", "SpawnList"));
+                var missingSpotKinds = new List<string>();
+                var gatherKindSpots = new Dictionary<(int Area, int Kind), int>();
+                var gimmickSpots = new List<(int Area, int Pos, string Keyword, HashSet<int> AllowedItems)>();
+                var aliasMap = new Dictionary<int, int> { [3] = 17, [17] = 3, [2] = 16, [16] = 2, [1] = 15, [15] = 1, [5] = 20, [20] = 5 };
+
+                if (Directory.Exists(unpackSpawnDir))
+                {
+                    var mapInfoPath = Path.Combine(masterDataDir, "mapInfo.json");
+                    var groundStages = new List<(int Area, int Stage)>();
+                    using (var doc = JsonDocument.Parse(File.ReadAllText(mapInfoPath)))
+                    {
+                        foreach (var el in doc.RootElement.GetProperty("List").EnumerateArray())
+                        {
+                            var a = el.GetProperty("iAreaID").GetInt32();
+                            var d = el.GetProperty("iDungeonID").GetInt32();
+                            var s = el.GetProperty("iStageID").GetInt32();
+                            if (d == 0 && a is 1 or 2 or 3 or 5 or 6 or 7 or 10 or 101 or 102 or 106 or 107)
+                                groundStages.Add((a, s));
+                        }
+                    }
+                    foreach (var (a, s) in groundStages)
+                    {
+                        var spFile = Path.Combine(unpackSpawnDir, $"SpawnList_{a:00}_{s:000}.txt");
+                        if (!File.Exists(spFile)) continue;
+                        var areaKinds = cfg.GatherDropPools.Where(g => g.AreaId == a).Select(g => g.SpotKind).ToHashSet();
+                        var areaGimRows = cfg.GimmickDropPools.Where(g => g.AreaId == a && !g.PrefabKeyword.Equals("Taru", StringComparison.OrdinalIgnoreCase)).ToList();
+                        var seen = new HashSet<(int, int)>();
+                        foreach (var raw in File.ReadAllText(spFile).Split('\n'))
+                        {
+                            var cols = raw.Trim().Split(',');
+                            if (cols.Length < 10 || !int.TryParse(cols[0].Trim(), out var pos) || !int.TryParse(cols[1].Trim(), out var stype)) continue;
+                            if (!seen.Add((stype, pos))) continue;
+                            var meta = cols[9].Trim();
+                            if (stype == 4)
+                            {
+                                var segs = meta.Split('/');
+                                if (int.TryParse(segs[0], out var kind))
+                                {
+                                    gatherKindSpots.TryAdd((a, kind), pos);
+                                    if (!areaKinds.Contains(kind) && !(aliasMap.TryGetValue(kind, out var ak) && areaKinds.Contains(ak)))
+                                        missingSpotKinds.Add($"A{a}:kind={kind}");
+                                }
+                            }
+                            else if (stype == 9)
+                            {
+                                var match = areaGimRows.FirstOrDefault(r => meta.Contains(r.PrefabKeyword, StringComparison.OrdinalIgnoreCase));
+                                if (match is not null && gimmickSpots.All(x => x.Area != a || !x.Keyword.Equals(match.PrefabKeyword, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    var allowed = areaGimRows.Where(r => r.PrefabKeyword.Equals(match.PrefabKeyword, StringComparison.OrdinalIgnoreCase)).Select(r => r.ItemDf).ToHashSet();
+                                    gimmickSpots.Add((a, pos, match.PrefabKeyword, allowed));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                var pickGimFails = new List<string>();
+                foreach (var (a, kind, allowed) in new (int, int, HashSet<int>)[]
+                {
+                    (3, 12, [10130001, 10150001]),
+                    (101, 12, [10130001, 10150001]),
+                    (102, 12, [10130001, 10150001]),
+                    (102, 11, [10220004, 10220005]),
+                })
+                {
+                    if (!gatherKindSpots.TryGetValue((a, kind), out var spPos)) { pickGimFails.Add($"noSpot:A{a}/K{kind}"); continue; }
+                    await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = a });
+                    var pk = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/spot/Pick", ses, new SpotPickRequest { PP = spPos, US = 0 });
+                    var got = (pk.INV_ADD?.RCK ?? []).Select(x => x.DF).ToList();
+                    if (pk.ERR != 0 || got.Count == 0 || got.Any(id => !allowed.Contains(id)))
+                        pickGimFails.Add($"pick:A{a}/K{kind}->{string.Join(",", got)}");
+                }
+
+                foreach (var (a, pos, kw, allowed) in gimmickSpots)
+                {
+                    await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = a });
+                    var gm = await PostAoAsync<GimmickActivateResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/gimmick/Activate", ses, new GimmickActivateRequest { GI = pos, ITEM = 0 });
+                    var got = (gm.INV_ADD?.RCK ?? []).Select(x => x.DF).ToList();
+                    if (gm.ERR != 0 || got.Count == 0 || got.Any(id => !allowed.Contains(id)))
+                        pickGimFails.Add($"gim:A{a}/{kw}({pos})->{string.Join(",", got)}");
+                }
+
+                Check("14C Gather SpotKinds (0 missing incl Egg/Grape) & live SpotPick + GimmickActivate across Areas 3/6/7/101/102/106/107",
+                    missingSpotKinds.Count == 0 && pickGimFails.Count == 0 && gimmickSpots.Count >= 10,
+                    $"missingKinds=[{string.Join(",", missingSpotKinds)}], gimTested={gimmickSpots.Count}, fails=[{string.Join(";", pickGimFails)}]");
+
+                // 14D: OG EnemyDropPool strDesc purity (3111 -> 10330003 only, 1003112 ForceRareChest=1), no invalid FieldEnemyZones EnemyDF
+                var r3111 = cfg.EnemyDropPools.Where(r => r.EnemyDf == 3111).ToList();
+                var r1003112 = cfg.EnemyDropPools.Where(r => r.EnemyDf == 1003112).ToList();
+                var badZones = cfg.FieldEnemyZones
+                    .Where(z => z.EnemyDf > 0 && !enemyInfo.ContainsKey(z.EnemyDf))
+                    .Select(z => $"A{z.AreaId}:{z.EnemyDf}")
+                    .ToList();
+                var descMisses = new List<string>();
+                foreach (var grp in cfg.EnemyDropPools.GroupBy(r => r.EnemyDf))
+                {
+                    if (!enemyInfo.TryGetValue(grp.Key, out var info) || string.IsNullOrEmpty(info.Desc)) continue;
+                    var matches = System.Text.RegularExpressions.Regex.Matches(info.Desc, "「([^」]+)」");
+                    var ogIds = matches.Select(m => m.Groups[1].Value).Where(itemNameToDf.ContainsKey).Select(nm => itemNameToDf[nm]).ToHashSet();
+                    if (ogIds.Count == 0) continue;
+                    var poolIds = grp.Select(r => r.ItemDf).ToHashSet();
+                    if (ogIds.Any(id => !poolIds.Contains(id)))
+                        descMisses.Add($"miss:{grp.Key}");
+                }
+                Check("14D Drop purity (3111={10330003} rare, 1003112 rare, 0 invalid FieldEnemyZone DF, 0 missing strDesc drops, CatchAll==0)",
+                    r3111.Count == 1 && r3111[0].ItemDf == 10330003 && r3111[0].IsRare && r3111[0].ForceRareChest
+                    && r1003112.Count == 1 && r1003112[0].IsRare && r1003112[0].ForceRareChest
+                    && badZones.Count == 0 && descMisses.Count == 0 && ctx.CatchAllCount == 0,
+                    $"3111=[{string.Join(",", r3111.Select(r => r.ItemDf))}], badZones=[{string.Join(",", badZones)}], descMiss=[{string.Join(",", descMisses)}], catchAll={ctx.CatchAllCount}");
+            }
+            finally
+            {
+                await app.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
 

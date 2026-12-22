@@ -257,7 +257,7 @@ public sealed partial class PlayerStateService
     {
         lock (_masterLock)
         {
-            return _masterQuestCatalog ??= MasterQuestCatalog.Load(_masterDataDir);
+            return _masterQuestCatalog ??= MasterQuestCatalog.Load(_masterDataDir, Config.QuestOverrides);
         }
     }
 
@@ -363,8 +363,13 @@ public sealed partial class PlayerStateService
                 {
                     if (el.TryGetProperty("iUnlockGateId", out var idEl) && idEl.TryGetInt32(out var id))
                     {
+                        var isDummy = el.TryGetProperty("bDummy", out var dumEl) && dumEl.TryGetInt32(out var dum) && dum != 0;
+                        if (isDummy && map.ContainsKey(id)) continue;
                         var name = el.TryGetProperty("strName", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
-                        map[id] = name;
+                        if (!string.IsNullOrEmpty(name) || !map.ContainsKey(id))
+                        {
+                            map[id] = name;
+                        }
                     }
                 }
                 break;
@@ -1072,6 +1077,30 @@ public sealed partial class PlayerStateService
         return changed;
     }
 
+    private bool NormalizeGatesLocked(PlayerGameState s)
+    {
+        s.Gates ??= new();
+        if (s.Gates.LIST is not { Length: > 0 } list) return false;
+        var lookup = GetGateNameLookup();
+        var changed = false;
+        foreach (var g in list)
+        {
+            if (g is null) continue;
+            if (string.IsNullOrWhiteSpace(g.NA) || (g.DF == 14 && g.NA == "妖精郷へ"))
+            {
+                var nm = lookup.TryGetValue(g.DF, out var found) && !string.IsNullOrWhiteSpace(found)
+                    ? found
+                    : $"ゲート {g.DF}";
+                if (g.NA != nm)
+                {
+                    g.NA = nm;
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
     private PlayerGameState GetOrLoadLocked(PlayerAccount acc)
     {
         if (_states.TryGetValue(acc.Id, out var cached))
@@ -1089,6 +1118,7 @@ public sealed partial class PlayerStateService
                 if (loaded is not null && loaded.Party.MMB is { Count: > 0 })
                 {
                     var presentPatched = NormalizePresentsLocked(loaded);
+                    var gatePatched = NormalizeGatesLocked(loaded);
                     SyncInventoryCounts(loaded.Inventory, loaded);
                     loaded.SubEquips ??= new();
                     loaded.EquipFavCd ??= [];
@@ -1277,7 +1307,7 @@ public sealed partial class PlayerStateService
                     {
                         questBackfilled = true;
                     }
-                    if (presentPatched || missingRole || equipOrExpPatched || questBackfilled)
+                    if (presentPatched || gatePatched || missingRole || equipOrExpPatched || questBackfilled)
                     {
                         SaveLocked(acc.Id, loaded);
                     }

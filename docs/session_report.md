@@ -832,3 +832,109 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - `dotnet build tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-restore`: **`0 Warning(s), 0 Error(s)`**.
 - `AOPrivateServer.SmokeTest`: **`Summary: PASS=158, FAIL=0 (43.74s)`**, `CatchAllCount=0` (`10I-1..4` và **`12F` PASS**: `maxW=(3,3,3), bad100001=[], stone=(10330001,10010003,10330001|10020002), badQ=[], exactQ=True`).
 - **Git:** Chưa `git commit` / `git push` theo yêu cầu.
+
+---
+
+## 28. Kiểm Toán & Nghiệm Thu Toàn Diện Giai Đoạn 3 (`1A + 2A + 3A`) + Vá `UnlockGate.NA` & `bDummy=1` (`2026-12-22`)
+
+### 1. Phát Hiện & Nguyên Nhân Gốc Đã Xác Minh
+1. **3 Hầm ngục EN OBB thiếu anchor `QuestArea`/Boss (`70002`, `70003`, `10001`) + custom Boss anchor (`60002`, `8020001`):**
+   - `Game_Spawner_Manager__UpdateLatestQuest` (`exportAOJP.c`) so khớp đồng thời `masterQuest.ARA[0].DF == GimmickSpotData.POS == SpawnerData.m_pos`.
+   - `60002` dùng Boss anchor `2006`, `70002` dùng `402007`, `70003` dùng `502007`, và Extra Quest `8020001` dùng `850000000/850000001`.
+   - Quest `200040003` (`TYPE=5012` `AoQuestType.Place`) có `TALK` phụ mang `DF == 0`.
+2. **Mở rộng Whitelist EN OBB (`AoAssetStore`):**
+   - `ADV/ADV_Item_Texture/` (`41`), `Game/Animal/` (`7`), `Icon/Enemy/` (`2`) là asset trung lập ngôn ngữ nhưng trước đó chưa nằm trong whitelist (bị chặn chung bởi prefix `ADV/` hoặc ngoài danh sách).
+3. **Bug nhãn cổng trắng trong `エリアリスト` (`p3qa_b02_arealist.png`, `p3qa_c04_hard_arealist.png`):**
+   - `Game_UI_GateMap_GateListGateBarList__MakeObject` lấy thẳng `UnlockGate.NA` từ server (`UnlockGateList.LIST`) đưa vào `UILabel.set_text` (chỉ cổng chính Area `1` và portal khởi đầu Hard Mode `-3..-6` đọc `MasterGateInfo.strName`).
+   - `LoadGateNameLookup()` ghi đè `map[14]` (`bDummy=0` `"妖精郷"`) bằng dòng `bDummy=1` (`"妖精郷へ"`).
+   - `GetOrLoadLocked` chưa có bước auto-backfill `UnlockGate.NA` rỗng/dummy trên save cũ/di trú.
+4. **Cơ chế Thời tiết & NRE vô hại:**
+   - Thời tiết động chạy client-side qua `Game_Sunlight_TimeManager__MoverUpdate_Normal` sau `Flag 29` → cập nhật roadmap sang `✅`.
+   - `Game_Chara_BA_Base+<AnimLoad>` NRE là quirk OG khi `IsExistAsset==0` (đã ghi `protocol_pitfalls.md #34`, không Frida patch).
+
+### 2. Thay Đổi Đã Áp Dụng (Chưa Commit/Push)
+- **`1A` — Server-Side Dungeon Anchor Alias & MasterOverride Quest (`44` bảng CSV):**
+  - [GameConfigEnums.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigEnums.cs), [GameConfigModels.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigModels.cs), [GameConfigStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/GameConfigStore.cs): thêm `AoDungeonAnchorKind`, `DungeonConfigRow.BossAnchorPos`, `DungeonAnchorAliasRow`, `QuestMasterOverrideRow`.
+  - [DungeonConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonConfig.csv) (thêm `BossAnchorPOS`: `60002=2006 / 70002=402007 / 70003=502007`), [DungeonAnchorAlias.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/DungeonAnchorAlias.csv) (mới, `5` Boss + `5` QuestArea), [MasterOverride_Quest.csv](file:///e:/PostGitHub/AOPrivateServer/config/master_override/MasterOverride_Quest.csv) (mới, `6` `ARA[0].DF`), [QuestEnemySpawn.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/QuestEnemySpawn.csv) (`100028004`, `200044001`, `850001001..006`), [EnumReference.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnumReference.csv), [README.md](file:///e:/PostGitHub/AOPrivateServer/config/README.md).
+  - [sync_master_csv.py](file:///e:/PostGitHub/AOPrivateServer/scripts/sync_master_csv.py): thêm `patch_quest_bundle` -> build `CustomBundles/a8646d309d8e551dc5df8a439fe15531` (`261,786` B, `entries=8214`, `verify_bundle.py PASS`).
+  - [MasterQuestCatalog.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/MasterQuestCatalog.cs) & [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs): áp `ARA[0].DF` overrides, `ResolveDungeonAnchorAlias`, `RefreshActiveDungeonQuestAreasLocked`, giữ `prefabPos == 4001 && floorNo != 5`, thay boss cùng `POS` và tự thỏa `TALK DF=0` trên quest `Place`.
+- **`2A` — EN OBB Whitelist v2:**
+  - [AoFileCrypto.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Assets/AoFileCrypto.cs): `EnObbWhitelistVersion = 2`, mở `ADV/ADV_Item_Texture/`, `Game/Animal/`, `Icon/Enemy/` (vẫn chặn cứng `ADV/` scripts, `Master/`, `Banner/`, `UI_Field_Title/`, `townmap_map_*` EN) -> **`19,205 / 19,249 (99.76%)`** (`custom=8,221`, `enObb=7,084`, `omittedMissing=47`).
+- **Vá `LoadGateNameLookup` & `NormalizeGatesLocked`:**
+  - [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs): bỏ qua dòng `bDummy=1` khi `map` đã có key (`DF=14 -> 妖精郷`); thêm `NormalizeGatesLocked` tự bù `UnlockGate.NA` rỗng/dummy trong `GetOrLoadLocked` (không sửa save `サイファ` vốn đã hợp lệ).
+- **Hồi quy & Tài liệu:**
+  - [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): cập nhật `3A/12C/12D` + thêm Suite **`13A–13G`** và **`13F-2`** (`UnlockGate.NA` backfill & `bDummy=1` skip).
+  - Cập nhật [feature_roadmap.md](file:///e:/PostGitHub/AOPrivateServer/docs/feature_roadmap.md), [protocol_pitfalls.md](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-server-implement/references/protocol_pitfalls.md) (`#34–#35`), và [HANDOFF.md](file:///e:/PostGitHub/AOPrivateServer/HANDOFF.md).
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:**
+  - `verify_bundle.py --manifest --check-known`: **PASS** (`entries=8214, missing=0, bad_size=0, bad_hash=0`).
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest`: **`Summary: PASS=166, FAIL=0 (39.03s)`**, `CatchAllCount=0` (`13A` `native=11, alias=6`; `13B` `bossChecks=11, fieldDungeons=19`; `13C` `8/8` Villages; `13D` Weather+Powder; `13E` `24` Online Bosses/`8/8` Exams/`8/8` Cooking; `13F` NG+`サイファ` clone; `13F-2` `reload=(妖精郷,海底神殿前,鏡界ギド村前), stamp=(妖精郷,海底神殿前)`; `13G` `enCount=7084`, `HTTP 200`).
+- **Tầng 2 Live MuMu 12 (`3A` trên bản sao DB cô lập `scratch/`, khôi phục `ao_private.db` sau mỗi lượt):**
+  - **Run A (`runA_cypha.db`, 1:1):** client tải & parse `Master/Quest/quest.dat` custom (`255.7 KB`), `Shop チケット` (`908/909/910`), `6章 未開放` (7–10章 khóa), World Map không hiện `HARD`, `AUDIT rc=0`.
+  - **Run B (`runB_ch31.db`):** đã fix `dismiss_startup_popups` không bấm nhầm `プレゼント`/`その他` và regex `Http404`; Ch.31 hiện nút `HARD`, `Area 2 リブルム` (`02_Field_Title` + cảnh rừng & WayPoint sạch, zero pink shaders, `FieldEnter2 Area=2, SPT=44, ENS=37, GIM=12, NPC=8`), `AUDIT rc=0`.
+  - **Run C (`runC_ch52_mirror.db`, sau vá `UnlockGate.NA`):** Ch.52 `HARD` bản đồ tím + popup `EXクエスト` (`みんなで`), **`p3qa_c04_hard_arealist.png` hiện đủ 100% nhãn cổng tiếng Nhật dưới `鏡界フラーレス` & `鏡界カヌス` (0 nút trắng)**, `Mirror 107` (`FieldEnter2 Area=107, SPT=14, ENS=19, GIM=6`, `Lv74 鏡ぷに`, zero pink shaders), `AUDIT rc=0` (`0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `0 Unity/Fatal Err`, `Frida Patch OK=True`).
+- **Toàn vẹn `ao_private.db`:** Xác nhận **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn trước và sau toàn bộ QA.
+- **Git:** Chưa `git commit` / `git push` (để local trên nhánh `Develop`).
+
+---
+
+## 29. Hiệu Chỉnh Spawn Quái, Ngày/Đêm, Drop (`3111`/`1003112`), `Egg/Grape`, `Gimmick` & Kiểm Chứng Chiến Đấu Toàn Diện GĐ 3 (`2026-12-22`)
+
+### 1. Các Điểm Đã Chốt & Khắc Phục (`1A-i, 2A+2C, 3A, 4A, 5A+5C, 6A`)
+- **C# Engine:**
+  - [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs): Sắp xếp `zones` theo khoảng `SpotNoMax - SpotNoMin` hẹp nhất trước ở `FindMatchingEnemyZone`, `ResolveFieldEnemyLevel` và `ResolveTimeMaskArray` (sửa `OrderByDescending` sai trước đó), và ưu tiên `ForceSolo` theo `EnemyDF` trước dòng `EnemyDF == 0`.
+  - [PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs#L375): Mở rộng guard solo `leadDf is 3112 or 1003112`.
+- **CSV Config (giữ nguyên UTF-8 BOM + CRLF):**
+  - [FieldEnemyZone.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/FieldEnemyZone.csv):
+    - `1A + 1A-i`: Gán đúng `4` loài tuyết OG cho Area **`7`** (`3123/1505/1902/102`, `12` bãi `52/58/64`) và Area **`107`** (`1003123/1001505/1001902/1000102`, `19` bãi `72/74/76`); `1902/1001902` **24/7**, `102/1000102` **đêm (`111000000111`)**.
+    - `2A + 2C`: Area **`102`** 100% Mirror (`1..5 -> 1000801`, `20014..15/20026..27 -> 1003102`, `20018..19/20028/20030 -> 1000404` ngày) và mở rộng `SpotNoMax=99999999` (bắt thêm bug thật ở `SpawnList_102_001` `POS 90010025..90010028`!); Area **`101`** giữ `1003112` solo + `ForceRareChest`.
+    - `6A`: Xóa dòng lỗi `1903` ở Area `3`, sửa dải `POS` Area `5/6` (`102001..399999`), bổ sung đủ `TimeMask12` Ngày/Đêm và `CompanionMixDFs` hợp lệ cho Areas `3, 5, 6, 7, 101, 102, 106, 107`.
+  - [GatherDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GatherDropPool.csv) (`3A`): Thêm `SpotKind=12 (Bird/Egg)` cho Areas `3, 101, 102` và `SpotKind=11 (Grape)` cho Area `102`.
+  - [GimmickDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GimmickDropPool.csv) (`4A`): Thêm `+36` dòng cho `break` (`Area 3/102`), `GrowthBomb` (`Area 6/7/102/106/107`), `Break_Rock` (`Area 7/107`), `IceBomb` (`Area 101/102`), `tree` (`Area 101`).
+  - [EnemyDropPool.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EnemyDropPool.csv) (`5A + 2C`): Gỡ `10040001 原初の灰` khỏi `3111 きんぷに` (`10330003 金ぷに玉`, `Weight=100, IsRare=1, ForceRareChest=1`); nâng `1003112` lên `IsRare=1, ForceRareChest=1`. Boss cốt truyện độc nhất giữ fallback `areaDetail` (`5C`).
+
+### 2. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1 ([Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs) cập nhật `10I-5` + thêm Suite `14A–14D`):**
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest`: **`Summary: PASS=170, FAIL=0 (42.91s)`**, `CatchAllCount=0`:
+    - `14A`: `9/9` Field Areas (`2,3,5,6,7,101,102,106,107`), **`45` trận**, **`69` drops kiểm chứng**, `0` sai lệch Day/Night/Lv/Spawn, `3` Side Quest Area `7` (`200038005`, `200039004`, `200041005`) tiến triển đúng.
+    - `14B`: `10` Dungeon GĐ 3 (`30001..8020001`), **`15` trận thường & Boss**, `fails=[]`.
+    - `14C`: `0` `SpotKind` thiếu toàn bộ `SpawnList` mặt đất, **`17` Gimmick** + `Egg/Grape` rớt đúng pool (`fails=[]`).
+    - `14D`: `3111=[10330003]`, `1003112` rare, `badZones=[]`, `descMiss=[]`, `catchAll=0`.
+- **Tầng 2 Live MuMu 12 (bản sao DB cô lập `runD_p3_battle.db` Ch.52 / Lv99 / bỏ qua `出席簿 2026-12-23`):**
+  - **`Mirror 107` (`鏡界カヌス`):** `FieldEnter2 Area=107`, **`p3b_01_mirror107_snow_enemies.png`** xác nhận **`Lv72 鏡の影ぷに` (`にがて [光]`)** thay vì `鏡ぷに`, `SpotPick PP=101005 -> [10040004 寒冷カカオ×2]` (lượt trước rớt `10050001 ヤギミルク`).
+  - **`Area 7` (`カヌス` NORMAL):** `FieldEnter2 Area=7`, **`SpotPick PP=101002 -> [10040004 寒冷カカオ×2]`**, **`PP=101003 -> [10020005 溶けない氷×2]`**, **`BattleStart BT=102002 -> wave=2 [1:1505 スノートロイト(Lv52/DR1), 2:1902 冬灯ランタン(Lv52/DR3)]`** (`p3b_08_area7_battle.png` — zero pink shaders), **`BattleFinish -> EXP=34, AET=1060, DR=2 [10190002 新鮮な肉, 10940001 浮かぶランタン]`**.
+  - **Nhận xét trung thực:** `logcat.txt` chỉ có `1` NRE vô hại đã biết (`#34 Game_Chara_BA_Base+<AnimLoad>`), `0 [CATCH-ALL]`, `0 HTTP 5xx`, `0 Server Ex`, `Frida Patch OK=True`. `Mirror 102` chưa tap trúng `エリアリスト` trong lượt tự động (đã pass đủ `14A/14C` ở Tầng 1). **Phát hiện lỗi UI mới khi soi `p3b_07_area7_normal.png`:** `07_field_title.dat` (clone từ `01_field_title.dat` trong `build_tutorial_bundles.py`) vẫn còn chữ **`オルビュース / 白き芽吹きの地`** thay vì `カヌス` — chưa sửa vì ngoài phạm vi kế hoạch đã chốt.
+- **Toàn vẹn `ao_private.db`:** **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn.
+
+---
+
+## 30. Vá UI Splash `03_field_title.dat`, `06_field_title.dat`, `07_field_title.dat` Chuẩn OG JP (`2026-12-23`)
+
+### 1. Nguyên Nhân Gốc Đã Xác Minh
+- Trong [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py), `build_field_title_bundles` trước đây clone `JP 01_field_title.dat` rồi chỉ thay `Texture2D`, giữ nguyên nhãn `UILabel` (`オルビュース / 白き芽吹きの地`) và `UIAtlas.mSprites`/`UISprite` của Area `01` (gây cắt hình & lộ map nền).
+- Đối chiếu `version_list_base.json` (`11` entries): `01/02/05/10` là bản gốc JP `PC Caches` (không đụng); `04/08/09` vùng debug/chưa phát hành (skip); `00` là Academy splash (giữ nguyên `100%`).
+- **`03_field_title.dat` trong EN OBB** có texture trùng khớp pixel (`mean_abs_diff = 0.00`), cùng shader/Font PathID với JP, chỉ thay font `FOT-CHIAROSTD-B` sang `Gentium Basic` (`276 KB`) và gộp text EN vào `Txt_01_Lab` / `Field_Title02_Txt_Lab` (ẩn `Txt_05` vốn vẫn chứa `'ア'`).
+- **`06_field_title.dat` & `07_field_title.dat` trong EN OBB** là placeholder cũ; art thật nằm trong `atelier_online_data_unpack/public/img/field_title/Texture2D/{06,07}_Field_Title.png`. Đáng chú ý, `AnimationClip` `01_Field_Title` chứa float curve `06_Field_Tex/Field_Tex_01 [m_IsActive] = 0.0` ẩn bầu trời trăng của Area `06` nếu không gỡ.
+
+### 2. Thay Đổi Đã Áp Dụng
+- [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py):
+  - Thêm `_load_field_title_names` (đọc `areaInfo.json` + `fieldName.json`), `_extract_jp_font_patch`, `_patch_en_03_field_title_to_jp` (`03 -> アーテリア / 黒き鉱脈`, giữ nguyên `m_Texture`/`m_DefaultMaterial` của `Font`), `_compose_area_field_title_atlas` & `_configure_custom_area_field_title_scene` (`06 -> フラーレス / 金の木漏れ日`, `07 -> カヌス / 灰の絶佳`, giữ nguyên `Base` thanh nền mờ & gạch dưới xanh, solid black fade sprite `Test`).
+  - Gỡ curve `06_Field_Tex/Field_Tex_01 [m_IsActive]` trên `06_field_title`; sau khi kiểm tra trực quan lượt 1, hoán đổi `Field_Tex_03` (`x=+450`) & `Field_Tex_04` (`x=-490`) trên `06_field_title` để giấu kín `2` mép cắt thẳng ra ngoài viền màn hình.
+  - Không thay đổi `_compose_academy_field_title_atlas` / `_configure_academy_field_title_scene` (`00_field_title`).
+- [verify_bundle.py](file:///e:/PostGitHub/AOPrivateServer/.agents/skills/ao-bundle-builder/scripts/verify_bundle.py): Bổ sung kiểm tra hồi quy cho `03/06/07_Field_Title` (`m_Container`, font `FOT-Chiaro Std >1MB`, đúng chuỗi JP theo thứ tự `Txt_0X`, `0` rò rỉ `オルビュース`/EN, `0` curve ẩn `06_Field_Tex/Field_Tex_01`).
+- [ao_e2e.py](file:///e:/PostGitHub/AOPrivateServer/scripts/ao_e2e.py): Mở rộng `--reset-area-title` nhận danh sách cách nhau dấu phẩy (vd `3,6,7`).
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:**
+  - `python scripts\build_tutorial_bundles.py --only field_title`: `Built 4 FieldTitle prefab bundles.` (`3.74s`).
+  - `verify_bundle.py --manifest --check-known`: **`PASS` (`entries=8214, missing=0, bad_size=0, bad_hash=0`)**, toàn bộ assertion `00/03/06/07_Field_Title` đều xanh.
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest`: **`Summary: PASS=170, FAIL=0 (43.69s)`**, `CatchAllCount=0`.
+- **Tầng 2 Live MuMu 12 (`runD_p3_battle.db` cô lập, `AUDIT rc=0` cả 3 lượt):**
+  - `ft_03_arteria_b.png`: Thị trấn mỏ + **`アーテリア`** / **`黒き鉱脈`** sắc nét chuẩn OG (`0` lộ map, `0` chữ EN).
+  - `ft_06_flares_b.png`: Bầu trời trăng + thung lũng tre + khung tre 2 bên không lộ mép cắt + **`フラーレス`** / **`金の木漏れ日`** sắc nét.
+  - `ft_07_canus_b.png`: Trời xanh + núi tuyết + rừng thông + **`カヌス`** / **`灰の絶佳`** sắc nét (`0` chữ `オルビュース`).
+- **Toàn vẹn `ao_private.db`:** **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn.

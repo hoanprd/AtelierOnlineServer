@@ -372,7 +372,7 @@ public sealed partial class PlayerStateService
             var forceSolo = areaId == 99
                 || (questSpawn is { WaveCount: <= 1 })
                 || (questSpawn is null && leadMaster is not null && (leadMaster.IsBoss || leadMaster.Size >= 2))
-                || leadDf == 3112
+                || leadDf is 3112 or 1003112
                 || (zone is not null && zone.ForceSolo)
                 || (areaId == 1 && battleSpotNo == 12001 && (heroLv <= 1 || starterPuniQuestActive));
 

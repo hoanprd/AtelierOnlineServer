@@ -260,4 +260,6 @@ DegreeMetricKind,14,SpecificEnemyKillCount,Số lần hạ gục EnemyDF cụ th
 AreaUnlockMode,0,None,Không yêu cầu quest (chỉ xét Enabled trong AreaUnlockRule.csv)
 AreaUnlockMode,1,QuestCleared,Yêu cầu hoàn thành UnlockQuestDF hoặc đã có trong Areas.LIST
 AreaUnlockMode,2,QuestOrderedOrCleared,Yêu cầu đang làm hoặc đã xong UnlockQuestDF
-AreaUnlockMode,3,HardModeTitle,Yêu cầu đạt HardModeUnlockChapter (鏡界 / Hard Mode)
+AreaUnlockMode,3,HardModeTitle,Yêu cầu đạt HardModeUnlockChapter (鏡界 / Hard Mode)
+DungeonAnchorKind,1,Boss,Ánh xạ POS Boss nhiệm vụ sang neo phòng Boss có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
+DungeonAnchorKind,2,QuestArea,Ánh xạ POS QuestArea nhiệm vụ sang neo QuestArea có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)

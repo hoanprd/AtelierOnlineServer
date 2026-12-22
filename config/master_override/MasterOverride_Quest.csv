@@ -1,0 +1,8 @@
+﻿//,QuestDF,AraDF,Note
+Gõ // hoặc # để ẩn dòng,Mã QuestDF trong Master/Quest/quest.dat,Ghi đè ARA[0].DF để khớp SpawnerData.m_pos trong prefab EN OBB,Ghi chú kỹ thuật
+,100041002,100034002,Ch.41 70003 Flow 2 khớp 100034002_QuestArea (AREA=7 không trùng Area 6)
+,100041003,100034004,Ch.41 70003 Flow 2 khớp 100034004_QuestArea
+,100042002,100034002,Ch.42 70002 Flow 2 khớp 100034002_QuestArea
+,100048002,100034002,Ch.48 70002 Flow 2 khớp 100034002_QuestArea
+,200040003,100034004,Side Ch.40 70002 Flow 2 khớp 100034004_QuestArea
+,100044003,4001,Ch.44 10001 Flow 2 khớp 00004001_QuestArea (giống OG 100047004)

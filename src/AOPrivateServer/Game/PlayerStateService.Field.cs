@@ -240,9 +240,11 @@ public sealed partial class PlayerStateService
     {
         var zones = Config.FieldEnemyZones
             .Where(z => z.AreaId == areaId && !z.Disabled && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax)
+            .OrderBy(z => z.SpotNoMax - z.SpotNoMin)
             .ToList();
 
         return zones.FirstOrDefault(z => z.EnemyDf == enemyDf && z.Level > 0)
+            ?? zones.FirstOrDefault(z => z.EnemyDf == enemyDf && z.ForceSolo)
             ?? zones.FirstOrDefault(z => z.EnemyDf == 0 && z.Level > 0)
             ?? zones.FirstOrDefault(z => z.EnemyDf == enemyDf)
             ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
@@ -279,6 +281,7 @@ public sealed partial class PlayerStateService
     {
         var zones = Config.FieldEnemyZones
             .Where(z => z.AreaId == areaId && !z.Disabled && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax && z.Level > 0)
+            .OrderBy(z => z.SpotNoMax - z.SpotNoMin)
             .ToList();
         var exact = zones.FirstOrDefault(z => z.EnemyDf == enemyDf) ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
         if (exact is not null)
@@ -308,7 +311,7 @@ public sealed partial class PlayerStateService
         var zoneMask = Config.FieldEnemyZones
             .Where(z => z.AreaId == areaId && !z.Disabled && z.EnemyDf == enemyDf
                 && spotNo >= z.SpotNoMin && spotNo <= z.SpotNoMax && z.TimeMask12.Length >= 12)
-            .OrderByDescending(z => z.SpotNoMax - z.SpotNoMin)
+            .OrderBy(z => z.SpotNoMax - z.SpotNoMin)
             .Select(z => z.TimeMask12)
             .FirstOrDefault();
 

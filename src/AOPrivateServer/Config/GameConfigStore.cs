@@ -226,6 +226,7 @@ public sealed class GameConfigStore : IDisposable
         var restoreRules = LoadRestoreRules(TablePath("RestoreRule.csv"), ref tables);
         var villages = LoadVillages(TablePath("VillageConfig.csv"), ref tables);
         var dungeonFloorRules = LoadDungeonFloorRules(TablePath("DungeonFloorRule.csv"), ref tables);
+        var dungeonAnchorAliases = LoadDungeonAnchorAliases(TablePath("DungeonAnchorAlias.csv"), ref tables);
         var areaUnlockRules = LoadAreaUnlockRules(TablePath("AreaUnlockRule.csv"), ref tables);
         var spotWeatherRules = LoadSpotWeatherRules(TablePath("SpotWeatherRule.csv"), ref tables);
 
@@ -239,6 +240,7 @@ public sealed class GameConfigStore : IDisposable
         var enemyOv = LoadEnemyOverrides(OverridePath("MasterOverride_Enemy.csv"), ref tables);
         var itemOv = LoadItemOverrides(OverridePath("MasterOverride_Item.csv"), ref tables);
         var skillOv = LoadSkillOverrides(OverridePath("MasterOverride_Skill.csv"), ref tables);
+        var questOv = LoadQuestOverrides(OverridePath("MasterOverride_Quest.csv"), ref tables);
         var areaOv = LoadAreaDetailOverrides(OverridePath("MasterOverride_AreaDetail.csv"), ref tables);
         var spawnOv = LoadSpawnListOverrides(OverridePath("MasterOverride_SpawnList.csv"), ref tables);
 
@@ -279,11 +281,13 @@ public sealed class GameConfigStore : IDisposable
             RestoreRules = restoreRules,
             Villages = villages,
             DungeonFloorRules = dungeonFloorRules,
+            DungeonAnchorAliases = dungeonAnchorAliases,
             AreaUnlockRules = areaUnlockRules,
             SpotWeatherRules = spotWeatherRules,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             SkillOverrides = skillOv,
+            QuestOverrides = questOv,
             AreaDetailOverrides = areaOv,
             SpawnListOverrides = spawnOv,
             LoadedTableCount = tables,
@@ -337,11 +341,13 @@ public sealed class GameConfigStore : IDisposable
                 RestoreRules = snapshot.RestoreRules,
                 Villages = snapshot.Villages,
                 DungeonFloorRules = snapshot.DungeonFloorRules,
+                DungeonAnchorAliases = snapshot.DungeonAnchorAliases,
                 AreaUnlockRules = snapshot.AreaUnlockRules,
                 SpotWeatherRules = snapshot.SpotWeatherRules,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 SkillOverrides = snapshot.SkillOverrides,
+                QuestOverrides = snapshot.QuestOverrides,
                 AreaDetailOverrides = snapshot.AreaDetailOverrides,
                 SpawnListOverrides = snapshot.SpawnListOverrides,
                 LoadedTableCount = snapshot.LoadedTableCount,
@@ -884,7 +890,8 @@ public sealed class GameConfigStore : IDisposable
                 UnlockMode: r.HasColumn("UnlockMode") ? r.GetEnum("UnlockMode", AoDungeonUnlockMode.QuestCleared) : AoDungeonUnlockMode.QuestCleared,
                 Kind: r.HasColumn("Kind") ? r.GetEnum("Kind", AoDungeonKind.PartsProcedural) : AoDungeonKind.PartsProcedural,
                 WayPointEtherCost: r.HasColumn("WayPointEtherCost") ? r.GetInt("WayPointEtherCost", 0) : 0,
-                WayPointFloors: r.HasColumn("WayPointFloors") ? r.GetIntArray("WayPointFloors") : null);
+                WayPointFloors: r.HasColumn("WayPointFloors") ? r.GetIntArray("WayPointFloors") : null,
+                BossAnchorPos: r.HasColumn("BossAnchorPOS") ? r.GetInt("BossAnchorPOS", 0) : 0);
         }
         return dict;
     }
@@ -931,6 +938,38 @@ public sealed class GameConfigStore : IDisposable
             GatherAreaId: r.GetInt("GatherAreaID", 1),
             GatherQualityBonusPerFloor: r.HasColumn("GatherQualityBonusPerFloor") ? r.GetInt("GatherQualityBonusPerFloor", 0) : 0,
             IsWayPointFloor: r.HasColumn("IsWayPointFloor") && r.GetBool("IsWayPointFloor", false))).ToList();
+    }
+
+    private static List<DungeonAnchorAliasRow> LoadDungeonAnchorAliases(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new DungeonAnchorAliasRow(
+                DungeonId: r.GetInt("DungeonID"),
+                LogicalPos: r.GetInt("LogicalPOS"),
+                PrefabAnchorPos: r.GetInt("PrefabAnchorPOS"),
+                Kind: r.GetEnum("Kind", AoDungeonAnchorKind.QuestArea)))
+            .Where(x => x.DungeonId > 0 && x.LogicalPos > 0 && x.PrefabAnchorPos > 0)
+            .ToList();
+    }
+
+    private static Dictionary<int, QuestMasterOverrideRow> LoadQuestOverrides(string path, ref int tableCount)
+    {
+        var dict = new Dictionary<int, QuestMasterOverrideRow>();
+        if (!File.Exists(path)) return dict;
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        foreach (var r in tbl.Rows)
+        {
+            var qdf = r.GetInt("QuestDF");
+            if (qdf <= 0) continue;
+            dict[qdf] = new QuestMasterOverrideRow(
+                qdf,
+                r.HasColumn("AraDF") ? r.GetNullableInt("AraDF") : null);
+        }
+        return dict;
     }
 
     private static Dictionary<int, EnemyMasterOverrideRow> LoadEnemyOverrides(string path, ref int tableCount)

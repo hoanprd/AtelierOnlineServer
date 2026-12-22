@@ -143,6 +143,85 @@ def check_known(entries: dict[str, dict]) -> int:
         fails += 1
         print(f"[FAIL] 00_Field_Title exception: {ex}")
 
+    # 1b) 03/06/07_Field_Title JP localization & layer regression verification
+    ft_checks = [
+        ("03", "アーテリア", "黒き鉱脈", False),
+        ("06", "フラーレス", "金の木漏れ日", True),
+        ("07", "カヌス", "灰の絶佳", False),
+    ]
+    forbidden_texts = ("オルビュース", "白き芽吹きの地", "はくれんりょう", "Ateria", "The Black Lodes", "Land of")
+    for xx, expected_name, expected_sub, forbid_06_hide in ft_checks:
+        rel_ft = f"Game/UI/MapArea/UI_Field_Title/{xx}_field_title"
+        try:
+            p_ft = resolve_bundle_path(rel_ft, entries)
+            env = UnityPy.load(p_ft.read_bytes())
+            ab = next(o.read_typetree() for o in env.objects if o.type.name == "AssetBundle")
+            containers = [pair[0] for pair in ab.get("m_Container", [])]
+            assert_ok(
+                any(f"{xx}_field_title.prefab" in c for c in containers),
+                f"{xx}_Field_Title m_Container valid ({containers})",
+            )
+
+            fonts = [o.read_typetree() for o in env.objects if o.type.name == "Font"]
+            chiaro_ok = any(
+                f.get("m_FontNames") == ["FOT-Chiaro Std"] and len(f.get("m_FontData", b"")) > 1_000_000
+                for f in fonts
+            )
+            assert_ok(chiaro_ok, f"{xx}_Field_Title embeds JP FOT-Chiaro Std font (>1MB)")
+
+            gos = {o.path_id: o.read_typetree() for o in env.objects if o.type.name == "GameObject"}
+            tfs = {o.path_id: o.read_typetree() for o in env.objects if o.type.name == "Transform"}
+            go_to_tf = {t["m_GameObject"]["m_PathID"]: pid for pid, t in tfs.items()}
+
+            def is_hier_active(gpid: int) -> bool:
+                cur = gpid
+                seen = set()
+                while cur and cur in gos and cur not in seen:
+                    seen.add(cur)
+                    if not gos[cur].get("m_IsActive", True):
+                        return False
+                    tf_pid = go_to_tf.get(cur, 0)
+                    parent_tf = tfs.get(tf_pid, {}).get("m_Father", {}).get("m_PathID", 0)
+                    cur = tfs.get(parent_tf, {}).get("m_GameObject", {}).get("m_PathID", 0)
+                return True
+
+            active_texts = []
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    t = o.read_typetree()
+                    if "mText" in t:
+                        gpid = t.get("m_GameObject", {}).get("m_PathID", 0)
+                        if is_hier_active(gpid) and t["mText"].strip():
+                            active_texts.append((gos.get(gpid, {}).get("m_Name", "?"), t["mText"]))
+            active_texts.sort(key=lambda kv: kv[0])
+            title_joined = "".join(txt for name, txt in active_texts if name.startswith("Txt_"))
+            sub_joined = "".join(txt for name, txt in active_texts if "Title02" in name)
+            all_joined = "".join(txt for _, txt in active_texts)
+            has_expected = title_joined == expected_name and sub_joined == expected_sub
+            leaks = [ft for ft in forbidden_texts if ft in all_joined]
+            assert_ok(
+                has_expected and not leaks,
+                f"{xx}_Field_Title JP labels={active_texts} (title={title_joined!r}, sub={sub_joined!r}, leaks={leaks})",
+            )
+
+            if forbid_06_hide:
+                clip = next(
+                    (
+                        o.read_typetree()
+                        for o in env.objects
+                        if o.type.name == "AnimationClip" and o.read_typetree().get("m_Name") == "01_Field_Title"
+                    ),
+                    {},
+                )
+                bad_curves = [
+                    c for c in clip.get("m_FloatCurves", [])
+                    if c.get("path") == "06_Field_Tex/Field_Tex_01" and c.get("attribute") == "m_IsActive"
+                ]
+                assert_ok(not bad_curves, f"06_Field_Title has no 06_Field_Tex/Field_Tex_01 m_IsActive=0 curve (got {len(bad_curves)})")
+        except Exception as ex:
+            fails += 1
+            print(f"[FAIL] {xx}_Field_Title exception: {ex}")
+
     # 2) fx_aura_0001 structural & anti-blowout gradient check
     try:
         p_fx = resolve_bundle_path("Effect/Particle/fx_aura_0001", entries)

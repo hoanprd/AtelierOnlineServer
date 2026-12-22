@@ -388,6 +388,16 @@ public sealed record DungeonFloorRuleRow(
     int GatherQualityBonusPerFloor,
     bool IsWayPointFloor = false);
 
+public sealed record DungeonAnchorAliasRow(
+    int DungeonId,
+    int LogicalPos,
+    int PrefabAnchorPos,
+    AoDungeonAnchorKind Kind);
+
+public sealed record QuestMasterOverrideRow(
+    int QuestDf,
+    int? AraDf);
+
 public sealed record DungeonConfigRow(
     int DungeonId,
     string Name,
@@ -401,7 +411,8 @@ public sealed record DungeonConfigRow(
     AoDungeonUnlockMode UnlockMode = AoDungeonUnlockMode.QuestCleared,
     AoDungeonKind Kind = AoDungeonKind.PartsProcedural,
     int WayPointEtherCost = 0,
-    int[]? WayPointFloors = null);
+    int[]? WayPointFloors = null,
+    int BossAnchorPos = 0);
 
 public sealed record EnemyMasterOverrideRow(
     int EnemyDf,
@@ -625,12 +636,14 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<RestoreRuleRow> RestoreRules { get; init; } = [];
     public IReadOnlyDictionary<int, VillageConfigRow> Villages { get; init; } = new Dictionary<int, VillageConfigRow>();
     public IReadOnlyList<DungeonFloorRuleRow> DungeonFloorRules { get; init; } = [];
+    public IReadOnlyList<DungeonAnchorAliasRow> DungeonAnchorAliases { get; init; } = [];
     public IReadOnlyDictionary<int, AreaUnlockRuleRow> AreaUnlockRules { get; init; } = new Dictionary<int, AreaUnlockRuleRow>();
     public IReadOnlyList<SpotWeatherRuleRow> SpotWeatherRules { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }
     public IReadOnlyDictionary<int, SkillMasterOverrideRow> SkillOverrides { get; init; } = new Dictionary<int, SkillMasterOverrideRow>();
+    public IReadOnlyDictionary<int, QuestMasterOverrideRow> QuestOverrides { get; init; } = new Dictionary<int, QuestMasterOverrideRow>();
     public required IReadOnlyDictionary<int, AreaDetailOverrideRow> AreaDetailOverrides { get; init; }
     public required IReadOnlyList<SpawnListOverrideRow> SpawnListOverrides { get; init; }
 

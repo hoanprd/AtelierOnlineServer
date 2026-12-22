@@ -120,6 +120,13 @@ public sealed class CustomManifestEntry
 /// </summary>
 public sealed class AoAssetStore
 {
+    private const int EnObbWhitelistVersion = 2;
+
+    private static readonly string[] EnObbWhitelistExceptions =
+    [
+        "ADV/ADV_Item_Texture/"
+    ];
+
     private static readonly string[] EnObbBlacklistPrefixes =
     [
         "Master/",
@@ -135,14 +142,17 @@ public sealed class AoAssetStore
         "Scene/MapArea/",
         "Game/Field/BattleArea/",
         "Game/Gimmick/",
+        "Game/Animal/",
         "Effect/Particle/",
         "Game/TownMap/Data/",
+        "Icon/Enemy/",
         "Sound/Vo/ADV/"
     ];
 
     private sealed class EnObbIndexCache
     {
         public string? RootDir { get; set; }
+        public int WhitelistVersion { get; set; }
         public Dictionary<string, EnObbIndexEntry> Entries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -211,6 +221,11 @@ public sealed class AoAssetStore
             norm = norm["Common/".Length..];
         if (norm.Contains("..", StringComparison.Ordinal)) return false;
 
+        foreach (var ex in EnObbWhitelistExceptions)
+        {
+            if (norm.StartsWith(ex, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
         foreach (var bad in EnObbBlacklistPrefixes)
         {
             if (norm.StartsWith(bad, StringComparison.OrdinalIgnoreCase))
@@ -241,15 +256,17 @@ public sealed class AoAssetStore
     private EnObbIndexCache LoadEnObbIndexCache()
     {
         if (string.IsNullOrEmpty(_enObbIndexCachePath) || !File.Exists(_enObbIndexCachePath))
-            return new EnObbIndexCache { RootDir = EnObbAssetsDir };
+            return new EnObbIndexCache { RootDir = EnObbAssetsDir, WhitelistVersion = EnObbWhitelistVersion };
         try
         {
             var cached = JsonSerializer.Deserialize<EnObbIndexCache>(File.ReadAllText(_enObbIndexCachePath, Encoding.UTF8));
-            if (cached is not null && string.Equals(cached.RootDir, EnObbAssetsDir, StringComparison.OrdinalIgnoreCase))
+            if (cached is not null
+                && string.Equals(cached.RootDir, EnObbAssetsDir, StringComparison.OrdinalIgnoreCase)
+                && cached.WhitelistVersion == EnObbWhitelistVersion)
                 return cached;
         }
         catch { }
-        return new EnObbIndexCache { RootDir = EnObbAssetsDir };
+        return new EnObbIndexCache { RootDir = EnObbAssetsDir, WhitelistVersion = EnObbWhitelistVersion };
     }
 
     private void SaveEnObbIndexCache(EnObbIndexCache cache)
@@ -545,11 +562,11 @@ public sealed class AoAssetStore
 
             if (customByPath.Count > 0 || enObbAddedCount > 0 || omittedMissingCount > 0)
             {
-                // Bump deterministic lastupdate by +1s when EN OBB whitelist is active so format stays valid DateTime
+                // Bump deterministic lastupdate by +WhitelistVersion s so client fetches updated version.dat cleanly
                 if (enObbAddedCount > 0
                     && DateTime.TryParseExact(effectiveLastUpdate, "M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var bumpDt))
                 {
-                    effectiveLastUpdate = bumpDt.AddSeconds(1).ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
+                    effectiveLastUpdate = bumpDt.AddSeconds(EnObbWhitelistVersion).ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
                 }
                 vlNode["lastupdate"] = effectiveLastUpdate;
                 firstHeader["lastupdate"] = effectiveLastUpdate;

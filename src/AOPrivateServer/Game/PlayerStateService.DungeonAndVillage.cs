@@ -476,6 +476,58 @@ public sealed partial class PlayerStateService
         };
     }
 
+    private int ResolveDungeonAnchorAlias(int dungeonId, int logicalPos, AoDungeonAnchorKind kind)
+    {
+        if (logicalPos <= 0) return logicalPos;
+        foreach (var a in Config.DungeonAnchorAliases)
+        {
+            if (a.DungeonId == dungeonId && a.Kind == kind && a.LogicalPos == logicalPos)
+                return a.PrefabAnchorPos;
+        }
+        return logicalPos;
+    }
+
+    private static bool IsDungeonQuestAreaPos(int pos) => pos >= 4000;
+
+    private bool HasActiveDungeonQuestAreaLocked(
+        PlayerGameState s,
+        DungeonConfigRow dCfg,
+        int dungeonId,
+        int floorNo,
+        int prefabPos,
+        MasterQuestCatalog catalog)
+    {
+        // Shared Flow 2 prefab reuses POS=4001 on 1F (e.g. 20001 1F); keep 4001 gated to 5F so players don't skip floors.
+        if (prefabPos == 4001 && floorNo != 5) return false;
+        return s.Quests
+            .Where(q => q.STT == (int)AoQuestState.Ordering && q.ARA is { Length: > 0 })
+            .Any(q => q.ARA!.Any(a => a.NOW < a.BDR
+                    && (a.DF == prefabPos || ResolveDungeonAnchorAlias(dungeonId, a.DF, AoDungeonAnchorKind.QuestArea) == prefabPos))
+                && catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
+                && mq.Ara.Any(ma =>
+                    (ma.Df == prefabPos || ResolveDungeonAnchorAlias(dungeonId, ma.Df, AoDungeonAnchorKind.QuestArea) == prefabPos)
+                    && (ma.Area == 0 || ma.Area == dCfg.ReturnArea)));
+    }
+
+    private void RefreshActiveDungeonQuestAreasLocked(
+        PlayerGameState s,
+        DungeonConfigRow dCfg,
+        int dungeonId,
+        int floorNo,
+        FieldDataPayload payload)
+    {
+        if (dCfg.Kind == AoDungeonKind.FieldDungeon || payload.GIM is null || payload.GIM.Length == 0) return;
+        var catalog = GetMasterQuestCatalog();
+        foreach (var g in payload.GIM)
+        {
+            if (!IsDungeonQuestAreaPos(g.POS)) continue;
+            var active = HasActiveDungeonQuestAreaLocked(s, dCfg, dungeonId, floorNo, g.POS, catalog);
+            g.DF = g.POS;
+            g.STA = active ? 0 : 1;
+            g.KILL = active ? 0 : 1;
+        }
+    }
+
     public (int Err, List<PopupInfoData>? Pop, string Reason) CreateDungeonFloor(PlayerAccount acc, DungeonFloorCreateRequest? req)
     {
         var did = req?.DF ?? 0;
@@ -514,11 +566,6 @@ public sealed partial class PlayerStateService
                 var qBonus = rule is { GatherQualityBonusPerFloor: > 0 } ? (flr / 2) * rule.GatherQualityBonusPerFloor : 0;
                 var activeQuestDfs = s.Quests.Where(q => q.STT == (int)AoQuestState.Ordering).Select(q => q.DF).ToHashSet();
                 var catalog = GetMasterQuestCatalog();
-                var activeQuestAreaMatches = flr == 5 && s.Quests
-                    .Where(q => q.STT == (int)AoQuestState.Ordering && q.ARA is { Length: > 0 })
-                    .Any(q => q.ARA!.Any(a => a.DF == 4001 && a.NOW < a.BDR)
-                        && catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
-                        && mq.Ara.Any(ma => ma.Df == 4001 && (ma.Area == 0 || ma.Area == dCfg.ReturnArea)));
 
                 var spt = new List<PickupSpotData>();
                 var gim = new List<GimmickSpotData>();
@@ -543,10 +590,10 @@ public sealed partial class PlayerStateService
                     var cnt = Math.Max(1, g.CNT);
                     for (var i = 0; i < cnt; i++)
                     {
-                        // POS=4001 is Game_Spawner_QuestArea on Flow 2 (5F)
-                        var isQa = g.POS == 4001;
-                        var sta = isQa && !activeQuestAreaMatches ? 1 : 0;
-                        gim.Add(new GimmickSpotData { NO = idx, POS = g.POS, DF = isQa ? 4001 : 1, STA = sta, KILL = sta });
+                        var isQa = IsDungeonQuestAreaPos(g.POS);
+                        var isQaActive = isQa && HasActiveDungeonQuestAreaLocked(s, dCfg, did, flr, g.POS, catalog);
+                        var sta = isQa && !isQaActive ? 1 : 0;
+                        gim.Add(new GimmickSpotData { NO = idx, POS = g.POS, DF = isQa ? g.POS : 1, STA = sta, KILL = sta });
                         _dungeonGimmickPos[(acc.Id, did, flr, idx)] = g.POS;
                         idx++;
                     }
@@ -563,7 +610,17 @@ public sealed partial class PlayerStateService
                 foreach (var e in req?.PI?.ENS ?? [])
                 {
                     var cnt = Math.Max(1, e.CNT);
-                    if (e.POS >= 100_000_000)
+                    if (did == 8020001 && e.POS is 850000000 or 850000001 or 1001 or 1002)
+                    {
+                        // Extra Dungeon 8020001 anchors 850000000 (Fafnir) & 850000001 (Onodrim) are injected by EnsureActiveDungeonQuestBossesLocked.
+                        continue;
+                    }
+                    if ((e.POS is >= 2997 and <= 2999) || (dCfg.BossAnchorPos > 0 && e.POS == dCfg.BossAnchorPos))
+                    {
+                        // Collect boss room anchor spawners (2997..2999 or custom BossAnchorPOS like 2006/402007/502007).
+                        if (!bossAnchors.Contains(e.POS)) bossAnchors.Add(e.POS);
+                    }
+                    else if (e.POS >= 100_000_000)
                     {
                         // Quest boss: spawn ONLY while matching quest is Ordering
                         if (!activeQuestDfs.Contains(e.POS)) continue;
@@ -571,16 +628,6 @@ public sealed partial class PlayerStateService
                         var qDf = qSp?.EnemyDf ?? e.POS;
                         var qLv = qSp is { Level: > 0 } ? qSp.Level : normalLv;
                         ens.Add(new EnemySpotData { NO = idx++, POS = e.POS, DF = qDf, LV = qLv, RP = string.Empty });
-                    }
-                    else if (e.POS is >= 2997 and <= 2999)
-                    {
-                        // Collect boss room anchor spawners (2997..2999); emit at most 1 floor boss only on actual boss floor.
-                        if (!bossAnchors.Contains(e.POS)) bossAnchors.Add(e.POS);
-                    }
-                    else if (did == 8020001 && e.POS is 1001 or 1002)
-                    {
-                        // Extra Dungeon 8020001 anchors 1001 (Fafnir) & 1002 (Onodrim) are injected by EnsureActiveDungeonQuestBossesLocked.
-                        continue;
                     }
                     else
                     {
@@ -592,18 +639,20 @@ public sealed partial class PlayerStateService
                     }
                 }
 
-                // Emit exactly ONE floor boss only on the tier's actual boss floor (10F/20F/30F/35F/50F).
+                // Emit exactly ONE floor boss only on the tier's actual boss floor (10F/20F/30F/35F/40F/50F).
                 if (isFloorBossFloor)
                 {
-                    var bossPos = bossAnchors.Contains(2999)
-                        ? 2999
-                        : bossAnchors.Contains(2998)
-                            ? 2998
-                            : bossAnchors.Contains(2997)
-                                ? 2997
-                                : bossAnchors.Count > 0
-                                    ? bossAnchors[0]
-                                    : 2999;
+                    var bossPos = dCfg.BossAnchorPos > 0
+                        ? dCfg.BossAnchorPos
+                        : bossAnchors.Contains(2999)
+                            ? 2999
+                            : bossAnchors.Contains(2998)
+                                ? 2998
+                                : bossAnchors.Contains(2997)
+                                    ? 2997
+                                    : bossAnchors.Count > 0
+                                        ? bossAnchors[0]
+                                        : 2999;
                     var bLv = rule!.BossLevel > 0 ? rule.BossLevel : normalLv;
                     ens.Add(new EnemySpotData { NO = idx++, POS = bossPos, DF = rule.BossEnemyDf, LV = bLv, RP = string.Empty });
                 }
@@ -645,11 +694,15 @@ public sealed partial class PlayerStateService
             if (qSp.DungeonId != dungeonId) continue;
             if (qSp.DungeonFloor > 0 && qSp.DungeonFloor != floorNo) continue;
             if (!activeQuestDfs.Contains(qSp.QuestDf)) continue;
-            if (ens.Any(x => x.DF == qSp.EnemyDf)) continue;
+            var logicalPos = qSp.SpotPosId > 0 ? qSp.SpotPosId : qSp.QuestDf;
+            var resolvedPos = ResolveDungeonAnchorAlias(dungeonId, logicalPos, AoDungeonAnchorKind.Boss);
+            if (ens.Any(x => x.DF == qSp.EnemyDf && x.POS == resolvedPos)) continue;
+            // Active quest boss wins over a floor boss occupying the exact same prefab anchor (Game_Spawner_Manager__SetSpawnerNO).
+            if (ens.RemoveAll(x => x.POS == resolvedPos && x.DF != qSp.EnemyDf) > 0) added = true;
             ens.Add(new EnemySpotData
             {
                 NO = nextNo++,
-                POS = qSp.SpotPosId > 0 ? qSp.SpotPosId : qSp.QuestDf,
+                POS = resolvedPos,
                 DF = qSp.EnemyDf,
                 LV = Math.Clamp(qSp.Level, 1, 99),
                 RP = string.Empty
@@ -736,9 +789,9 @@ public sealed partial class PlayerStateService
                 stateChanged = true;
             }
 
-            // Refresh active quest bosses after quest completions/auto-starts (e.g. 100005003->100005004 on 1F,
-            // or floor/Reload after 100004004->100004005 on 5F).
+            // Refresh active quest bosses & QuestAreas after quest completions/auto-starts.
             EnsureActiveDungeonQuestBossesLocked(s, dCfg, dungeonId, flr, payload);
+            RefreshActiveDungeonQuestAreasLocked(s, dCfg, dungeonId, flr, payload);
 
             if (stateChanged) SaveLocked(acc.Id, s);
 
@@ -855,32 +908,42 @@ public sealed partial class PlayerStateService
             var dropped = new List<InventoryInfoData>();
             var changedQuests = new List<QuestDetailData>();
 
-            // QuestArea (POS=4001 on 5F PartsProcedural, or typeId=12 QuestArea POS in FieldDungeon such as 15007)
+            // QuestArea (PartsProcedural POS >= 4000 or FieldDungeon typeId=12 QuestArea POS, incl. EN OBB aliases)
             var targetAraDf = pos > 0 ? pos : gimmickNo;
-            var isMatchingQuestArea = targetAraDf == 4001
-                || gimmickNo == 4001
+            var isMatchingQuestArea = IsDungeonQuestAreaPos(targetAraDf)
+                || IsDungeonQuestAreaPos(gimmickNo)
                 || s.Quests.Any(q => q.STT == (int)AoQuestState.Ordering
                     && q.ARA is { Length: > 0 }
-                    && q.ARA.Any(a => a.DF == targetAraDf && a.NOW < a.BDR));
+                    && q.ARA.Any(a => a.NOW < a.BDR
+                        && (a.DF == targetAraDf || ResolveDungeonAnchorAlias(did, a.DF, AoDungeonAnchorKind.QuestArea) == targetAraDf)));
             if (isMatchingQuestArea)
             {
                 var catalog = GetMasterQuestCatalog();
                 foreach (var q in s.Quests.ToList())
                 {
                     if (q.STT != (int)AoQuestState.Ordering || q.ARA is null || q.ARA.Length == 0) continue;
-                    var matchDf = gimmickNo == 4001 ? 4001 : targetAraDf;
+                    var matchDf = IsDungeonQuestAreaPos(targetAraDf) ? targetAraDf : gimmickNo;
                     var areaMatches = catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
-                        && mq.Ara.Any(ma => ma.Df == matchDf && (ma.Area == 0 || ma.Area == dArea));
+                        && mq.Ara.Any(ma =>
+                            (ma.Df == matchDf || ResolveDungeonAnchorAlias(did, ma.Df, AoDungeonAnchorKind.QuestArea) == matchDf)
+                            && (ma.Area == 0 || ma.Area == dArea));
                     if (!areaMatches) continue;
                     var hit = false;
                     foreach (var cond in q.ARA)
                     {
                         if (cond.NOW >= cond.BDR) continue;
-                        if (cond.DF != matchDf) continue;
+                        if (cond.DF != matchDf && ResolveDungeonAnchorAlias(did, cond.DF, AoDungeonAnchorKind.QuestArea) != matchDf) continue;
                         cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
                         hit = true;
                     }
                     if (!hit) continue;
+                    if (q.TYPE == (int)AoQuestType.Place && q.TALK is { Length: > 0 })
+                    {
+                        foreach (var t in q.TALK)
+                        {
+                            if (t.DF == 0 && t.NOW < t.BDR) t.NOW = t.BDR;
+                        }
+                    }
                     if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
                     {
                         foreach (var cd in CompleteQuestLocked(acc, s, q, dropped, out _))

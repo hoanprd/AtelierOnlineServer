@@ -96,7 +96,9 @@ public sealed class MasterQuestCatalog
         ExtraByQuestDf = extraByQuestDf;
     }
 
-    public static MasterQuestCatalog Load(string masterDataDir)
+    public static MasterQuestCatalog Load(
+        string masterDataDir,
+        IReadOnlyDictionary<int, QuestMasterOverrideRow>? questOverrides = null)
     {
         var rawQuests = LoadQuestsRaw(Path.Combine(masterDataDir, "quest.json"));
         var degrees = LoadDegrees(Path.Combine(masterDataDir, "degree.json"));
@@ -107,7 +109,19 @@ public sealed class MasterQuestCatalog
         var byDf = new Dictionary<int, MasterQuestEntry>(rawQuests.Count);
         foreach (var q in rawQuests)
         {
-            var resolved = q with { PrevQuestDf = prevMap.TryGetValue(q.Df, out var prev) ? prev : 0 };
+            var ara = q.Ara;
+            if (questOverrides is not null
+                && questOverrides.TryGetValue(q.Df, out var ov)
+                && ov.AraDf is { } newAraDf
+                && newAraDf > 0
+                && ara.Length > 0)
+            {
+                var updated = new MasterConditionDef[ara.Length];
+                Array.Copy(ara, updated, ara.Length);
+                updated[0] = updated[0] with { Df = newAraDf };
+                ara = updated;
+            }
+            var resolved = q with { Ara = ara, PrevQuestDf = prevMap.TryGetValue(q.Df, out var prev) ? prev : 0 };
             all.Add(resolved);
             byDf[resolved.Df] = resolved;
         }
