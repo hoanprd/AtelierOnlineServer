@@ -804,3 +804,31 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 ### 3. Kết Quả Kiểm Chứng Tầng 1
 - `dotnet build tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-restore`: **`0 Warning(s), 0 Error(s)`** (giữ nguyên cửa sổ `AOPrivateServer.Launcher` `PID 4616`).
 - `AOPrivateServer.SmokeTest`: **`Summary: PASS=157, FAIL=0 (30.04s)`**, `CatchAllCount=0` (PASS `10C-2`).
+
+---
+
+## 27. Vá Lỗi Wave Quái Dungeon, Tách Pool Đồng Hành Hầm Ngục, Alias `Stone↔StoneN` & Kiểm Toán `QuestEnemySpawn.csv` GĐ 3 (2026-12-22)
+
+### 1. Nguyên Nhân Gốc Đã Xác Minh
+1. **Bug ép solo 1 con/đợt trong Dungeon (`ResolveQuestEnemySpawn`):** Nhánh fallback thứ 4 của `ResolveQuestEnemySpawn` khớp chỉ theo `AreaId + SpotPosId` mà bỏ qua `EnemyDf` và `DungeonId`, nên các bãi quái thường `NO=1..3` của `100001` (khớp nhầm `200005005`), `NO=4..6` của `10001` (khớp nhầm `500005003`) và `NO=1..5` của `20001` (khớp nhầm `200008002`) đều bị ép `forceSolo = true`.
+2. **Trộn quái ngoài Field vào wave Dungeon (`RollCompanionEnemyDf`):** Khi `isDungeon == true`, code vẫn đọc `FieldEnemyZone.csv` của `ReturnArea` (có thể kéo nhầm `401 グレイウーズ` vào `100001`).
+3. **Lệch `SpotKind` đá & `GatherAreaId` trong hầm ngục:** `100001` và các dungeon Area `5/6/7/102/106/107` chỉ có `StoneN (17)` trong `GatherDropPool.csv` nhưng `POS=1001` và gimmick đá gọi `Stone (3)`, đồng thời `ActivateDungeonGimmick` chưa dùng `floorRule.GatherAreaId` và `GatherQualityBonusPerFloor`.
+4. **Lệch dữ liệu `QuestEnemySpawn.csv` của các Dungeon GĐ 3:** Một số dòng boss/quest trỏ sai `AreaID`, `DungeonID`, `DungeonFloor` hoặc `Level` so với `quest.json`, `dungeonInfo.json`, `SpawnList_*_Dun.txt` và `DungeonFloorRule.csv`.
+
+### 2. Thay Đổi Đã Áp Dụng
+- [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs):
+  - `ResolveQuestEnemySpawn(areaId, spotNo, enemyDf, dungeonId = 0)`: lọc đúng `sp.DungeonId == dungeonId`, siết nhánh `QuestDf` về `spotNo >= 100_000_000`, và xóa nhánh fallback thứ 4 chỉ khớp `SpotPosId`.
+  - `ResolveGatherRows(...)`: bổ sung alias `GetSpotKindAlias` (`Stone↔StoneN`, `Tree↔TreeS`, `Flower↔FlowerN`, `Fishing↔ShiningFishing`) trước khi rơi về `GetAreaDrops`.
+- [PlayerStateService.Battle.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Battle.cs):
+  - Thêm `RollDungeonCompanionEnemyDf(...)` chỉ chọn quái thường (`!IsBoss`, `Size < 2`, `DF < 100_000_000`) từ `dgnField.ENS` (với `FieldDungeon`) hoặc `DungeonFloorRule.NormalEnemyDfs` / `EnemyPoolDfs`.
+  - `StartBattle` truyền `activeDungeonId` vào `ResolveQuestEnemySpawn` và dùng `RollDungeonCompanionEnemyDf` khi `isDungeon && activeDungeonId > 0`.
+- [PlayerStateService.DungeonAndVillage.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.DungeonAndVillage.cs):
+  - `BuildFieldDungeonPayloadLocked`: chỉ tra cứu `QuestEnemySpawn` khi `isQuestOnly == true`.
+  - `ActivateDungeonGimmick`: dùng `floorRule.GatherAreaId` và `qBonus = (flr / 2) * floorRule.GatherQualityBonusPerFloor` đồng bộ với `PickDungeonSpot`.
+- [QuestEnemySpawn.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/QuestEnemySpawn.csv): Cập nhật **`31` dòng** chuẩn hóa `AreaID` / `DungeonID` / `DungeonFloor` / `Level` (gồm `100035003 -> 60001 3F`, `200014005 -> Area 3`, `200017009 -> 10001 30F`, `200018007 -> 100001 20F`, `200019008 -> 20001 20F`, `200028004 -> 20001 35F Lv45`, `200030003`/`400016003`/`900000009 -> 100003 1F`, `900000010 -> 100002 1F`, `800028062` & 8 boss `800028095..115` + `800028993 -> 1070004 1F`, `800028995 -> Area 107`, cùng các mốc level boss tầng `200004002/05012/10008/15005/21014/26004/27003/29001/31001/36002`). Giữ nguyên BOM UTF-8 & CRLF.
+- [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): Bổ sung test hồi quy **`12F`** kiểm chứng wave đa quái (`100001`/`10001`/`20001`), purity pool `100001` (0% `401`), alias `Stone↔StoneN` và toàn vẹn `QuestEnemySpawn` với `DungeonConfig`.
+
+### 3. Kết Quả Kiểm Chứng Tầng 1
+- `dotnet build tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+- `AOPrivateServer.SmokeTest`: **`Summary: PASS=158, FAIL=0 (43.74s)`**, `CatchAllCount=0` (`10I-1..4` và **`12F` PASS**: `maxW=(3,3,3), bad100001=[], stone=(10330001,10010003,10330001|10020002), badQ=[], exactQ=True`).
+- **Git:** Chưa `git commit` / `git push` theo yêu cầu.

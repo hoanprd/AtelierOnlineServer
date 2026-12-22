@@ -392,9 +392,11 @@ public sealed partial class PlayerStateService
                         var parts = payload.Split('/');
                         var isQuestOnly = posId >= 100_000_000 || (parts.Length > 9 && int.TryParse(parts[9], out var qo) && qo != 0);
                         if (isQuestOnly && !activeQuestDfs.Contains(posId) && !activeEnemyDfs.Contains(posId)) continue;
-                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x =>
-                            x.DungeonId == dCfg.DungeonId && (x.QuestDf == posId || x.SpotPosId == posId || x.EnemyDf == posId))
-                            ?? Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == posId || x.EnemyDf == posId);
+                        QuestEnemySpawnRow? qSp = isQuestOnly
+                            ? (Config.QuestEnemySpawns.FirstOrDefault(x =>
+                                x.DungeonId == dCfg.DungeonId && (x.QuestDf == posId || x.SpotPosId == posId || x.EnemyDf == posId))
+                                ?? Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == posId || x.EnemyDf == posId))
+                            : null;
                         var lv = qSp is { Level: > 0 } ? qSp.Level : ComputeDungeonEnemyLevel(rule, floorNo);
                         var eKind = parts.Length > 0 && int.TryParse(parts[0], out var ek) ? ek : 31;
                         var eSub = parts.Length > 1 && int.TryParse(parts[1], out var es) ? es : 1;
@@ -891,15 +893,19 @@ public sealed partial class PlayerStateService
             else
             {
                 // Breakable stone / gimmick drop from GatherArea stone pool
+                var floorRule = Config.DungeonFloorRules.FirstOrDefault(r =>
+                    r.DungeonId == did && flr >= r.FloorMin && flr <= r.FloorMax);
+                var gatherArea = floorRule is { GatherAreaId: > 0 } ? floorRule.GatherAreaId : dArea;
+                var qBonus = floorRule is { GatherQualityBonusPerFloor: > 0 } ? (flr / 2) * floorRule.GatherQualityBonusPerFloor : 0;
                 var hasTool = useItemId > 0;
                 var hasPowder = _fairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
-                var rows = ResolveGatherRows(dArea, (int)AoSpotKind.Stone, hasTool);
+                var rows = ResolveGatherRows(gatherArea, (int)AoSpotKind.Stone, hasTool);
                 var pairs = rows.Select(r => (r.ItemDf, r.Weight)).ToArray();
                 var itemDf = PickWeightedId(pairs, fallback: 10010002);
                 var chosenRow = rows.FirstOrDefault(r => r.ItemDf == itemDf)
-                    ?? (rows.Count > 0 ? rows[0] : new GatherDropRow(dArea, (int)AoSpotKind.Stone, AoGatherPoolMode.Normal, itemDf, 10, 0, 0, 0));
-                var (qty, trt) = RollGatherQualityAndTrait(dArea, chosenRow, hasTool, hasPowder);
-                qty = Math.Clamp(qty + flr / 2, 1, 100);
+                    ?? (rows.Count > 0 ? rows[0] : new GatherDropRow(gatherArea, (int)AoSpotKind.Stone, AoGatherPoolMode.Normal, itemDf, 10, 0, 0, 0));
+                var (qty, trt) = RollGatherQualityAndTrait(gatherArea, chosenRow, hasTool, hasPowder);
+                qty = Math.Clamp(qty + qBonus, 1, 100);
                 var item = CreateInventoryItem(++s.NextItemId, itemDf, GetItemCategory(itemDf), qty: qty, plc: 2, trt: trt);
                 s.Inventory.RCK ??= [];
                 s.Inventory.RCK.Add(item);

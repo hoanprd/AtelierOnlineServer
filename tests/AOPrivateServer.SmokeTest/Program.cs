@@ -5342,6 +5342,99 @@ internal static class Program
             Check("12E Regression: Debug areas(4/8/9/90) & debug/GĐ4 dungeons(1/10002/20002/20003/40001/40002/9990001) blocked, 10 mirror clones resolve via CustomBundles, CatchAll==0",
                 dbgAreaBlocked && dbgDngBlocked && cloneHttpOk && ctx.CatchAllCount == 0 && totalDngEnabled == 29,
                 $"dbgA={dbgAreaBlocked}, dbgD={dbgDngBlocked}, clones={cloneHttpOk}{(cloneMiss.Count > 0 ? $"[{string.Join(",", cloneMiss)}]" : "")}, dngEn={totalDngEnabled}, catchAll={ctx.CatchAllCount}");
+
+            // 12F: Dungeon multi-enemy waves (no small-POS QuestEnemySpawn collision), companion purity (no 401 in 100001),
+            //      Stone<->StoneN alias fallback for Area 10 dungeon stone/gimmick, and Phase 3 QuestEnemySpawn integrity.
+            var d100001Pool = new HashSet<int> { 501, 204, 3101, 701, 403 };
+            var d100001StonePool = new HashSet<int> { 10330001, 10010003, 10010002, 10020002 };
+
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                new DungeonFloorCreateRequest
+                {
+                    DF = 100001, NO = 1,
+                    PI = new DungeonPosInfoData
+                    {
+                        SPT = [new DungeonPosCountData { POS = 1001, CNT = 1 }],
+                        GIM = [new DungeonPosCountData { POS = 3001, CNT = 1 }],
+                        ENS = [new DungeonPosCountData { POS = 2000, CNT = 5 }]
+                    }
+                });
+            var f1_100001 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 100001, NO = 1 });
+            var maxWave100001 = 0;
+            var bad100001Enemies = new List<int>();
+            for (var trial = 0; trial < 25; trial++)
+            {
+                var btNo = (trial % 5) + 1;
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Start", ses, new BattleStartRequest { BT = btNo });
+                var enm = bs.API?.ENM ?? [];
+                if (enm.Length > maxWave100001) maxWave100001 = enm.Length;
+                foreach (var e in enm)
+                {
+                    if (!d100001Pool.Contains(e.DF)) bad100001Enemies.Add(e.DF);
+                }
+            }
+            var stoneSpotNo = f1_100001.API?.DGN?.SPT.FirstOrDefault(s => s.POS == 1001)?.NO ?? 1;
+            var stonePick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/spot/Pick", ses, new SpotPickRequest { PP = stoneSpotNo, US = 0 });
+            var stoneGimNo = f1_100001.API?.DGN?.GIM.FirstOrDefault(g => g.POS == 3001)?.NO ?? 1;
+            var stoneGim = await PostAoAsync<GimmickActivateResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/gimmick/Activate", ses, new GimmickActivateRequest { GI = stoneGimNo });
+            var stoneSpotItems = (stonePick.INV_ADD?.RCK ?? []).Select(i => i.DF).ToArray();
+            var stoneGimItems = (stoneGim.INV_ADD?.RCK ?? []).Select(i => i.DF).ToArray();
+            var stoneAliasOk = stoneSpotItems.Length > 0 && stoneSpotItems.All(d100001StonePool.Contains)
+                && stoneGimItems.Length > 0 && stoneGimItems.All(d100001StonePool.Contains);
+
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                new DungeonFloorCreateRequest
+                {
+                    DF = 10001, NO = 1,
+                    PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2000, CNT = 6 }] }
+                });
+            await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10001, NO = 1 });
+            var maxWave10001 = 0;
+            for (var trial = 0; trial < 15; trial++)
+            {
+                var btNo = 4 + (trial % 3); // NO=4,5,6 used to collide with 500005003
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Start", ses, new BattleStartRequest { BT = btNo });
+                maxWave10001 = Math.Max(maxWave10001, bs.API?.ENM.Length ?? 0);
+            }
+
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                new DungeonFloorCreateRequest
+                {
+                    DF = 20001, NO = 1,
+                    PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2000, CNT = 5 }] }
+                });
+            await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 20001, NO = 1 });
+            var maxWave20001 = 0;
+            for (var trial = 0; trial < 15; trial++)
+            {
+                var btNo = (trial % 5) + 1; // NO=1..5 used to collide with 200008002
+                var bs = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/battle/Start", ses, new BattleStartRequest { BT = btNo });
+                maxWave20001 = Math.Max(maxWave20001, bs.API?.ENM.Length ?? 0);
+            }
+
+            var qSpawnCfg = ctx.ConfigStore.Current;
+            var badQSpawnRows = qSpawnCfg.QuestEnemySpawns
+                .Where(sp => sp.DungeonId > 0)
+                .Where(sp => !qSpawnCfg.Dungeons.TryGetValue(sp.DungeonId, out var dc) || sp.AreaId != dc.ReturnArea || sp.DungeonFloor > dc.MaxFloor)
+                .Select(sp => $"{sp.QuestDf}@{sp.AreaId}/D{sp.DungeonId}F{sp.DungeonFloor}")
+                .ToArray();
+            bool CheckQSp(int qdf, int did, int flr) =>
+                qSpawnCfg.QuestEnemySpawns.Any(sp => sp.QuestDf == qdf && sp.DungeonId == did && sp.DungeonFloor == flr);
+            var exactQSpOk = CheckQSp(200028004, 20001, 35)
+                && CheckQSp(100035003, 60001, 3)
+                && CheckQSp(200017009, 10001, 30)
+                && CheckQSp(200018007, 100001, 20)
+                && CheckQSp(200019008, 20001, 20)
+                && CheckQSp(400016003, 100003, 1)
+                && CheckQSp(800028062, 1070004, 1);
+
+            Check("12F Dungeon waves (no small-POS solo bug), 100001 pool purity (no 401), Stone<->StoneN alias & QuestEnemySpawn dungeon integrity",
+                maxWave100001 >= 2 && maxWave10001 >= 2 && maxWave20001 >= 2
+                && bad100001Enemies.Count == 0
+                && stoneAliasOk
+                && badQSpawnRows.Length == 0 && exactQSpOk
+                && ctx.CatchAllCount == 0,
+                $"maxW=({maxWave100001},{maxWave10001},{maxWave20001}), bad100001=[{string.Join(",", bad100001Enemies)}], stone=({string.Join(",", stoneSpotItems)}|{string.Join(",", stoneGimItems)}), badQ=[{string.Join(",", badQSpawnRows)}], exactQ={exactQSpOk}");
         }
         finally
         {

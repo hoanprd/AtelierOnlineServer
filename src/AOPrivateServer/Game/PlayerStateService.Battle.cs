@@ -266,6 +266,52 @@ public sealed partial class PlayerStateService
         return leadDf;
     }
 
+    private int RollDungeonCompanionEnemyDf(int leadDf, int dungeonId, int floorNo, FieldDataPayload? dgnField)
+    {
+        var mixChance = Config.Global.CompanionMixChance;
+        if (mixChance <= 0 || Random.Shared.Next(100) >= mixChance)
+        {
+            return leadDf;
+        }
+
+        var lookup = GetEnemyLookup().ByDf;
+        bool IsEligibleNormal(int df) =>
+            df > 0 && df < 100_000_000
+            && (!lookup.TryGetValue(df, out var em) || (!em.IsBoss && em.Size < 2));
+
+        int[] candidates = [];
+        if (Config.Dungeons.TryGetValue(dungeonId, out var dCfg)
+            && dCfg.Kind == AoDungeonKind.FieldDungeon
+            && dgnField?.ENS is { Length: > 0 })
+        {
+            candidates = dgnField.ENS
+                .Select(e => e.DF)
+                .Where(IsEligibleNormal)
+                .Distinct()
+                .ToArray();
+        }
+
+        if (candidates.Length == 0)
+        {
+            var floorRule = Config.DungeonFloorRules.FirstOrDefault(r =>
+                r.DungeonId == dungeonId && floorNo >= r.FloorMin && floorNo <= r.FloorMax);
+            var rawPool = floorRule?.NormalEnemyDfs is { Length: > 0 }
+                ? floorRule.NormalEnemyDfs
+                : (dCfg?.EnemyPoolDfs ?? []);
+            candidates = rawPool
+                .Where(IsEligibleNormal)
+                .Distinct()
+                .ToArray();
+        }
+
+        var others = candidates.Where(df => df != leadDf).ToArray();
+        if (others.Length > 0)
+        {
+            return others[Random.Shared.Next(others.Length)];
+        }
+        return leadDf;
+    }
+
     private int RollChestTier(int areaId, int enemyDf, EnemyMasterData? master)
     {
         if (areaId == 99) return 1;
@@ -293,9 +339,15 @@ public sealed partial class PlayerStateService
             var snap = Config;
             var s = GetOrLoadLocked(acc);
             EnemySpotData? spot = null;
+            var activeDungeonId = 0;
+            var activeDungeonFloor = 0;
+            FieldDataPayload? activeDungeonField = null;
             if (isDungeon && _activeDungeon.TryGetValue(acc.Id, out var dun)
                 && _dungeonFloorCache.TryGetValue((acc.Id, dun.DungeonId, dun.FloorNo), out var dgnField))
             {
+                activeDungeonId = dun.DungeonId;
+                activeDungeonFloor = dun.FloorNo;
+                activeDungeonField = dgnField;
                 spot = dgnField.ENS.FirstOrDefault(e => e.NO == battleSpotNo);
                 if (GetDungeonMasterLookup().TryGetValue(dun.DungeonId, out var dm))
                 {
@@ -315,7 +367,7 @@ public sealed partial class PlayerStateService
             var starterPuniQuestActive = s.Quests.Any(q => q.DF == 300001003 && q.STT == 3);
             GetEnemyLookup().ByDf.TryGetValue(leadDf, out var leadMaster);
 
-            var questSpawn = ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf);
+            var questSpawn = ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf, activeDungeonId);
             var zone = !isDungeon ? FindMatchingEnemyZone(areaId, battleSpotNo, leadDf) : null;
             var forceSolo = areaId == 99
                 || (questSpawn is { WaveCount: <= 1 })
@@ -345,7 +397,11 @@ public sealed partial class PlayerStateService
             var waveEnemies = new List<ActiveBattleEnemy>(waveCount);
             for (var i = 0; i < waveCount; i++)
             {
-                var eDf = i == 0 ? leadDf : RollCompanionEnemyDf(leadDf, areaId, battleSpotNo, spot);
+                var eDf = i == 0
+                    ? leadDf
+                    : (isDungeon && activeDungeonId > 0
+                        ? RollDungeonCompanionEnemyDf(leadDf, activeDungeonId, activeDungeonFloor, activeDungeonField)
+                        : RollCompanionEnemyDf(leadDf, areaId, battleSpotNo, spot));
                 var eLv = i == 0 ? leadLv : Math.Clamp(leadLv + Random.Shared.Next(-1, 1), 1, 99);
                 GetEnemyLookup().ByDf.TryGetValue(eDf, out var eMaster);
                 var dr = RollChestTier(areaId, eDf, eMaster);

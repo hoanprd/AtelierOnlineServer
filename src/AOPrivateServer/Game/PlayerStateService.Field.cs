@@ -248,15 +248,13 @@ public sealed partial class PlayerStateService
             ?? zones.FirstOrDefault(z => z.EnemyDf == 0);
     }
 
-    private QuestEnemySpawnRow? ResolveQuestEnemySpawn(int areaId, int spotNo, int enemyDf) =>
+    private QuestEnemySpawnRow? ResolveQuestEnemySpawn(int areaId, int spotNo, int enemyDf, int dungeonId = 0) =>
         Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && spotNo > 0 && sp.SpotPosId == spotNo && enemyDf > 0 && sp.EnemyDf == enemyDf)
+            sp.AreaId == areaId && sp.DungeonId == dungeonId && spotNo > 0 && sp.SpotPosId == spotNo && enemyDf > 0 && sp.EnemyDf == enemyDf)
         ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && spotNo > 0 && sp.QuestDf == spotNo)
+            sp.AreaId == areaId && sp.DungeonId == dungeonId && spotNo >= 100_000_000 && sp.QuestDf == spotNo)
         ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && enemyDf > 0 && sp.EnemyDf == enemyDf)
-        ?? Config.QuestEnemySpawns.FirstOrDefault(sp =>
-            sp.AreaId == areaId && spotNo > 0 && sp.SpotPosId == spotNo);
+            sp.AreaId == areaId && sp.DungeonId == dungeonId && enemyDf > 0 && sp.EnemyDf == enemyDf);
 
     private int ResolveQuestEnemyLevel(int areaId, int spotNo, int enemyDf, string? fallbackLevelStr)
     {
@@ -765,9 +763,30 @@ public sealed partial class PlayerStateService
         }
     }
 
+    private static int GetSpotKindAlias(int spotKind) => spotKind switch
+    {
+        (int)AoSpotKind.Stone => (int)AoSpotKind.StoneN,
+        (int)AoSpotKind.StoneN => (int)AoSpotKind.Stone,
+        (int)AoSpotKind.Tree => (int)AoSpotKind.TreeS,
+        (int)AoSpotKind.TreeS => (int)AoSpotKind.Tree,
+        (int)AoSpotKind.Flower => (int)AoSpotKind.FlowerN,
+        (int)AoSpotKind.FlowerN => (int)AoSpotKind.Flower,
+        (int)AoSpotKind.Fishing => (int)AoSpotKind.ShiningFishing,
+        (int)AoSpotKind.ShiningFishing => (int)AoSpotKind.Fishing,
+        _ => 0
+    };
+
     private List<GatherDropRow> ResolveGatherRows(int areaId, int spotKind, bool rareBoost)
     {
         var allForArea = Config.GatherDropPools.Where(r => r.AreaId == areaId && r.SpotKind == spotKind).ToList();
+        if (allForArea.Count == 0)
+        {
+            var aliasKind = GetSpotKindAlias(spotKind);
+            if (aliasKind > 0)
+            {
+                allForArea = Config.GatherDropPools.Where(r => r.AreaId == areaId && r.SpotKind == aliasKind).ToList();
+            }
+        }
         if (allForArea.Count > 0)
         {
             if (rareBoost)
