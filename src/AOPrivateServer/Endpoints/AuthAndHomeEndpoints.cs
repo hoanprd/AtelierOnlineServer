@@ -663,8 +663,8 @@ public static class AuthAndHomeEndpoints
         app.MapPost("/admin/events/advent", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminAdventSwitchRequest>();
-            if (body is null || body.EventId <= 0)
-                return Results.BadRequest(new { ok = false, message = "eventId (1001..1019) is required." });
+            if (body is null || body.EventId < 0)
+                return Results.BadRequest(new { ok = false, message = "eventId (0 to disable, or 1001..1019) is required." });
             var (ok, msg) = stateSvc.SetActiveAdventSeason(body.EventId, body.PersistCsv);
             ctx.Log($"\n[ADMIN] AdventSwitch ({body.EventId}, persist={body.PersistCsv}) -> {msg}");
             return ok ? Results.Json(new { ok, message = msg }) : Results.BadRequest(new { ok, message = msg });

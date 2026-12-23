@@ -10,10 +10,16 @@ public sealed partial class PlayerStateService
 
     private const long RankingNpcIdBase = 900001;
 
-    public AdventSeasonRow GetActiveAdventSeasonRow()
+    public AdventSeasonRow? TryGetActiveAdventSeasonRow()
     {
         var activeEvId = GetActiveAdventEventId();
-        var row = Config.AdventSeasons.FirstOrDefault(a => a.EventId == activeEvId)
+        if (activeEvId <= 0) return null;
+        return Config.AdventSeasons.FirstOrDefault(a => a.EventId == activeEvId);
+    }
+
+    public AdventSeasonRow GetActiveAdventSeasonRow()
+    {
+        var row = TryGetActiveAdventSeasonRow()
             ?? Config.AdventSeasons.FirstOrDefault(a => a.Active)
             ?? Config.AdventSeasons.FirstOrDefault();
         return row ?? new AdventSeasonRow(
@@ -62,7 +68,8 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             if (!s.ClearedQuestDfs.Contains(100001001)) return null;
-            var season = GetActiveAdventSeasonRow();
+            var season = TryGetActiveAdventSeasonRow();
+            if (season is null) return null;
             var (start, end) = GetAdventWindowStrings(season);
             var bestScore = s.AdventBestScores?.GetValueOrDefault(season.FactorId, 0) ?? 0;
             return new MiniRankingInfoData
@@ -86,7 +93,11 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             _ = GetOrLoadLocked(acc);
-            var season = GetActiveAdventSeasonRow();
+            var season = TryGetActiveAdventSeasonRow();
+            if (season is null)
+            {
+                return new RankingInfoListData { LIST = [] };
+            }
             return new RankingInfoListData
             {
                 LIST =

@@ -92,11 +92,11 @@ public sealed partial class PlayerStateService
 
     public int GetActiveAdventEventId()
     {
-        if (_runtimeActiveAdventEventId is > 0) return _runtimeActiveAdventEventId.Value;
-        var fromSeason = Config.AdventSeasons.FirstOrDefault(a => a.Active)?.EventId ?? 0;
+        if (_runtimeActiveAdventEventId.HasValue) return _runtimeActiveAdventEventId.Value;
+        var fromSeason = Config.AdventSeasons.FirstOrDefault(a => a.Active && IsEventActiveNow(a.EventId))?.EventId ?? 0;
         if (fromSeason > 0) return fromSeason;
-        var fromSchedule = Config.EventSchedules.FirstOrDefault(e => e.Kind == AoEventKind.Advent && IsEventEnabledEffective(e))?.EventId ?? 0;
-        return fromSchedule > 0 ? fromSchedule : 1001;
+        var fromSchedule = Config.EventSchedules.FirstOrDefault(e => e.Kind == AoEventKind.Advent && IsEventActiveNow(e.EventId))?.EventId ?? 0;
+        return fromSchedule;
     }
 
     public object GetEventStatusSnapshot()
@@ -144,6 +144,10 @@ public sealed partial class PlayerStateService
         if (row is null) return (false, $"EventID {eventId} not found in EventSchedule.csv.");
 
         _runtimeEventEnabledOverrides[eventId] = enabled;
+        if (row.Kind == AoEventKind.Advent && !enabled && _runtimeActiveAdventEventId == eventId)
+        {
+            _runtimeActiveAdventEventId = 0;
+        }
         if (persistCsv)
         {
             var err = PersistEventScheduleCsv(e => e.EventId == eventId ? e with { Enabled = enabled } : e);
@@ -155,6 +159,25 @@ public sealed partial class PlayerStateService
 
     public (bool Ok, string Message) SetActiveAdventSeason(int eventId, bool persistCsv = false)
     {
+        if (eventId < 0) return (false, $"Invalid Advent EventID {eventId}.");
+        if (eventId == 0)
+        {
+            _runtimeActiveAdventEventId = 0;
+            foreach (var adv in Config.EventSchedules.Where(e => e.Kind == AoEventKind.Advent))
+            {
+                _runtimeEventEnabledOverrides[adv.EventId] = false;
+            }
+            if (persistCsv)
+            {
+                var err = PersistEventScheduleCsv(e => e.Kind == AoEventKind.Advent ? e with { Enabled = false } : e);
+                if (err is not null) return (false, err);
+                var advErr = PersistAdventSeasonActiveCsv(0);
+                if (advErr is not null) return (false, advErr);
+                _configStore.Reload();
+            }
+            return (true, $"All Advent seasons disabled{(persistCsv ? " [persisted]" : " [runtime]")}.");
+        }
+
         var row = Config.EventSchedules.FirstOrDefault(e => e.EventId == eventId && e.Kind == AoEventKind.Advent);
         if (row is null) return (false, $"Advent EventID {eventId} not found.");
 

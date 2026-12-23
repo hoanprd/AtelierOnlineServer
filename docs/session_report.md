@@ -976,3 +976,53 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - **Run 3c (`AUDIT rc=0`, `Logcat lines=0`, sau khi gỡ override `spawn01`):** Bước lên gốc cây `(396, 3, 122)` mở đúng dialog **`花の妖精郷に入りますか？` (`1F`)**, tải `dungen_00010002_00000001.dat` + `battlearea_dun0010002.dat` từ EN OBB, render sắc nét **`花の妖精郷 1F`** (`p4_r3c_03_d10002_1f.png`, zero pink/black screen).
 - **Toàn vẹn `ao_private.db`:** Xác nhận **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn trước và sau toàn bộ QA.
 - **Git:** Chưa `git commit` / `git push` (để local trên nhánh `Develop`).
+
+
+---
+
+## 32. Tắt Mặc Định `降臨バトル` (`Area 90` / `MMRI`) & Thu Gọn Event Chỉ Giữ `EV=14` (`2026-12-23`)
+
+### 1. Thay Đổi Cấu Hình CSV (UTF-8 BOM + CRLF, giữ nguyên `ShopCatalog.csv` 12/12 tab)
+- [GlobalConfig.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/GlobalConfig.csv): `EnableMiniRanking = 0` (giữ `EnableHomeEventBanners = 1` cho `EV=14`).
+- [AreaUnlockRule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/AreaUnlockRule.csv): dòng `90` (`降臨バトル`) đổi `Enabled = 0`, `LockedMessage = 降臨バトルは現在開催されていません。`.
+- [AdventSeason.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/AdventSeason.csv): dòng `1001` đổi `Active = 0` (`1001..1019` đều `0`).
+- [EventSchedule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EventSchedule.csv): tắt `12` dòng (`7` Permanent: `1, 2, 18, 20, 25, 42, 2001`; `4` Featured: `29, 41, 55, 68`; `1` Advent: `1001`). Chỉ giữ `EV=14` (`花の妖精姉妹との邂逅`, `Enabled=1`, `ShowHomeBanner=1`) và `EV=28` (`鏡界戦線`, khóa Ch.31+, không hiện trong `EventList`).
+
+### 2. Hardening Mã Nguồn C# & Cập Nhật `SmokeTest`
+- [PlayerStateService.Event.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Event.cs): gỡ fallback cứng `: 1001` trong `GetActiveAdventEventId()`, honor `IsEventActiveNow`; `SetActiveAdventSeason(0)` tắt toàn bộ Advent mùa (runtime hoặc persist CSV); `SetEventEnabled` reset `_runtimeActiveAdventEventId = 0` khi tắt mùa đang chọn.
+- [AuthAndHomeEndpoints.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Endpoints/AuthAndHomeEndpoints.cs): `POST /admin/events/advent` chấp nhận `eventId >= 0`.
+- [PlayerStateService.Ranking.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Ranking.cs): thêm `TryGetActiveAdventSeasonRow()`; `BuildMiniRankingInfo` trả `null` & `BuildRankingSummary` trả `[]` khi không có mùa bật.
+- [PlayerStateService.Field.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Field.cs): `BuildFieldData` (`key == 90`) trả 0 boss khi không có mùa bật; `SyncUnlockedAreasLocked` tự xóa các `Area` có `Enabled=0` (trừ `1`/`99`) khỏi save cũ.
+- [Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): cập nhật `5C` (`9` tuyến Treasure mặc định), `15A-2` (chỉ còn `EV=14` + `800014001`), thêm `15A-2b` (kiểm thử auto-prune `Area 90` + event quest cũ), tách `15B-1` (default-off trên config gốc) & `15B-2` (full Advent/Ranking regression trên bản sao config tạm + `eventId=0`), cập nhật `15C` (`9 -> 19 -> 9`).
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng
+- **Tầng 1:** `dotnet build src\AOPrivateServer\AOPrivateServer.csproj --no-restore` & `SmokeTest.csproj` (`0 Warning(s), 0 Error(s)`; `AOPrivateServer.Launcher (3856)` đang mở nên chưa rebuild `Launcher.exe`). `SmokeTest`: **`Summary: PASS=181, FAIL=0 (44.66s)`**, `CatchAll=0`.
+- **Tầng 2 Live MuMu 12 (bản sao `cypha_toggle_verify.db`, tự khôi phục sau mỗi lượt):**
+  - Save clone tự dọn `areas=[99, 1, 10, 90] -> [99, 1, 10]` và `event_quests: 101 -> [(800014001, 2)]`.
+  - Xác nhận trực quan: `toggle_01_home.png` (ẩn sạch `降臨バトル Vol.1`, 1 chấm `EV=14`), `toggle_02a_banner_event_list.png` (`cat=3 count=1`), `toggle_03_worldmap.png` (`cat=4 count=0`, không còn banner đỏ), `toggle_04b_treasure_routes.png` (`9` tuyến thường trực, không có `【秘湯調査】`), `toggle_05_shop.png` (`CTG=12`, giữ nguyên tab `11/12`).
+  - `toggle_02b_special_tab.png`: không còn bất kỳ quest `GROUP=4` của 12 event đã tắt; chỉ còn `GROUP=6, EVENT=0` (`みんなで討伐 Lv5`, `【初級/中級/上級】メイスの強化`...) là các Special Quest gốc không thuộc `EventSchedule.csv`.
+  - Cả 2 run: `AUDIT rc=0`, `Logcat lines=0`, `[CATCH-ALL]=0`, `HTTP 5xx=0`, `Unity/Fatal Err=0`, `Frida Patch OK=True`.
+- **Toàn vẹn `ao_private.db`:** **`SHA-256 = F8D68F389E3C6A28ABF332E4DBCB79E49A7BE88058DE2A716FC02FBD28D80A4E`** khớp nguyên vẹn trước và sau test.
+- **Git:** Chưa `git commit` / `git push` (chờ user yêu cầu).
+
+
+---
+
+## 33. Hoàn Tất Giai Đoạn 5 — Đặc Tả Giao Thức Online & Blueprint Multiplayer cho `Project AO` (`1A + 2A/2C + 3B`, `2026-12-23`)
+
+### 1. Phạm Vi & Tài Liệu Đã Xuất Bản (0 Code Sửa Vào `AOPrivateServer` Offline)
+- [online_protocol_reference.md](file:///e:/PostGitHub/AOPrivateServer/docs/online_protocol_reference.md) (`776` dòng, `48,540` B, SHA-256 `1C38E6B4F8A1...`):
+  - **Phần 1:** Kiến trúc 2 kênh OG (`HTTP REST Control Plane` + `Realtime Sync Plane`) + `6` Mermaid `sequenceDiagram` (Field Join, Co-op ATB Battle Join/Interrupt, Dungeon Sync, `ExqRoom`, Co-op Alchemy, Heartbeat/Host Migration).
+  - **Phần 2:** Đặc tả `25` leaf + `1` alias (`26`) HTTP Online Endpoints (`explore/room/*`, `Join`, `friend`, `ranking/friend/Show`, `chat`, `takeover`, `title/user/*`), `25` DTO `[Key(0..N)]` khớp `exportAOJP.c`, checklist chống NRE.
+  - **Phần 3:** Tóm tắt `PhotonServerSettings.asset` (`HostType=1`, `PreferredRegion=3`, `ServerPort=5055`, `ChatAppID=""`, `VoiceAppID=""`) & liên kết chéo sang `./online_rpc_catalog.md`.
+  - **Phần 4–5:** State Machine `5` chế độ multiplayer (`eExqPunStep 0..15`, `EExqRoomMode`, `EExqReadySTT`, `EPrivateRoom`, `ERoomFriendOnly`), Friend (`stateDiagram-v2`, `50/50/30`), Chat (`eChatTab`/`eChatType`/`eSystemChat`), Takeover & chiến lược bỏ NHN HSP.
+  - **Phần 6:** MasterData (`roomPlan.json 7`, `roomMemberNum.json 3`, `chat.json 76`, `areaInfo.eMultiKind 16`, `24` `bOnlyOnline=1` EnemyDFs) + khảo sát repo `E:\PostGitHub\AO` (`Unity 6000.6.7f1`, `Photon3Unity3D.dll` EOL, chỉ `4` file gameplay gọi `PhotonManager`/`PhotonView_MultiPlay`).
+  - **Phần 7 (`2C + 2A`):** Bảng so sánh `2A` (`.NET 9` WebSocket + MessagePack) vs `2B` (Photon) vs LiteNetLib; kiến trúc `AO.OnlineServer` + `IMultiPlayTransport` + `MultiPlayTransformInterpolator`; thiết kế `[Server-Only]` (Matchmaking, khóa nguyên tử chống gian lận, Host Migration, Moderation, Argon2id/JWT/Takeover); DDL SQLite/PostgreSQL; **Host Guide máy vật lý Windows 10** (`cloudflared` + heartbeat `20s`, Caddy/DDNS, LAN/Tailscale, Windows Service, backup WAL); lộ trình `O1–O4`.
+- [online_rpc_catalog.md](file:///e:/PostGitHub/AOPrivateServer/docs/online_rpc_catalog.md) (`999` dòng, `59,785` B, SHA-256 `FA76D746899C...`): `18/18` `EPhotonHashKey`, `131/131` `RpcList` (`0..130`), `79/79` `PhotonView_MultiPlay.Send_*`, `66/66` `Rpc*` `[Key(0..N)]`, `22/22` `MultiPlay_*`.
+- **Đồng bộ `3B`:** Đã sao chép nguyên bản sang `E:\PostGitHub\AO\docs\online_protocol_reference.md` và `E:\PostGitHub\AO\docs\online_rpc_catalog.md` (liên kết tương đối tự khép kín).
+
+### 2. Kiểm Toán Kỹ Thuật (`verify_online_doc.py`)
+- **`11/11` kiểm tra tài liệu & mirror PASS:** `26/26` HTTP routes, `25/25` HTTP DTO key counts, `131/131` `RpcList`, `66/66` `Rpc*` exact vs `exportAOJP.c`, `22/22` `MultiPlay_*`, `18/18` `EPhotonHashKey`, `79/79` `Send_*`, MasterData đầy đủ, `9/9` Mermaid blocks sạch cú pháp, SHA-256 khớp tuyệt đối giữa 2 repo, relative cross-links hợp lệ.
+- **Lưu ý phát hiện & xử lý trong lúc trích xuất:** `dump.cs` (ARM64, header `0x10`, pointer `8B`) khác offset với `exportAOJP.c` (ARMv7, header `0x08`, pointer `4B`); đã đối chiếu trực tiếp `[KeyAttribute]` theo thứ tự kế thừa cha → con với `WriteFixedArrayHeaderUnsafe` trong `exportAOJP.c` đạt `66/66` chính xác `0` sai lệch.
+- **Không sửa code Offline:** `git status -s` chỉ thêm `2` file `.md` mới (`docs/online_protocol_reference.md`, `docs/online_rpc_catalog.md`) trên nền các thay đổi default-off chưa commit của lượt trước. `ao_private.db` thay đổi lúc `22:58:18` (trước khi user gọi `/plan GĐ 5`), GĐ 5 không mở ghi DB.
+- **Git:** Chưa `git commit` / `git push` (chờ user yêu cầu).

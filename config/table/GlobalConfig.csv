@@ -117,4 +117,4 @@ Economy,RestoreEtherMultiplier,Hệ số nhân lượng Ether hoàn nguyên (還
 Profile,ProfileCommentMaxLength,Độ dài tối đa của slogan / lời nhắn hồ sơ (com/profile/Comment),60
 Event,EventDefaultTimeLimitJst,Giới hạn thời gian TL mặc định cho quest sự kiện (để trống = không hiển thị đếm ngược trên thanh quest),
 Event,EnableHomeEventBanners,Hiển thị banner sự kiện trên màn hình chính Học viện (HomeEnter.BNRS),1
-Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),1
+Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),0
