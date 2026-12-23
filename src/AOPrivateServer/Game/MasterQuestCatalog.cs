@@ -200,6 +200,51 @@ public sealed class MasterQuestCatalog
             prev[mirrorStory[i].Df] = mirrorStory[i - 1].Df;
         }
 
+        // 5. Event story chains (GROUP = 4, EV != 28):
+        //    - EV=14 (Flower Fairies): linear 800014001..013, branch 800014026 after 002 (anti-softlock),
+        //      gate repeatable/daily quests 800014014..020 after 013.
+        //    - Other events: linear chain across CATEG=6 story steps sorted by (QuestNo, QuestSubNo, Df).
+        var ev14 = raw.Where(q => q.Event == 14 && !q.Invisible).ToList();
+        if (ev14.Count > 0)
+        {
+            var ev14Story = ev14
+                .Where(q => q.Categ == (int)AoQuestCategory.EventSpecial && q.Df != 800014026)
+                .OrderBy(q => q.QuestNo).ThenBy(q => q.QuestSubNo).ThenBy(q => q.Df)
+                .ToList();
+            for (var i = 1; i < ev14Story.Count; i++)
+            {
+                prev[ev14Story[i].Df] = ev14Story[i - 1].Df;
+            }
+            if (ev14.Any(q => q.Df == 800014026) && ev14.Any(q => q.Df == 800014002))
+            {
+                prev[800014026] = 800014002;
+            }
+            if (ev14.Any(q => q.Df == 800014013))
+            {
+                foreach (var sub in ev14.Where(q => q.Categ is (int)AoQuestCategory.EventNormal or (int)AoQuestCategory.EventExtra))
+                {
+                    prev[sub.Df] = 800014013;
+                }
+            }
+        }
+
+        var otherEvents = raw
+            .Where(q => q.Group == (int)AoQuestGroup.Event && q.Event > 0 && q.Event != 28 && q.Event != 14 && !q.Invisible)
+            .GroupBy(q => q.Event);
+        foreach (var grp in otherEvents)
+        {
+            var storySteps = grp
+                .Where(q => q.Categ == (int)AoQuestCategory.EventSpecial)
+                .OrderBy(q => q.QuestNo)
+                .ThenBy(q => q.QuestSubNo)
+                .ThenBy(q => q.Df)
+                .ToList();
+            for (var i = 1; i < storySteps.Count; i++)
+            {
+                prev[storySteps[i].Df] = storySteps[i - 1].Df;
+            }
+        }
+
         return prev;
     }
 
@@ -209,7 +254,8 @@ public sealed class MasterQuestCatalog
         int stp,
         int cc = 0,
         string? lc = null,
-        QuestDetailData? existing = null)
+        QuestDetailData? existing = null,
+        string? timeLimit = null)
     {
         var detail = existing ?? new QuestDetailData();
         detail.DF = m.Df;
@@ -217,7 +263,9 @@ public sealed class MasterQuestCatalog
         detail.DESC = m.Desc;
         detail.STT = stt;
         // TL is Time Limit (DateTime string in QuestBar__Init), NOT title; permanent quests must stay empty.
-        detail.TL = string.Empty;
+        detail.TL = !string.IsNullOrWhiteSpace(timeLimit) && DateTime.TryParse(timeLimit, out _)
+            ? timeLimit.Trim()
+            : string.Empty;
         detail.CHA_ICON ??= string.Empty;
         detail.QUEST_NO = m.QuestNo.ToString();
         detail.CATEG = m.Categ;

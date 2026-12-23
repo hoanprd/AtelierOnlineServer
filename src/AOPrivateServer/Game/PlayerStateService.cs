@@ -96,6 +96,10 @@ public sealed class PlayerGameState
     public DegreeInfoData EquippedTitle { get; set; } = new() { DF = 1, STP = 1 };
     public Dictionary<int, DungeonProgressState> DungeonProgress { get; set; } = [];
     public Dictionary<int, string> ExamLastAttemptJst { get; set; } = [];
+    public Dictionary<int, string> EventQuestLastClearedJst { get; set; } = [];
+    public Dictionary<int, long> AdventBestScores { get; set; } = [];
+    public HashSet<string> ClaimedRankingScoreMilestones { get; set; } = [];
+    public Dictionary<int, int> MiniRankingScores { get; set; } = [];
 }
 
 /// <summary>
@@ -1561,8 +1565,6 @@ public sealed partial class PlayerStateService
             MAX = new FriendLimitData { FRND = g.MaxFriends, IGNR = g.MaxIgnore, RCNT = g.MaxRecent }
         };
     }
-
-    public BannerInfoData BuildBannerInfo() => new() { bannerList = [] };
 
     private (HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind, Dictionary<int, EnemyMasterData> ByDf)
         GetEnemyLookup()

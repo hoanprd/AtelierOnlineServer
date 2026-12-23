@@ -938,3 +938,41 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `ft_06_flares_b.png`: Bầu trời trăng + thung lũng tre + khung tre 2 bên không lộ mép cắt + **`フラーレス`** / **`金の木漏れ日`** sắc nét.
   - `ft_07_canus_b.png`: Trời xanh + núi tuyết + rừng thông + **`カヌス`** / **`灰の絶佳`** sắc nét (`0` chữ `オルビュース`).
 - **Toàn vẹn `ao_private.db`:** **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn.
+
+---
+
+## 31. Hoàn Tất & Nghiệm Thu Giai Đoạn 4 (`1A/2A/3A/4A/5A/6A` — Event Scheduler, Banners, `EV=14`/`Dungeon 10002`, `Area 90` Advent & Ranking Offline) (`2026-12-24`)
+
+### 1. Tổng Hợp Triển Khai (`4A → 4B → 4C → 4D`)
+- **Stage 4A — Event Scheduler, Banners, `EV=14` & `Dungeon 10002`:**
+  - `config/table/EventSchedule.csv` (`89` ID sự kiện OG kèm `StartJst`/`EndJst`, `14` mặc định bật, `7` rerun tắt), `src/AOPrivateServer/Game/PlayerStateService.Event.cs`, `GET /banners/{fileName}` (`90` JP `512×128` PNG qua `scripts/generate_event_banners.py` + `FOT-CHIAROSTD-B.otf`), GMTool `GET /admin/events`, `POST /admin/events/{toggle,advent,reset-overrides}`.
+  - Mở `Dungeon 10002` (`花の妖精郷 1..5F` gate `800014006` + `800014000` floor gate, tất cả 5 tầng prefab EN OBB đã có sẵn spawner `800014008..020`), `CompanionJoin.csv` (`3012/3013`), `GatherDropPool.csv` (`+9` dòng `10002`), `EnemyDropPool.csv` (`+21` dòng rare `EV=14`), `ADV/ev_055_007_020..ev_055_011_020` (`+13` bundle), Shop tabs `6` & `8` (`RequiredEventID`).
+- **Stage 4B — `Area 90` Advent (`EV=1001..1019`) & `6` API `home/ranking/*`:**
+  - `config/table/AdventSeason.csv` (`19` mùa, mặc định `1001`/`FACTOR=30001`, giữ đúng `bonusCharas` từ `adventbattle.json`), `config/table/RankingReward.csv` (`17` dòng `[Server-Only]`: `6` Score, `4` Rank, `7` NPC rival), `AreaUnlockRule.csv` (bật `Area 90` sau `100001001`).
+  - `src/AOPrivateServer/Protocol/RankingModels.cs`, `Game/PlayerStateService.Ranking.cs`, `Endpoints/RankingEndpoints.cs` (`6` route `/home/ranking/*` + alias `/ranking/*`, giữ ẩn `Ranking_Btn` chuẩn APK gốc `2A`), `HomeEnter.MMRI`, `BattleFinish.MRS`, tự gửi mốc `降臨メダル (9000)` vào Hộp Quà (`no-dup`), Shop tabs `11/12` (`+19` dòng).
+  - `PlayerStateService.Field.cs`: lọc bỏ spawn debug trên `Area 90` và ép `WEA_*=1` trên `810010001..005` (ghi đè mask `00000` trong `SpawnList_90_001.txt`).
+- **Stage 4C — Treasure Events, Event Bosses, Shop Tab 10 & SmokeTest `15C–15F`:**
+  - `TreasureHuntCatalog.csv` (`EventID` col, bật `1001..1010` `EV=68`, thêm `1011..1020` `EV=48/57/61/64/52`), `QuestEnemySpawn.csv` (`+219` dòng boss event -> `305` event boss rows `600M..850M`), `GatherDropPool.csv` (`+2` `10100003`), `EnemyDropPool.csv` (`+24` rare), `ShopCatalog.csv` Tab `10` (`+45` dòng vé/nguyên liệu chống softlock; audit Python `miss_raw=[], miss_wth=[]`).
+  - Cập nhật `EnumReference.csv`, `config/README.md`, và sửa `2` assertion `TreasureHunt` cũ trong `SmokeTest` (`3A`, `5C`) + thêm Suites `15A–15F`.
+
+### 2. Lỗi Thực Tế Phát Hiện Qua Live MuMu 12 & Cách Xử Lý
+- **P0 Softlock cổng `Dungeonenter_10002` biến mất trên gốc cây `ルフナ前` `(396, 3, 122)` (`p4_r3c_01_d10002_portal.png`):**
+  - *Nguyên nhân gốc:* `build_spawnlist_01_001` từ GĐ 1 trong [build_tutorial_bundles.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_tutorial_bundles.py#L1881) ghi đè `spawnlist_01_001.dat` gốc JP (`PC Caches`) và xóa 3 dòng `10012..10014` (`Dungeonenter_10002` + 2 FX vòng tiên), trong khi cả 3 bundle prefab và `spawnlist_01_001.dat` gốc đều đã có sẵn trong `PC Caches`.
+  - *Khắc phục:* Sửa `build_spawnlist_01_001` gỡ override khỏi `custom_manifest.json` và xóa file shadow trong `CustomBundles/` (giữ nguyên `AoFileCrypto.cs` không đụng whitelist).
+- **Xác minh `1,242,518` trên `p4_r2b_03_area90_finish.png`:**
+  - *Bản chất:* Khi toàn diệt (`SCR=[30001, 0]`, `KD=0`), server trả đúng `MRS=[0, 0, 1.0, 1.0, 1.0]`; chuỗi `1,242,518` là `mText` placeholder có sẵn trong prefab OG `Battle_Result_Special.prefab` (2 dòng `21482`, `21646`), không phải lỗi server.
+- **Lưu ý nhỏ trong quá trình test tự động:** Đồng hồ vừa qua `00:00 JST` (`2026-12-24`) làm lộ kiểm thử thực tế rollover `水曜 -> 木曜の課題` + popup Daily Mission; đã chỉnh thứ tự đóng popup trên bản sao clone và pass sạch.
+
+### 3. Kết Quả Kiểm Chứng 2 Tầng & Toàn Vẹn Save
+- **Tầng 1:**
+  - `python scripts\build_tutorial_bundles.py --only spawn01` + `verify_bundle.py --manifest --check-known`: **`PASS` (`entries=8226, missing=0, bad_size=0, bad_hash=0`)**.
+  - `dotnet build AOPrivateServer.sln --no-restore`: **`0 Warning(s), 0 Error(s)`**.
+  - `AOPrivateServer.SmokeTest`: **`Summary: PASS=179, FAIL=0 (46.89s)`**, `CatchAllCount=0` (`Suites 1–15F` xanh 100%, `tabs=[1..12]`, `evSpawns=305`, `LoadedTableCount=47`).
+- **Tầng 2 Live MuMu 12 (trên bản sao cô lập `scratch/cypha_p4_run*.db`, tự khôi phục sau mỗi run):**
+  - **Run 1 (`AUDIT rc=0`):** Carousel 6 banner tải thành công `GET /banners/banner_ev_{14,29,1001,55,41,68}.png` (`HTTP 200`), widget `MiniRanking` (`降臨バトル Vol.1 | 0`), nút `注目! イベント`, bảng `6章 未開放` (không lộ Ch.7+), World Map banner đỏ phát sáng (`cat=4`), Shop `CTG=12` tab `注目イベント！`.
+  - **Run 1b (`AUDIT rc=0`):** `Shop Tab 10` (`本日あと5回購入可`, `60 Cole`), `トレジャー` badge `EVENT` (`【秘湯調査】 0:10/1:00`), bấm banner World Map mở đúng `「訓練場」に移動しますか？`, GMTool `/admin/events/{toggle,advent,reset-overrides}` hoạt động chuẩn.
+  - **Run 2 & 2b (`0` lỗi mới; chỉ NRE `#34` vô hại khi vào trận):** `注目イベント！` sắc nét (`p4_r2_01_event_list.png`), **`Area 90 訓練場`** (`maparea_90_001.dat` + `battlearea_0900001.dat`, `ENS=3, NPC=2`, không treo dù thiếu `90_field_title.dat`), đánh Boss **`降臨Lv15` Wind Dragon** (`BT=810010001`, `AET=160, DR=1`).
+  - **Run 3 & 3b (`0` lỗi mới; chỉ NRE `#34`):** `調合` (`錬金 Lv10`, `アイテム 3`, `装備 13`, `料理`), `コンテナ` (`近衛の剣 ★4`, `アカデミーの衛士服 ★3`), `ルフナ前` (`API.LIST=280`, `+7` quest sau `800014001..006`), trận `BT=12010` + `ミミ Lv4->5`.
+  - **Run 3c (`AUDIT rc=0`, `Logcat lines=0`, sau khi gỡ override `spawn01`):** Bước lên gốc cây `(396, 3, 122)` mở đúng dialog **`花の妖精郷に入りますか？` (`1F`)**, tải `dungen_00010002_00000001.dat` + `battlearea_dun0010002.dat` từ EN OBB, render sắc nét **`花の妖精郷 1F`** (`p4_r3c_03_d10002_1f.png`, zero pink/black screen).
+- **Toàn vẹn `ao_private.db`:** Xác nhận **`SHA-256 = B08A858632F7A2561CA55087E9A74BDDB3929698AF60134240B43B55F70C8AFF`** (`450,560` B) nguyên vẹn trước và sau toàn bộ QA.
+- **Git:** Chưa `git commit` / `git push` (để local trên nhánh `Develop`).

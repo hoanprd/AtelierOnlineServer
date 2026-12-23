@@ -262,4 +262,36 @@ AreaUnlockMode,1,QuestCleared,Yêu cầu hoàn thành UnlockQuestDF hoặc đã 
 AreaUnlockMode,2,QuestOrderedOrCleared,Yêu cầu đang làm hoặc đã xong UnlockQuestDF
 AreaUnlockMode,3,HardModeTitle,Yêu cầu đạt HardModeUnlockChapter (鏡界 / Hard Mode)
 DungeonAnchorKind,1,Boss,Ánh xạ POS Boss nhiệm vụ sang neo phòng Boss có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
-DungeonAnchorKind,2,QuestArea,Ánh xạ POS QuestArea nhiệm vụ sang neo QuestArea có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
+DungeonAnchorKind,2,QuestArea,Ánh xạ POS QuestArea nhiệm vụ sang neo QuestArea có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
+EventKind,0,None,Không phân loại
+EventKind,1,Permanent,Sự kiện thường trực (EV=1/2/18/20/25/42/2001)
+EventKind,2,Featured,Sự kiện nổi bật mặc định bật 1A (EV=14/29/41/55/68)
+EventKind,3,Seasonal,Sự kiện theo mùa (mặc định tắt 1A; bật qua CSV hoặc GMTool)
+EventKind,4,Collab,Sự kiện hợp tác Collab (EV=11/22)
+EventKind,5,Rerun,Sự kiện bản cũ / rerun trùng lặp (mặc định tắt 1A)
+EventKind,6,Advent,Đột kích Giáng Lâm Area 90 (EV=1001..1019)
+EventKind,7,MirrorStory,Cốt truyện Thế giới Gương (EV=28; khóa bởi HardModeUnlockChapter=31)
+BannerCategory,1,Home,Banner màn hình chính Học viện (HomeEnter.BNRS)
+BannerCategory,2,Gacha,Banner Gacha
+BannerCategory,3,EventList,Banner danh sách Sự kiện (QuestEventList)
+BannerCategory,4,GateMap,Banner nút Sự kiện trên WorldMap (Area 90)
+BannerAttributeType,1,Event,ATTRS liên kết mở EventID
+BannerAttributeType,2,Gacha,ATTRS liên kết mở GachaDF
+BannerAttributeType,3,Area,ATTRS liên kết mở AreaID (vd 90 降臨バトル)
+RankingType,1,Event,Xếp hạng sự kiện
+RankingType,2,Challenge,Xếp hạng thử thách
+RankingType,3,Advent,Xếp hạng Đột kích Giáng Lâm (降臨バトル)
+RankingState,1,Coming,Sắp mở
+RankingState,2,Active,Đang diễn ra (mở nút và nhận điểm SCR)
+RankingState,3,Totalizing,Đang tổng kết
+RankingState,4,Ended,Đã kết thúc
+WealthDF,44,FlowerFairyTicket,花の妖精挑戦チケット (EV=14)
+WealthDF,75,ApQuestTicket,APクエストチケット (EV=42)
+WealthDF,76,BresailEmblem,ブレセイルエンブレム (Shop tab 12)
+WealthDF,77,RankingEntryApr,４月ランキング参加券 (EV=41)
+WealthDF,78,RankingTicket,ランキング討伐挑戦チケット (EV=41+)
+WealthDF,92,FashionMedal,ファッションメダル (Shop tab 12)
+WealthDF,103,TerrorMedal,テラーメダル (Shop tab 12)
+WealthDF,109,BattleMedal,バトルメダル (Shop tab 12)
+WealthDF,116,EmperorMedal,エンペラーメダル (Shop tab 12)
+WealthDF,122,EntaMedal,エンタメダル (Shop tab 12)

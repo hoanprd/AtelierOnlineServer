@@ -320,7 +320,7 @@ public class HomeEnterData
     [Key(6)] public List<ShopBannerData>? BNRS { get; set; }
     [Key(7)] public HomeGachaBadgeInfo? GB { get; set; }
     [Key(8)] public object? GACHA_RESULT { get; set; }
-    [Key(9)] public object? MMRI { get; set; }
+    [Key(9)] public MiniRankingInfoData? MMRI { get; set; }
     [Key(10)] public DegreeInfoData? TTL { get; set; }
 }
 

@@ -306,6 +306,9 @@ public sealed partial class PlayerStateService
             }
         }
 
+        // 7. Scheduled Events (GROUP = Event, EV != 28; driven by EventSchedule.csv + GMTool runtime overrides)
+        ReconcileEventQuestsLocked(s, catalog, policy, byDf, delta, UpsertQuest, PruneIfLockedOrderable);
+
         return delta;
     }
 
@@ -316,10 +319,23 @@ public sealed partial class PlayerStateService
         return Config.QuestEnemySpawns.Any(sp => sp.QuestDf == m.Df && sp.OnlyOnlineInOg);
     }
 
-    private bool IsRepeatableQuestLocked(int questDf) =>
-        (questDf >= 800028988 && questDf <= 800028998)
-        || (questDf >= 850001000 && questDf < 860000000)
-        || Config.CommissionPool.Any(c => c.QuestDf == questDf && c.Repeatable && c.Enabled);
+    private bool IsRepeatableQuestLocked(int questDf)
+    {
+        if ((questDf >= 800028988 && questDf <= 800028998)
+            || (questDf >= 850001000 && questDf < 860000000)
+            || Config.CommissionPool.Any(c => c.QuestDf == questDf && c.Repeatable && c.Enabled))
+        {
+            return true;
+        }
+        if (GetMasterQuestCatalog().QuestsByDf.TryGetValue(questDf, out var m)
+            && m.Group == (int)AoQuestGroup.Event
+            && m.Event != 28
+            && m.Categ is (int)AoQuestCategory.EventNormal or (int)AoQuestCategory.EventExtra)
+        {
+            return true;
+        }
+        return false;
+    }
 
     private int GetQuestGroupLocked(int questDf)
     {
@@ -463,6 +479,11 @@ public sealed partial class PlayerStateService
                 s.ExamLastAttemptJst ??= [];
                 s.ExamLastAttemptJst[q.DF] = DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
             }
+            if (master is { Group: (int)AoQuestGroup.Event, Event: 14, Categ: (int)AoQuestCategory.EventExtra })
+            {
+                s.EventQuestLastClearedJst ??= [];
+                s.EventQuestLastClearedJst[q.DF] = CurrentJstDateTime().ToString("yyyy-MM-dd");
+            }
 
             if (q.TYPE is (int)AoQuestType.Delivery or (int)AoQuestType.TalkDelivery)
             {
@@ -511,11 +532,16 @@ public sealed partial class PlayerStateService
 
             if (isRepeatable)
             {
+                var todayJst = CurrentJstDateTime().ToString("yyyy-MM-dd");
                 var examCooldown = q.CATEG == (int)AoQuestCategory.SubExtra
                     && s.ExamLastAttemptJst is not null
                     && s.ExamLastAttemptJst.TryGetValue(q.DF, out var exDay)
-                    && exDay == DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd");
-                q.STT = examCooldown ? (int)AoQuestState.Impossible : (int)AoQuestState.Orderable;
+                    && exDay == todayJst;
+                var evDailyCooldown = master is { Group: (int)AoQuestGroup.Event, Event: 14, Categ: (int)AoQuestCategory.EventExtra }
+                    && s.EventQuestLastClearedJst is not null
+                    && s.EventQuestLastClearedJst.TryGetValue(q.DF, out var evDay)
+                    && evDay == todayJst;
+                q.STT = (examCooldown || evDailyCooldown) ? (int)AoQuestState.Impossible : (int)AoQuestState.Orderable;
                 q.STP = (int)AoQuestStep.BeforeOrder;
                 q.CLR = 0;
                 q.CC = cc;

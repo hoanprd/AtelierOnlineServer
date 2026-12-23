@@ -369,7 +369,7 @@ public sealed partial class PlayerStateService
 
             var questSpawn = ResolveQuestEnemySpawn(areaId, battleSpotNo, leadDf, activeDungeonId);
             var zone = !isDungeon ? FindMatchingEnemyZone(areaId, battleSpotNo, leadDf) : null;
-            var forceSolo = areaId == 99
+            var forceSolo = areaId is 99 or 90
                 || (questSpawn is { WaveCount: <= 1 })
                 || (questSpawn is null && leadMaster is not null && (leadMaster.IsBoss || leadMaster.Size >= 2))
                 || leadDf is 3112 or 1003112
@@ -704,6 +704,7 @@ public sealed partial class PlayerStateService
                 if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
             }
 
+            var mrs = ProcessBattleScoreLocked(s, req?.SCR, areaId, killedEnemies);
             UnlockRecipesForObtainedItemsLocked(s, addedItems.Concat(questRewardAdded).Select(i => i.DF));
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
@@ -719,7 +720,7 @@ public sealed partial class PlayerStateService
                 ENS_UP = spotNo > 0 ? [new BattleFinishEnemySpotData { NO = spotNo, RP = string.Empty, KILL = 1 }] : [],
                 QST = new BattleFinishUpdateQuestData { ACH = [.. achieves] },
                 SKL = sklEffects,
-                MRS = new BattleFinishMiniRankingScoreData()
+                MRS = mrs
             };
             return (data, MakeInvAdd([.. addedItems]), (anyPartyChanged || questRewardAdded.Count > 0) ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
         }

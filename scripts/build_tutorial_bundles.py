@@ -1883,52 +1883,23 @@ def build_spawnlist_01_001(
     out_dir: Path,
     manifest: dict[str, dict],
 ) -> None:
-    """Overrides Area 1 SpawnList in CustomBundles/ removing Event Dungeon 10002 lines (10012..10014)."""
-    tpl_path = cache_dir / md5_hex("Game/Field/MapArea/Data/spawnlist_01_001.dat")
-    if not tpl_path.exists():
-        raise FileNotFoundError(f"Missing SpawnList_01_001 bundle: {tpl_path}")
+    """Retires legacy Phase-1 override so AoAssetStore serves original JP PC Caches spawnlist_01_001.dat.
 
+    In Phase 4, Event Dungeon 10002 (花の妖精郷) is enabled and gated server-side by DungeonConfig.csv
+    (UnlockQuestDF=800014006), so lines 10012..10014 (Dungeonenter_10002 + Fairy Ring FX) must stay intact.
+    """
     vl_path = "Game/Field/MapArea/Data/spawnlist_01_001"
     rel_dat = f"{vl_path}.dat"
-    lower_dat = rel_dat.lower()
-    out_name = md5_hex(rel_dat)
-
-    env = UnityPy.load(tpl_path.read_bytes())
-    removed = 0
-    for obj in env.objects:
-        if obj.type.name == "TextAsset":
-            d = obj.read()
-            lines = d.m_Script.splitlines(keepends=True)
-            kept = []
-            for ln in lines:
-                if "Dungeonenter_10002" in ln or ln.startswith(("10012,", "10013,", "10014,")):
-                    removed += 1
-                    continue
-                kept.append(ln)
-            assert removed == 3, f"Expected to remove 3 Dungeonenter_10002 lines, removed {removed}"
-            d.m_Script = "".join(kept)
-            d.save()
-        elif obj.type.name == "AssetBundle":
-            ab = obj.read_typetree()
-            ab["m_Name"] = lower_dat
-            ab["m_AssetBundleName"] = lower_dat
-            ab["m_Container"] = [
-                ["assets/assetbundles/game/field/maparea/data/spawnlist_01_001.txt", pair[1]]
-                for pair in ab["m_Container"]
-            ]
-            obj.save_typetree(ab)
-
-    rename_single_cab(env, lower_dat)
-    out_bytes = env.file.save(packer="lz4")
-    (out_dir / out_name).write_bytes(out_bytes)
-    manifest[vl_path] = {
-        "md5File": out_name,
-        "contentHash": md5_hex(out_bytes),
-        "size": len(out_bytes),
-        "timing": 0,
-        "required": 0,
-    }
-    print(f"  SpawnList_01_001.dat built: removed {removed} Dungeonenter_10002 lines")
+    out_path = out_dir / md5_hex(rel_dat)
+    removed_manifest = manifest.pop(vl_path, None) is not None
+    removed_file = False
+    if out_path.exists():
+        out_path.unlink()
+        removed_file = True
+    print(
+        f"  SpawnList_01_001.dat override retired (manifest={removed_manifest}, file={removed_file}); "
+        "AoAssetStore will serve authentic JP PC Caches spawnlist_01_001.dat (10012..10014 intact)."
+    )
 
 
 def build_spawnlist_jp_bundles(

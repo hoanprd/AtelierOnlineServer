@@ -37,6 +37,14 @@ public static class AuthAndHomeEndpoints
         app.MapGet("/webview/{**path}", (string? path) =>
             Results.Content($"<html><body><h3>Atelier Online Local Server</h3><p>WebView: {path}</p></body></html>", "text/html"));
 
+        // Generated JP Event Banner endpoint (consumed by native UIBanner.Regist(http://...))
+        app.MapGet("/banners/{fileName}", (string fileName) =>
+        {
+            var fullPath = stateSvc.ResolveBannerFilePath(fileName);
+            if (fullPath is null) return Results.NotFound();
+            return Results.File(fullPath, "image/png");
+        });
+
         // Local Asset / VersionHeader / VersionList / CustomBundles / Cache CDN endpoint
         app.MapGet("/assets/{**assetPath}", (HttpRequest req, string assetPath) =>
         {
@@ -387,8 +395,9 @@ public static class AuthAndHomeEndpoints
                     EXP_COEF = new FormulaData { G = g.HomeExpCoefG, M = g.HomeExpCoefM, R = g.HomeExpCoefR, B = g.HomeExpCoefB },
                     LV_LIMIT = new HomeLevelLimit { MIN_LV = g.HomeLvLimitMin, MAX_LV = g.HomeLvLimitMax },
                     LOGIN_BONUS = loginBonus,
-                    BNRS = [],
+                    BNRS = stateSvc.BuildHomeBanners(AoEndpointContext.BaseOrigin(req)),
                     GB = new HomeGachaBadgeInfo { IS_UPDT = 0, GI = new Dictionary<string, List<object>>() },
+                    MMRI = stateSvc.BuildMiniRankingInfo(account),
                     TTL = equippedTitle
                 }
             };
@@ -475,16 +484,20 @@ public static class AuthAndHomeEndpoints
         app.MapPost("/aoserver/nat/api/com/banner/Info", async (HttpRequest req) =>
         {
             ctx.Log($"\n[API] POST {req.Path}");
-            var (sesBytes, _, _) = await ctx.ParseAoRequestAsync(req);
+            var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
+            var parsed = AoEndpointContext.TryDeserialize<BannerInfoRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
+            var category = parsed?.category ?? 0;
+            var banners = stateSvc.BuildBannerInfo(category, AoEndpointContext.BaseOrigin(req));
+            ctx.Log($"    [RESP] BannerInfo (cat={category}) -> count={banners.bannerList.Count}");
             return AoEndpointContext.MsgPackResult(new BannerInfoResponse
             {
                 ERR = 0,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
-                API = stateSvc.BuildBannerInfo()
+                API = banners
             });
         });
 
@@ -633,7 +646,40 @@ public static class AuthAndHomeEndpoints
                 customBundleCount = assetStore.CustomBundleCount
             });
         });
+
+        // 24) GMTool Event Scheduler Runtime Controls
+        app.MapGet("/admin/events", () => Results.Json(stateSvc.GetEventStatusSnapshot()));
+
+        app.MapPost("/admin/events/toggle", async (HttpRequest req) =>
+        {
+            var body = await req.ReadFromJsonAsync<AdminEventToggleRequest>();
+            if (body is null || body.EventId <= 0)
+                return Results.BadRequest(new { ok = false, message = "eventId (>0) is required." });
+            var (ok, msg) = stateSvc.SetEventEnabled(body.EventId, body.Enabled, body.PersistCsv);
+            ctx.Log($"\n[ADMIN] EventToggle ({body.EventId}={body.Enabled}, persist={body.PersistCsv}) -> {msg}");
+            return ok ? Results.Json(new { ok, message = msg }) : Results.BadRequest(new { ok, message = msg });
+        });
+
+        app.MapPost("/admin/events/advent", async (HttpRequest req) =>
+        {
+            var body = await req.ReadFromJsonAsync<AdminAdventSwitchRequest>();
+            if (body is null || body.EventId <= 0)
+                return Results.BadRequest(new { ok = false, message = "eventId (1001..1019) is required." });
+            var (ok, msg) = stateSvc.SetActiveAdventSeason(body.EventId, body.PersistCsv);
+            ctx.Log($"\n[ADMIN] AdventSwitch ({body.EventId}, persist={body.PersistCsv}) -> {msg}");
+            return ok ? Results.Json(new { ok, message = msg }) : Results.BadRequest(new { ok, message = msg });
+        });
+
+        app.MapPost("/admin/events/reset-overrides", () =>
+        {
+            stateSvc.ResetEventOverrides();
+            ctx.Log("\n[ADMIN] Event runtime overrides cleared.");
+            return Results.Json(new { ok = true, message = "Event runtime overrides cleared." });
+        });
     }
+
+    private sealed record AdminEventToggleRequest(int EventId, bool Enabled, bool PersistCsv = false);
+    private sealed record AdminAdventSwitchRequest(int EventId, bool PersistCsv = false);
 
     public static void MapCatchAllEndpoint(WebApplication app, AoEndpointContext ctx)
     {

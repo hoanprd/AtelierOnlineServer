@@ -115,3 +115,6 @@ Economy,BattleReviveColeCost,Số Cole (DF=1) tiêu tốn khi hồi sinh bằng 
 Economy,FairyPickTicketCost,Số Vé Tiên (DF=3) tiêu tốn mỗi lượt nhờ Tiên thu thập (chuẩn OG = 1),1
 Economy,RestoreEtherMultiplier,Hệ số nhân lượng Ether hoàn nguyên (還元) so với item.json RST.MN (chuẩn OG = 1.0),1.0
 Profile,ProfileCommentMaxLength,Độ dài tối đa của slogan / lời nhắn hồ sơ (com/profile/Comment),60
+Event,EventDefaultTimeLimitJst,Giới hạn thời gian TL mặc định cho quest sự kiện (để trống = không hiển thị đếm ngược trên thanh quest),
+Event,EnableHomeEventBanners,Hiển thị banner sự kiện trên màn hình chính Học viện (HomeEnter.BNRS),1
+Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),1

@@ -499,6 +499,19 @@ public sealed partial class PlayerStateService
     {
         // Shared Flow 2 prefab reuses POS=4001 on 1F (e.g. 20001 1F); keep 4001 gated to 5F so players don't skip floors.
         if (prefabPos == 4001 && floorNo != 5) return false;
+        // EV=14 (Flower Fairies) Dungeon 10002 places 800014000_QuestArea on every floor prefab;
+        // gate strictly by OG quest floor: 800014007->1F, 800014009->3F, 800014012->5F.
+        if (dungeonId == 10002 && prefabPos == 800014000)
+        {
+            var expectedQuest = floorNo switch
+            {
+                1 => 800014007,
+                3 => 800014009,
+                5 => 800014012,
+                _ => 0
+            };
+            return expectedQuest > 0 && s.Quests.Any(q => q.DF == expectedQuest && q.STT == (int)AoQuestState.Ordering);
+        }
         return s.Quests
             .Where(q => q.STT == (int)AoQuestState.Ordering && q.ARA is { Length: > 0 })
             .Any(q => q.ARA!.Any(a => a.NOW < a.BDR
@@ -622,9 +635,12 @@ public sealed partial class PlayerStateService
                     }
                     else if (e.POS >= 100_000_000)
                     {
-                        // Quest boss: spawn ONLY while matching quest is Ordering
+                        // Quest boss: spawn ONLY while matching quest is Ordering and (if configured) on the right floor.
                         if (!activeQuestDfs.Contains(e.POS)) continue;
-                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == e.POS || x.EnemyDf == e.POS);
+                        var qSp = Config.QuestEnemySpawns.FirstOrDefault(x =>
+                            x.DungeonId == did && (x.QuestDf == e.POS || x.SpotPosId == e.POS || x.EnemyDf == e.POS))
+                            ?? Config.QuestEnemySpawns.FirstOrDefault(x => x.QuestDf == e.POS || x.EnemyDf == e.POS);
+                        if (qSp is { DungeonFloor: > 0 } && qSp.DungeonFloor != flr) continue;
                         var qDf = qSp?.EnemyDf ?? e.POS;
                         var qLv = qSp is { Level: > 0 } ? qSp.Level : normalLv;
                         ens.Add(new EnemySpotData { NO = idx++, POS = e.POS, DF = qDf, LV = qLv, RP = string.Empty });

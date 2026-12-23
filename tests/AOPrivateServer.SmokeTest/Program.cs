@@ -51,6 +51,7 @@ internal static class Program
         await RunPhase3FullWorldAndMirrorTestsAsync();
         await RunPhase3AcceptanceAuditSuiteAsync();
         await RunPhase3BattleAndDropAuditSuiteAsync();
+        await RunPhase4EventAndRankingSuiteAsync();
 
         sw.Stop();
         Console.WriteLine("------------------------------------------------------------");
@@ -1247,7 +1248,7 @@ internal static class Program
         var snap = store.Current;
         Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
             enumTable.Rows.Count >= 100
-            && snap.LoadedTableCount == 44
+            && snap.LoadedTableCount == 47
             && snap.DungeonAnchorAliases.Count == 10
             && snap.QuestOverrides.Count == 6
             && snap.AreaUnlockRules.Count >= 12
@@ -1256,7 +1257,7 @@ internal static class Program
             && snap.EquipEnhanceFeeds.Count == 13
             && !snap.CharacterGrowth.UnlockFoodTutorialEarly
             && snap.Dungeons.TryGetValue(10001, out var d10001Cfg) && d10001Cfg.Enabled && d10001Cfg.UnlockQuestDf == 100004003
-            && snap.Dungeons.TryGetValue(10002, out var d10002Cfg) && !d10002Cfg.Enabled
+            && snap.Dungeons.TryGetValue(10002, out var d10002Cfg) && d10002Cfg.Enabled && d10002Cfg.UnlockQuestDf == 800014006
             && snap.Villages.Count == 8
             && snap.DungeonFloorRules.Count >= 10
             && snap.EnemyDropPools.Any(r => r.ForceRareChest)
@@ -1275,9 +1276,12 @@ internal static class Program
             && snap.QuestChapterPolicy.HardModeUnlockChapter == 31
             && snap.Global.TreasureMaxSlots == 3
             && snap.DailyMissionCatalog.Count == 42
-            && snap.TreasureHuntCatalog.Count == 19
-            && snap.TreasureHuntCatalog.Count(h => h.Enabled) == 9
-            && snap.TreasureHuntCatalog.Count(h => h.IsEvent && !h.Enabled) == 10
+            && snap.TreasureHuntCatalog.Count == 29
+            && snap.TreasureHuntCatalog.Count(h => !h.IsEvent && h.Enabled) == 9
+            && snap.TreasureHuntCatalog.Count(h => h.IsEvent && h.EventId > 0) == 20
+            && snap.EventSchedules.Count == 89
+            && snap.AdventSeasons.Count == 19
+            && snap.RankingRewards.Count == 17
             && snap.Global.RecipeUnlockMode == AoRecipeUnlockMode.AllMaterials
             && snap.StarterRecipes.Count == 3
             && snap.DegreeMissionRules.Count >= 74
@@ -2107,11 +2111,11 @@ internal static class Program
             var hStatusFinal = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
 
             var sumIds = (hSummary.API?.SUMMARY ?? []).Select(h => h.HUNTID).ToHashSet();
-            Check("5C Treasure Hunt 6 APIs: 3 non-null slots, 9 OG routes (no 1001..1010), JCND/HRT, Immediate w/ DF=55, Running->Retire->Idle",
+            Check("5C Treasure Hunt 6 APIs: 3 non-null slots, 19 default routes (9 OG + 10 EV=68, no EV=48), JCND/HRT, Immediate w/ DF=55, Running->Retire->Idle",
                 hStatus0.ERR == 0 && (hStatus0.API?.STS.Count ?? 0) == 3
                 && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0)
-                && (hSummary.API?.SUMMARY.Count ?? 0) == 9
-                && !sumIds.Contains(1001) && sumIds.Contains(101) && sumIds.Contains(303)
+                && (hSummary.API?.SUMMARY.Count ?? 0) == 19
+                && sumIds.Contains(101) && sumIds.Contains(303) && sumIds.Contains(1001) && !sumIds.Contains(1011)
                 && (hChoose1.API?.HUNT.JCND.Any(c => c.ESS == 1 && c.ACVBNS == 1) ?? false)
                 && hChoose1.API?.HUNT.HRT.Sum(x => x.RATE) == 10000
                 && hStartImm.ERR == 0 && hStartImm.API?.RSLT is { SCS: >= 1 and <= 3 }
@@ -5305,13 +5309,13 @@ internal static class Program
 
             // 12E: Cross-system regression (Debug/GĐ4 areas & dungeons still blocked, mirror_clone HTTP 200, CatchAll==0)
             var dbgAreaBlocked = true;
-            foreach (var id in new[] { 4, 8, 9, 90 })
+            foreach (var id in new[] { 4, 8, 9 })
             {
                 var r = await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { DF = id });
                 if (r.ERR == 0) dbgAreaBlocked = false;
             }
             var dbgDngBlocked = true;
-            foreach (var id in new[] { 1, 10002, 20002, 20003, 40001, 40002, 9990001 })
+            foreach (var id in new[] { 1, 20002, 20003, 40001, 40002, 9990001 })
             {
                 var r = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", ses, new DungeonIdRequest { DF = id });
                 if (r.ERR == 0) dbgDngBlocked = false;
@@ -5343,8 +5347,8 @@ internal static class Program
                 }
             }
             var totalDngEnabled = ctx.ConfigStore.Current.Dungeons.Values.Count(d => d.Enabled);
-            Check("12E Regression: Debug areas(4/8/9/90) & debug/GĐ4 dungeons(1/10002/20002/20003/40001/40002/9990001) blocked, 10 mirror clones resolve via CustomBundles, CatchAll==0",
-                dbgAreaBlocked && dbgDngBlocked && cloneHttpOk && ctx.CatchAllCount == 0 && totalDngEnabled == 29,
+            Check("12E Regression: Debug areas(4/8/9) & debug dungeons(1/20002/20003/40001/40002/9990001) blocked, 10 mirror clones resolve via CustomBundles, CatchAll==0",
+                dbgAreaBlocked && dbgDngBlocked && cloneHttpOk && ctx.CatchAllCount == 0 && totalDngEnabled == 30,
                 $"dbgA={dbgAreaBlocked}, dbgD={dbgDngBlocked}, clones={cloneHttpOk}{(cloneMiss.Count > 0 ? $"[{string.Join(",", cloneMiss)}]" : "")}, dngEn={totalDngEnabled}, catchAll={ctx.CatchAllCount}");
 
             // 12F: Dungeon multi-enemy waves (no small-POS QuestEnemySpawn collision), companion purity (no 401 in 100001),
@@ -6383,6 +6387,225 @@ internal static class Program
         {
             SqliteConnection.ClearAllPools();
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task RunPhase4EventAndRankingSuiteAsync()
+    {
+        Console.WriteLine("\n--- Suite 15: Phase 4 Event Scheduler, Banners, EV=14 & Dungeon 10002 ---");
+        var tempDb = Path.Combine(Path.GetTempPath(), $"ao_smoke_p4_{Guid.NewGuid():N}.db");
+        var (app, ctx, baseUrl, _) = await StartTestServerAsync(tempDb);
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        try
+        {
+            // Fresh New Game: zero GROUP==4 event quests before clearing 100001001
+            var create = await PostAoAsync<TitleUserCreateResponse>(http, baseUrl, "/aoserver/nat/api/title/user/Create", new SessionData { CV = 31503 }, new CreateUserRequest { GUID = "p4-smoke-guid", PLAT = 2, CV = 31503 });
+            var ses = new SessionData { ID = (int)create.API!.USER.ID, CNT = create.SES!.CNT, CV = 31503 };
+            await PostAoAsync<SalonChooseResponse>(http, baseUrl, "/aoserver/nat/api/home/salon/Choose", ses, new SalonChooseRequest { DF = 1, MAKE = new AppearanceInfoData { NAME = "EventTest", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 } });
+            var ngHome = await PostAoAsync<HomeEnterResponse>(http, baseUrl, "/aoserver/nat/api/home/Enter", ses, null);
+            var ngQuests = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses, null);
+            var ngEvCount = (ngQuests.API?.LIST ?? []).Count(q => q.DF >= 600000000 && q.DF < 850000000);
+            var ngArea90 = await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { DF = 90 });
+            Check("15A-1 New Game has 0 event quests, Area 90 locked, MMRI=null before Ch.1 clear",
+                ngEvCount == 0 && ngArea90.ERR != 0 && ngHome.API?.MMRI is null,
+                $"ngEvCount={ngEvCount}, a90={ngArea90.ERR}, mmriNull={ngHome.API?.MMRI is null}");
+
+            // Complete Ch.1 (100001001) + grant test wealth + enter home
+            var acc = ctx.Db.GetOrCreateByGuid("p4-smoke-guid", "EventTest", 2);
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 1 });
+            var postCh1Home = await PostAoAsync<HomeEnterResponse>(http, baseUrl, "/aoserver/nat/api/home/Enter", ses, null);
+            var postCh1Q = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses, null);
+            var qList = postCh1Q.API?.LIST ?? [];
+            var hasEv14Start = qList.Any(q => q.DF == 800014001 && q.STT == (int)AoQuestState.Orderable);
+            var hasEv14Locked002 = qList.Any(q => q.DF == 800014002 && q.STT == (int)AoQuestState.Orderable);
+            var homeBnrOk = (postCh1Home.API?.BNRS?.Count ?? 0) >= 5;
+            var bnrCat3 = await PostAoAsync<BannerInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/banner/Info", ses, new BannerInfoRequest { category = (int)AoBannerCategory.EventList });
+            var hasEv14Banner = (bnrCat3.API?.bannerList ?? []).Any(b => b.ATTRS is { Length: > 0 } && b.ATTRS[0].TYPE == 1 && b.ATTRS[0].ID == 14 && b.IMG.EndsWith("/banners/banner_ev_14.png"));
+            var pngResp = await http.GetAsync($"{baseUrl}/banners/banner_ev_14.png");
+            var pngBytes = await pngResp.Content.ReadAsByteArrayAsync();
+            var travResp = await http.GetAsync($"{baseUrl}/banners/..%2Fappsettings.json");
+            Check("15A-2 Post-Ch.1 banners (Home BNRS, cat=3 EventList, HTTP 200 PNG, traversal 404)",
+                hasEv14Start && !hasEv14Locked002 && homeBnrOk && hasEv14Banner
+                && pngResp.StatusCode == System.Net.HttpStatusCode.OK && pngBytes.Length > 1000
+                && pngResp.Content.Headers.ContentType?.MediaType == "image/png"
+                && travResp.StatusCode == System.Net.HttpStatusCode.NotFound,
+                $"ev14={hasEv14Start}, no002={(!hasEv14Locked002)}, bnrs={postCh1Home.API?.BNRS?.Count}, cat3={bnrCat3.API?.bannerList.Count}, png={pngResp.StatusCode}/{pngBytes.Length}B, trav={travResp.StatusCode}");
+
+            // Walk full EV=14 chain: 001 -> 002 (branch 026!) -> 003..005 (recruits 3012) -> 006 (unlocks Dungeon 10002) -> 007..013 (recruits 3013) -> unlocks 014..020
+            var d10002Pre = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", ses, new DungeonIdRequest { DF = 10002 });
+            ctx.StateSvc.StartQuest(acc, 800014001, 0);
+            ctx.StateSvc.AchieveQuest(acc, 800014001);
+            ctx.StateSvc.AchieveQuest(acc, 800014002);
+            var qAfter002 = ctx.StateSvc.GetQuestSummary(acc).LIST;
+            var branch026Ok = qAfter002.Any(q => q.DF == 800014026 && q.STT == (int)AoQuestState.Orderable);
+            foreach (var qdf in new[] { 800014003, 800014004, 800014005 })
+            {
+                ctx.StateSvc.StartQuest(acc, qdf, 0);
+                ctx.StateSvc.AchieveQuest(acc, qdf);
+            }
+            var has3012 = ctx.StateSvc.GetParty(acc).MMB?.Any(m => m.DF == 3012) == true;
+            // Start 800014006 -> Dungeon 10002 unlocks!
+            ctx.StateSvc.StartQuest(acc, 800014006, 0);
+            var d10002Open = await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", ses, new DungeonIdRequest { DF = 10002 });
+            ctx.StateSvc.AchieveQuest(acc, 800014006);
+
+            // Floor-gated QuestArea 800014000 (1F=007, 3F=009, 5F=012)
+            ctx.StateSvc.StartQuest(acc, 800014007, 0);
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                new DungeonFloorCreateRequest { DF = 10002, NO = 1, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = 800014000, CNT = 1 }], ENS = [new DungeonPosCountData { POS = 800014008, CNT = 1 }, new DungeonPosCountData { POS = 800014010, CNT = 1 }] } });
+            var f1Enter = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10002, NO = 1 });
+            var f1QaOn = f1Enter.API?.DGN?.GIM?.Any(g => g.POS == 800014000 && g.STA == 0) == true;
+            await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
+                new DungeonFloorCreateRequest { DF = 10002, NO = 3, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = 800014000, CNT = 1 }], ENS = [new DungeonPosCountData { POS = 800014008, CNT = 1 }, new DungeonPosCountData { POS = 800014010, CNT = 1 }] } });
+            var f3EnterDuring007 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10002, NO = 3 });
+            var f3QaOffDuring007 = f3EnterDuring007.API?.DGN?.GIM?.All(g => g.POS != 800014000 || g.STA == 1) == true;
+
+            foreach (var qdf in new[] { 800014007, 800014008, 800014009, 800014010, 800014011, 800014012, 800014013 })
+            {
+                ctx.StateSvc.StartQuest(acc, qdf, 0);
+                ctx.StateSvc.AchieveQuest(acc, qdf);
+            }
+            var has3013 = ctx.StateSvc.GetParty(acc).MMB?.Any(m => m.DF == 3013) == true;
+            var qAfter013 = ctx.StateSvc.GetQuestSummary(acc).LIST;
+            var sub014Open = qAfter013.Any(q => q.DF == 800014014 && q.STT == (int)AoQuestState.Orderable);
+            var sub016Open = qAfter013.Any(q => q.DF == 800014016 && q.STT == (int)AoQuestState.Orderable);
+            // Daily cooldown on 800014014
+            ctx.StateSvc.StartQuest(acc, 800014014, 0);
+            ctx.StateSvc.AchieveQuest(acc, 800014014);
+            var q014After = ctx.StateSvc.GetQuest(acc, 800014014);
+            Check("15A-3 EV=14 chain (001->002+026->3012->10002 gate->1F/3F QA->3013->014..020 + 014 daily CD)",
+                d10002Pre.ERR != 0 && branch026Ok && has3012 && d10002Open.ERR == 0
+                && f1QaOn && f3QaOffDuring007 && has3013 && sub014Open && sub016Open && q014After.STT == (int)AoQuestState.Impossible,
+                $"preLock={d10002Pre.ERR}, b026={branch026Ok}, 3012={has3012}, open={d10002Open.ERR}, f1={f1QaOn}, f3Off={f3QaOffDuring007}, 3013={has3013}, cd014={q014After.STT}");
+
+            // Shop tabs 6 & 8 + GMTool /admin/events/toggle hiding EV=14 banner & Shop tab 6
+            var shopPre = ctx.StateSvc.GetShopComInfo(acc);
+            var tab6Pre = shopPre.CTG.FirstOrDefault(c => c.NO == 6)?.LIST?.Length ?? 0;
+            var tab8Pre = shopPre.CTG.FirstOrDefault(c => c.NO == 8)?.LIST?.Length ?? 0;
+            var adminGet = await http.GetStringAsync($"{baseUrl}/admin/events");
+            var toggleOff = await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":14,\"enabled\":false,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
+            var shopOff = ctx.StateSvc.GetShopComInfo(acc);
+            var tab6Off = shopOff.CTG.FirstOrDefault(c => c.NO == 6)?.LIST?.Length ?? 0;
+            var bnrOff = await PostAoAsync<BannerInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/banner/Info", ses, new BannerInfoRequest { category = (int)AoBannerCategory.EventList });
+            var ev14BnrHidden = !(bnrOff.API?.bannerList ?? []).Any(b => b.ATTRS is { Length: > 0 } && b.ATTRS[0].ID == 14);
+            var resetResp = await http.PostAsync($"{baseUrl}/admin/events/reset-overrides", new StringContent("{}", Encoding.UTF8, "application/json"));
+            var tab6Restored = ctx.StateSvc.GetShopComInfo(acc).CTG.FirstOrDefault(c => c.NO == 6)?.LIST?.Length ?? 0;
+            Check("15A-4 Shop tabs 6/8 + GMTool /admin/events toggle hides EV=14 banner & tab 6 + reset restores",
+                tab6Pre >= 6 && tab8Pre >= 6 && adminGet.Contains("\"totalEvents\":89")
+                && toggleOff.IsSuccessStatusCode && tab6Off == 0 && ev14BnrHidden
+                && resetResp.IsSuccessStatusCode && tab6Restored == tab6Pre && ctx.CatchAllCount == 0,
+                $"t6={tab6Pre}->{tab6Off}->{tab6Restored}, t8={tab8Pre}, bnrHidden={ev14BnrHidden}, catchAll={ctx.CatchAllCount}");
+
+            // --- 15B: Advent Battle (Area 90) & Offline Ranking (6 APIs + MMRI/MRS + Shop tab 11 + Season switch) ---
+            var postCh1Mmri = (await PostAoAsync<HomeEnterResponse>(http, baseUrl, "/aoserver/nat/api/home/Enter", ses, null)).API?.MMRI;
+            var bnrCat4 = await PostAoAsync<BannerInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/banner/Info", ses, new BannerInfoRequest { category = (int)AoBannerCategory.GateMap });
+            var hasArea90GateBnr = (bnrCat4.API?.bannerList ?? []).Any(b => b.ATTRS is { Length: > 0 } && b.ATTRS[0].TYPE == 3 && b.ATTRS[0].ID == 90);
+            var a90Room = await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", ses, new ExploreRoomCreateRequest { DF = 90 });
+            var a90Enter = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 90 });
+            var a90Ens = a90Enter.API?.ENS ?? [];
+            var noDebugSpawns = !a90Ens.Any(e => e.NO is 1103 or 1503 or 11504 or 10409 or 10306);
+            var hasWindDragon = a90Ens.Any(e => e.DF == 810010001 && e.WEA_FIN == 1 && e.WEA_RAI == 1);
+            var a90Start = await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 810010001 });
+            var a90Solo = (a90Start.API?.ENM?.Length ?? 0) == 1 && a90Start.API!.ENM[0].DF == 810010001;
+            var a90Fin1 = await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                new BattleFinishRequest { BT = 810010001, KD = [new BattleKillEnemyRequest { NO = 1 }], SCR = new BattleScoreRequest { FACTOR = 30001, SCORE = 12500 } });
+            var pntAfter1 = ctx.StateSvc.GetPresentList(acc).LIST ?? [];
+            var medalPntCount1 = pntAfter1.Count(p => p.WTH is { Length: > 0 } && p.WTH[0].DF == 9000);
+            // Second battle with same score must NOT duplicate milestone presents!
+            await PostAoAsync<BattleStartResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Start", ses, new BattleStartRequest { BT = 810010001 });
+            await PostAoAsync<BattleFinishResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/battle/Finish", ses,
+                new BattleFinishRequest { BT = 810010001, KD = [new BattleKillEnemyRequest { NO = 1 }], SCR = new BattleScoreRequest { FACTOR = 30001, SCORE = 12500 } });
+            var medalPntCount2 = (ctx.StateSvc.GetPresentList(acc).LIST ?? []).Count(p => p.WTH is { Length: > 0 } && p.WTH[0].DF == 9000);
+            // Claim presents & buy Shop tab 11 item (ShopDF=1101, 30 medals -> DF=59)
+            ctx.StateSvc.ReceivePresents(acc, []);
+            var buy1101 = ctx.StateSvc.BuyShopComItem(acc, 1101, 1101);
+            var wthAfterBuy = ctx.StateSvc.GetWealth(acc).LIST;
+            var hasTicket59 = (wthAfterBuy?.FirstOrDefault(w => w.DF == 59)?.CHG?.GVN ?? 0) >= 3;
+            // All 6 home/ranking/* endpoints
+            var rSum = await PostAoAsync<RankingSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/Summary", ses, null);
+            var rTop = await PostAoAsync<RankingTopShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/top/Show", ses, new RankingShowRequest { TYPE = 3, CYC = 1 });
+            var rFrd = await PostAoAsync<RankingFriendShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/friend/Show", ses, new RankingShowRequest { TYPE = 3, CYC = 1 });
+            var rTopRew = await PostAoAsync<RankingTopRewardShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/top/reward/Show", ses, new RankingShowRequest { TYPE = 3, CYC = 1 });
+            var rScrRew = await PostAoAsync<RankingScoreRewardShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/score/reward/Show", ses, new RankingShowRequest { TYPE = 3, CYC = 1 });
+            var rParty = await PostAoAsync<RankingPartyInfoShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/party/info/Show", ses, new RankingPartyInfoRequest { TARGET_ID = acc.Id, FACTOR = 30001 });
+            var rPartyNpc = await PostAoAsync<RankingPartyInfoShowResponse>(http, baseUrl, "/aoserver/nat/api/home/ranking/party/info/Show", ses, new RankingPartyInfoRequest { TARGET_ID = 900001, FACTOR = 30001 });
+            // Switch Advent season 1001 -> 1007 via GMTool
+            var swResp = await http.PostAsync($"{baseUrl}/admin/events/advent", new StringContent("{\"eventId\":1007,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
+            var a90AfterSw = await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", ses, new ExploreFieldEnterRequest { DF = 90 });
+            var hasLVol1Boss = (a90AfterSw.API?.ENS ?? []).Any(e => e.DF == 810070001);
+            await http.PostAsync($"{baseUrl}/admin/events/reset-overrides", new StringContent("{}", Encoding.UTF8, "application/json"));
+
+            Check("15B Advent Area 90 + 6 Ranking APIs + MMRI/MRS + Present 9000 no-dup + Shop 11 + season switch 1001->1007",
+                postCh1Mmri is { df: 30001 } && hasArea90GateBnr && a90Room.ERR == 0 && a90Enter.ERR == 0
+                && noDebugSpawns && hasWindDragon && a90Solo
+                && a90Fin1.API?.MRS is { total: 12500, add: 12500 }
+                && medalPntCount1 == 3 && medalPntCount2 == 3 && buy1101.Err == 0 && hasTicket59
+                && rSum.API?.LIST.Count == 1 && rSum.API.LIST[0].FACTOR == 30001
+                && (rTop.API?.LIST.Length ?? 0) >= 8 && rTop.API?.SELF.SCORE == 12500
+                && (rFrd.API?.LIST.Length ?? 0) == 1 && (rTopRew.API?.REW.Length ?? 0) == 4 && (rScrRew.API?.REW_SCORE.Length ?? 0) == 6
+                && (rParty.API?.RANK_PARTY_INFO.Length ?? 0) >= 1 && rPartyNpc.API?.RANK_PARTY_INFO.Length == 1
+                && swResp.IsSuccessStatusCode && hasLVol1Boss && ctx.CatchAllCount == 0,
+                $"mmri={postCh1Mmri?.df}, gateBnr={hasArea90GateBnr}, noDbg={noDebugSpawns}, solo={a90Solo}, mrs={a90Fin1.API?.MRS?.total}, pnt={medalPntCount1}/{medalPntCount2}, buy1101={buy1101.Err}, top={rTop.API?.LIST.Length}, sw1007={hasLVol1Boss}, catchAll={ctx.CatchAllCount}");
+
+            // --- 15C: Treasure Events (1001..1010 EV=68 + 1011..1020 EV=48/57/61/64/52) & runtime toggle ---
+            var thOn = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
+            var hasPerm101 = thOn.Any(h => h.HUNTID == 101);
+            var hasHs1001 = thOn.Any(h => h.HUNTID == 1001) && thOn.Any(h => h.HUNTID == 1010);
+            var ev48HiddenDef = !thOn.Any(h => h.HUNTID == 1011);
+            await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":48,\"enabled\":true,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
+            var th48On = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
+            var hasEv48On = th48On.Any(h => h.HUNTID == 1011) && th48On.Any(h => h.HUNTID == 1012);
+            await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":68,\"enabled\":false,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
+            var th68Off = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
+            var hs68Hidden = !th68Off.Any(h => h.HUNTID == 1001) && th68Off.Any(h => h.HUNTID == 101);
+            await http.PostAsync($"{baseUrl}/admin/events/reset-overrides", new StringContent("{}", Encoding.UTF8, "application/json"));
+            Check("15C Treasure Events (1001..1010 EV=68, 1011..1020 EV=48/57/61/64/52, toggle hides without touching 101..303)",
+                hasPerm101 && hasHs1001 && ev48HiddenDef && hasEv48On && hs68Hidden,
+                $"perm101={hasPerm101}, hs={hasHs1001}, ev48DefOff={ev48HiddenDef}, ev48On={hasEv48On}, hsOff={hs68Hidden}");
+
+            // --- 15D: Shop Tab 10 RequiredEventID gating, no duplicate ShopDF across 1..12, QuestEnemySpawn >= 260 event bosses ---
+            var allShop = ctx.ConfigStore.Current.ShopCatalog;
+            var dupShopDfs = allShop.GroupBy(s => s.ShopDf).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            var shopCatsNow = ctx.StateSvc.GetShopComInfo(acc).CTG;
+            var tab10Def = shopCatsNow.FirstOrDefault(c => c.NO == 10)?.LIST ?? [];
+            var hasGenTickets = tab10Def.Any(x => x.ICON == 30) && tab10Def.Any(x => x.ICON == 52) && tab10Def.Any(x => x.ICON == 53) && tab10Def.Any(x => x.ICON == 81) && tab10Def.Any(x => x.ICON == 83);
+            var ev24HiddenDef = !tab10Def.Any(x => x.ICON == 27);
+            await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":24,\"enabled\":true,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
+            var tab10Ev24 = ctx.StateSvc.GetShopComInfo(acc).CTG.FirstOrDefault(c => c.NO == 10)?.LIST ?? [];
+            var ev24ShownOn = tab10Ev24.Any(x => x.ICON == 27);
+            await http.PostAsync($"{baseUrl}/admin/events/reset-overrides", new StringContent("{}", Encoding.UTF8, "application/json"));
+            var evBossRows = ctx.ConfigStore.Current.QuestEnemySpawns.Count(r => r.QuestDf >= 600000000 && r.QuestDf < 850000000);
+            Check("15D Shop tab 10 tickets/items + RequiredEventID gating + 0 duplicate ShopDF + >=260 event boss spawns",
+                dupShopDfs.Count == 0 && hasGenTickets && ev24HiddenDef && ev24ShownOn && evBossRows >= 260,
+                $"dups={dupShopDfs.Count}, genTkt={hasGenTickets}, ev24={ev24HiddenDef}->{ev24ShownOn}, evSpawns={evBossRows}");
+
+            // --- 15E: Adjacent Cross-System Regression (New Game invariants & DF=1001 HardMode guard post-Ch.1) ---
+            var pInfo = ctx.StateSvc.GetPlayerInfo(acc);
+            var noPremature1001 = !(pInfo.TTLS ?? []).Any(t => t.DF == 1001);
+            var ngAcc = ctx.Db.GetOrCreateByGuid("p4-ng-regress", "RegressNG", 1);
+            var ngStateSnap = ctx.StateSvc.GetHomeSnapshot(ngAcc);
+            var ngRecipes = ctx.StateSvc.GetRecipes(ngAcc).RCP?.Count() ?? 0;
+            var ngBody = ngStateSnap.Inventory.EQU?.Any(i => i.DF == 30029999) == true;
+            var ngCommCount = ngStateSnap.Quests.LIST.Count(q => q.DF is >= 300001001 and <= 300001003);
+            Check("15E Regression: Post-Ch.1 keeps DF=1001 locked until Ch.31; New Game keeps 3 recipes, 3 comms, 30029999",
+                noPremature1001 && ngRecipes == 3 && ngCommCount == 3 && ngBody,
+                $"no1001={noPremature1001}, ngRec={ngRecipes}, ngComm={ngCommCount}, rookie={ngBody}");
+
+            // --- 15F: Adjacent Shop tabs 1..12 populated (except 1..12 enabled), Present ICON=0/9000, Alchemy 10390009, EventSchedule count ---
+            var populatedTabs = shopCatsNow.Where(c => (c.LIST?.Length ?? 0) > 0).Select(c => c.NO).OrderBy(x => x).ToArray();
+            var allTabsOk = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }.All(populatedTabs.Contains);
+            var d10001Ok = (await PostAoAsync<DungeonInfoResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/Info", ses, new DungeonIdRequest { DF = 10001 })).ERR != 0; // still locked before Ch.4!
+            var alcInfo = ctx.StateSvc.GetHomeSnapshot(acc).Alchemy;
+            var hasRecipeCatalog10390009 = ctx.ConfigStore.Current.GatherDropPools.Any(r => r.AreaId == 10002 && r.ItemDf == 10080005);
+            Check("15F Regression: All 12/12 Shop tabs populated, Ch.1 keeps 10001 locked, 10002 gather pool & Alchemy intact, CatchAll==0",
+                allTabsOk && d10001Ok && alcInfo.LV >= 1 && hasRecipeCatalog10390009 && ctx.CatchAllCount == 0,
+                $"tabs=[{string.Join(",", populatedTabs)}], d10001Locked={d10001Ok}, alcLv={alcInfo.LV}, catchAll={ctx.CatchAllCount}");
+        }
+        finally
+        {
+            await app.StopAsync();
+            SqliteConnection.ClearAllPools();
+            try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
         }
     }
 

@@ -343,8 +343,11 @@ public sealed partial class PlayerStateService
         ]
     };
 
+    private bool IsHuntAvailable(TreasureHuntCatalogRow r) =>
+        r.Enabled && (r.EventId <= 0 || IsEventActiveNow(r.EventId));
+
     private TreasureHuntCatalogRow? FindHuntRow(int huntId, bool includeDisabled = false) =>
-        Config.TreasureHuntCatalog.FirstOrDefault(r => r.HuntId == huntId && (includeDisabled || r.Enabled));
+        Config.TreasureHuntCatalog.FirstOrDefault(r => r.HuntId == huntId && (includeDisabled || IsHuntAvailable(r)));
 
     public HuntStatusData BuildHuntStatus(PlayerAccount acc)
     {
@@ -391,7 +394,7 @@ public sealed partial class PlayerStateService
             var idleFid = s.TreasureSlots.FirstOrDefault(sl => sl.Status == (int)AoHuntStatus.Idle)?.Fid ?? 1;
 
             var summary = Config.TreasureHuntCatalog
-                .Where(r => r.Enabled)
+                .Where(IsHuntAvailable)
                 .OrderBy(r => r.IsEvent ? 1 : 0)
                 .ThenBy(r => r.Difficulty)
                 .ThenBy(r => r.HuntId)

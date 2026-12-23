@@ -208,6 +208,42 @@ public sealed partial class PlayerStateService
             }
         }
 
+        if (key == 90)
+        {
+            // Area 90 (降臨バトル): strip debug/test spawns from SpawnList_90_001 and bind the active
+            // Advent season bosses onto anchors 810010001..810010005 with WEA_*=1 (OG file has 00000 mask!).
+            ensList.RemoveAll(e => e.NO is 1103 or 1503 or 11504 or 10409 or 10306 || e.POS is >= 810010001 and <= 810010005);
+            var season = GetActiveAdventSeasonRow();
+            var slots = new List<(int QuestDf, int EnemyDf, int Level)>();
+            var totalBosses = Math.Min(season.BossQuestDfs.Length, season.BossEnemyDfs.Length);
+            for (var i = 0; i < totalBosses; i++)
+            {
+                var lv = i < season.BossLevels.Length ? season.BossLevels[i] : 50;
+                slots.Add((season.BossQuestDfs[i], season.BossEnemyDfs[i], lv));
+            }
+            var orderedSlots = activeQuestDfs.Count > 0
+                ? slots.Where(sl => activeQuestDfs.Contains(sl.QuestDf)).ToList()
+                : [];
+            var toEmit = orderedSlots.Count > 0 ? orderedSlots : slots.Take(5).ToList();
+            for (var i = 0; i < Math.Min(5, toEmit.Count); i++)
+            {
+                var anchor = 810010001 + i;
+                var sl = toEmit[i];
+                ensList.Add(new EnemySpotData
+                {
+                    NO = anchor,
+                    POS = anchor,
+                    OC_00 = 1, OC_02 = 1, OC_04 = 1, OC_06 = 1, OC_08 = 1, OC_10 = 1,
+                    OC_12 = 1, OC_14 = 1, OC_16 = 1, OC_18 = 1, OC_20 = 1, OC_22 = 1,
+                    WEA_FIN = 1, WEA_CLO = 1, WEA_RAI = 1, WEA_SNO = 1, WEA_AFR = 1,
+                    DF = sl.EnemyDf,
+                    LV = Math.Clamp(sl.Level, 1, 99),
+                    RP = string.Empty,
+                    KILL = fs is not null && fs.KilledEnemies.Contains(anchor) ? 1 : 0
+                });
+            }
+        }
+
         return new FieldDataPayload
         {
             SPT = spt,

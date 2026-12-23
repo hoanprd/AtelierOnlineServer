@@ -15,4 +15,4 @@ Gõ // hoặc # để ẩn dòng,Mã AreaID (areaInfo.json / mapInfo.json),Tên 
 ,4,デバッグエリア4,None,0,0,このエリアはまだ解放されていません。,"Debug area (0 quests, bDebug=1)"
 ,8,未実装エリア8,None,0,0,このエリアはまだ解放されていません。,Unused / Debug area
 ,9,未実装エリア9,None,0,0,このエリアはまだ解放されていません。,Unused / Debug area
-,90,降臨バトル,None,0,0,降臨バトルは今後実装予定です。,GĐ 4 Advent Battle
+,90,降臨バトル,QuestCleared,100001001,1,メインクエスト第1章クリア後に解放されます。,GĐ 4 Advent Battle (Ch.1 clear; shared across EV=1001..1019)

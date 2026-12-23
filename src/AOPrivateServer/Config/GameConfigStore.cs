@@ -229,6 +229,9 @@ public sealed class GameConfigStore : IDisposable
         var dungeonAnchorAliases = LoadDungeonAnchorAliases(TablePath("DungeonAnchorAlias.csv"), ref tables);
         var areaUnlockRules = LoadAreaUnlockRules(TablePath("AreaUnlockRule.csv"), ref tables);
         var spotWeatherRules = LoadSpotWeatherRules(TablePath("SpotWeatherRule.csv"), ref tables);
+        var eventSchedules = LoadEventSchedules(TablePath("EventSchedule.csv"), ref tables);
+        var adventSeasons = LoadAdventSeasons(TablePath("AdventSeason.csv"), ref tables);
+        var rankingRewards = LoadRankingRewards(TablePath("RankingReward.csv"), ref tables);
 
         if (expTable.Count < 10)
         {
@@ -284,6 +287,9 @@ public sealed class GameConfigStore : IDisposable
             DungeonAnchorAliases = dungeonAnchorAliases,
             AreaUnlockRules = areaUnlockRules,
             SpotWeatherRules = spotWeatherRules,
+            EventSchedules = eventSchedules,
+            AdventSeasons = adventSeasons,
+            RankingRewards = rankingRewards,
             EnemyOverrides = enemyOv,
             ItemOverrides = itemOv,
             SkillOverrides = skillOv,
@@ -344,6 +350,9 @@ public sealed class GameConfigStore : IDisposable
                 DungeonAnchorAliases = snapshot.DungeonAnchorAliases,
                 AreaUnlockRules = snapshot.AreaUnlockRules,
                 SpotWeatherRules = snapshot.SpotWeatherRules,
+                EventSchedules = snapshot.EventSchedules,
+                AdventSeasons = snapshot.AdventSeasons,
+                RankingRewards = snapshot.RankingRewards,
                 EnemyOverrides = snapshot.EnemyOverrides,
                 ItemOverrides = snapshot.ItemOverrides,
                 SkillOverrides = snapshot.SkillOverrides,
@@ -552,7 +561,10 @@ public sealed class GameConfigStore : IDisposable
             BattleReviveColeCost = Int("BattleReviveColeCost", d.BattleReviveColeCost),
             FairyPickTicketCost = Int("FairyPickTicketCost", d.FairyPickTicketCost),
             RestoreEtherMultiplier = Dbl("RestoreEtherMultiplier", d.RestoreEtherMultiplier),
-            ProfileCommentMaxLength = Int("ProfileCommentMaxLength", d.ProfileCommentMaxLength)
+            ProfileCommentMaxLength = Int("ProfileCommentMaxLength", d.ProfileCommentMaxLength),
+            EventDefaultTimeLimitJst = Str("EventDefaultTimeLimitJst", d.EventDefaultTimeLimitJst),
+            EnableHomeEventBanners = Bool("EnableHomeEventBanners", d.EnableHomeEventBanners),
+            EnableMiniRanking = Bool("EnableMiniRanking", d.EnableMiniRanking)
         };
     }
 
@@ -792,14 +804,30 @@ public sealed class GameConfigStore : IDisposable
             r.GetInt("Count", 1),
             r.GetInt("Qty", 50),
             r.GetInt("QtExp", 13090),
-            r.GetEnum("PriceWealthDF", AoWealthType.Cole),
+            ParseFlexibleWealthType(r, "PriceWealthDF", AoWealthType.Cole),
             r.GetInt("PriceAmount", 100),
             r.HasColumn("RewardKind") ? r.GetEnum("RewardKind", AoShopRewardKind.Item) : AoShopRewardKind.Item,
             r.HasColumn("RewardWealthDF") ? r.GetInt("RewardWealthDF", 0) : 0,
             r.HasColumn("RewardWealthCnt") ? r.GetInt("RewardWealthCnt", 0) : 0,
             r.HasColumn("LimitKind") ? r.GetEnum("LimitKind", AoShopLimitKind.None) : AoShopLimitKind.None,
             r.HasColumn("LimitNum") ? r.GetInt("LimitNum", 0) : 0,
-            !r.HasColumn("Enabled") || r.GetBool("Enabled", true))).ToList();
+            !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
+            r.HasColumn("RequiredEventID") ? r.GetInt("RequiredEventID", 0) : 0)).ToList();
+    }
+
+    private static AoWealthType ParseFlexibleWealthType(CsvRow row, string col, AoWealthType fallback)
+    {
+        var raw = row.GetString(col);
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iv))
+        {
+            return (AoWealthType)iv;
+        }
+        if (Enum.TryParse<AoWealthType>(raw, ignoreCase: true, out var parsed))
+        {
+            return parsed;
+        }
+        throw row.FormatErr(col, $"Expected AoWealthType int or name, got '{raw}'.");
     }
 
     private static GachaSellOptionRow[]? ParseGachaSellOptions(CsvRow row, string raw)
@@ -1367,7 +1395,8 @@ public sealed class GameConfigStore : IDisposable
                 trsPool,
                 itmPool,
                 r.GetBool("IsEvent"),
-                r.GetBool("Enabled", true)));
+                r.GetBool("Enabled", true),
+                r.HasColumn("EventID") ? r.GetInt("EventID", 0) : 0));
         }
         return list;
     }
@@ -1450,6 +1479,82 @@ public sealed class GameConfigStore : IDisposable
                 r.GetInt("MinAreaUnlockChapter", 0),
                 !r.HasColumn("Enabled") || r.GetBool("Enabled", true)))
             .Where(x => x.AreaId > 0 || x.DungeonId > 0)
+            .ToList();
+    }
+
+    private static List<EventScheduleRow> LoadEventSchedules(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new EventScheduleRow(
+                EventId: r.GetInt("EventID"),
+                Name: r.GetString("Name"),
+                Kind: r.GetEnum("Kind", AoEventKind.Featured),
+                Enabled: r.GetBool("Enabled", false),
+                Priority: r.GetInt("Priority", 100),
+                StartJst: r.GetString("StartJst"),
+                EndJst: r.GetString("EndJst"),
+                ShowHomeBanner: r.HasColumn("ShowHomeBanner") && r.GetBool("ShowHomeBanner", false),
+                ShowGateMapBanner: r.HasColumn("ShowGateMapBanner") && r.GetBool("ShowGateMapBanner", false),
+                BannerFile: r.HasColumn("BannerFile") ? r.GetString("BannerFile") : string.Empty,
+                ShopCategNo: r.HasColumn("ShopCategNo") ? r.GetInt("ShopCategNo", 0) : 0,
+                MinMainChapter: r.HasColumn("MinMainChapter") ? r.GetInt("MinMainChapter", 1) : 1,
+                LinkedDungeonId: r.HasColumn("LinkedDungeonID") ? r.GetInt("LinkedDungeonID", 0) : 0,
+                LinkedAreaId: r.HasColumn("LinkedAreaID") ? r.GetInt("LinkedAreaID", 0) : 0,
+                IsRerun: r.HasColumn("IsRerun") && r.GetBool("IsRerun", false),
+                CanonicalEventId: r.HasColumn("CanonicalEventID") ? r.GetInt("CanonicalEventID", 0) : 0,
+                Note: r.HasColumn("Note") ? r.GetString("Note") : string.Empty))
+            .Where(x => x.EventId > 0)
+            .OrderBy(x => x.Priority)
+            .ThenBy(x => x.EventId)
+            .ToList();
+    }
+
+    private static List<AdventSeasonRow> LoadAdventSeasons(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new AdventSeasonRow(
+                EventId: r.GetInt("EventID"),
+                SeasonNo: r.GetInt("SeasonNo", 1),
+                FactorId: r.GetInt("FactorID", 30001),
+                Name: r.GetString("Name"),
+                Active: r.GetBool("Active", false),
+                BossQuestDfs: r.GetIntArray("BossQuestDFs"),
+                BossEnemyDfs: r.GetIntArray("BossEnemyDFs"),
+                BossLevels: r.GetIntArray("BossLevels"),
+                BonusCharaDfs: r.GetIntArray("BonusCharaDFs"),
+                Note: r.HasColumn("Note") ? r.GetString("Note") : string.Empty))
+            .Where(x => x.EventId > 0)
+            .OrderBy(x => x.SeasonNo)
+            .ToList();
+    }
+
+    private static List<RankingRewardRow> LoadRankingRewards(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new RankingRewardRow(
+                FactorId: r.GetInt("FactorID", 0),
+                RewardKind: r.GetString("RewardKind"),
+                RankMin: r.GetInt("RankMin", 0),
+                RankMax: r.GetInt("RankMax", 0),
+                ScoreThreshold: r.GetLong("ScoreThreshold", 0),
+                RewardType: r.GetEnum("RewardType", AoRewardType.None),
+                RewardDf: r.GetInt("RewardDF", 0),
+                RewardCnt: r.GetInt("RewardCnt", 0),
+                RewardQty: r.GetInt("RewardQty", 50),
+                NpcName: r.HasColumn("NpcName") ? r.GetString("NpcName") : string.Empty,
+                NpcScore: r.HasColumn("NpcScore") ? r.GetLong("NpcScore", 0) : 0,
+                NpcCharaDf: r.HasColumn("NpcCharaDF") ? r.GetInt("NpcCharaDF", 0) : 0,
+                NpcTitleDf: r.HasColumn("NpcTitleDF") ? r.GetInt("NpcTitleDF", 1) : 1,
+                Note: r.HasColumn("Note") ? r.GetString("Note") : string.Empty))
             .ToList();
     }
 

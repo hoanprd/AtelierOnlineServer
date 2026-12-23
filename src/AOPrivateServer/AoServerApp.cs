@@ -42,6 +42,7 @@ public static class AoServerApp
             : AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:EnObbAssetsPath"], "AO_EN_OBB_ASSETS_PATH", string.Empty, repoRoot);
         var masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
         var spawnListDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:SpawnListDir"], "AO_SPAWN_LIST_DIR", Path.Combine("data", "SpawnList"), repoRoot);
+        var bannerDir = AoPathResolver.ResolveRepoOrEnvPath(builder.Configuration["AOServer:BannerDir"], "AO_BANNER_DIR", Path.Combine("config", "banners"), repoRoot);
         var autoReloadConfig = builder.Configuration.GetValue("AOServer:AutoReloadConfig", true);
         var clientVersion = builder.Configuration.GetValue("AOServer:ClientVersion", 31503);
         var skipForceTutorial = builder.Configuration.GetValue("AOServer:SkipForceTutorial", false);
@@ -70,6 +71,7 @@ public static class AoServerApp
             masterDataDir,
             spawnListDir,
             hasVersionAsset: assetStore.VersionListEntryCount > 0 ? assetStore.HasVersionPath : null);
+        stateSvc.SetBannerDir(bannerDir);
         var contentTypeProvider = new FileExtensionContentTypeProvider();
 
         app.Lifetime.ApplicationStopping.Register(() => configStore.Dispose());
@@ -106,6 +108,7 @@ public static class AoServerApp
         TreasureHuntEndpoints.MapTreasureHuntEndpoints(app, ctx);
         GrowEndpoints.MapGrowEndpoints(app, ctx);
         EconomyEndpoints.MapEconomyEndpoints(app, ctx);
+        RankingEndpoints.MapRankingEndpoints(app, ctx);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 
         return (app, ctx);

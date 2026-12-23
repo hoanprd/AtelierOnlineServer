@@ -74,6 +74,12 @@ public class BannerInfoData
 }
 
 [MessagePackObject]
+public class BannerInfoRequest
+{
+    [Key(0)] public int category { get; set; }
+}
+
+[MessagePackObject]
 public class BannerInfoResponse : ResponseData<BannerInfoData>
 {
 }

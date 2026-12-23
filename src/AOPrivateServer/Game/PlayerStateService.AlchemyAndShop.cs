@@ -1325,11 +1325,14 @@ public sealed partial class PlayerStateService
             : []
     };
 
+    private bool IsShopEntryAvailable(ShopCatalogRow x) =>
+        x.Enabled && (x.RequiredEventId <= 0 || IsEventActiveNow(x.RequiredEventId));
+
     public ShopComInfoListData GetShopComInfo(PlayerAccount? acc = null)
     {
         var snap = Config;
         var jstNow = DateTime.UtcNow.AddHours(9);
-        var enabled = snap.ShopCatalog.Where(x => x.Enabled).ToList();
+        var enabled = snap.ShopCatalog.Where(IsShopEntryAvailable).ToList();
 
         if (acc is not null)
         {
@@ -1384,8 +1387,8 @@ public sealed partial class PlayerStateService
         BuyShopComItem(PlayerAccount acc, int shopDf, int sellId)
     {
         var catalog = Config.ShopCatalog;
-        var entry = catalog.FirstOrDefault(x => x.Enabled && x.ShopDf == shopDf)
-            ?? catalog.FirstOrDefault(x => x.Enabled && x.ShopDf == sellId);
+        var entry = catalog.FirstOrDefault(x => IsShopEntryAvailable(x) && x.ShopDf == shopDf)
+            ?? catalog.FirstOrDefault(x => IsShopEntryAvailable(x) && x.ShopDf == sellId);
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);

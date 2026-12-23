@@ -132,6 +132,10 @@ public sealed record GlobalConfigValues
     public int FairyPickTicketCost { get; init; } = 1;
     public double RestoreEtherMultiplier { get; init; } = 1.0;
     public int ProfileCommentMaxLength { get; init; } = 60;
+
+    public string EventDefaultTimeLimitJst { get; init; } = string.Empty;
+    public bool EnableHomeEventBanners { get; init; } = true;
+    public bool EnableMiniRanking { get; init; } = true;
 }
 
 public sealed record ExpTableRow(int Lv, int DeltaExp, int MinExp, int MaxExp);
@@ -284,7 +288,8 @@ public sealed record ShopCatalogRow(
     int RewardWealthCnt = 0,
     AoShopLimitKind LimitKind = AoShopLimitKind.None,
     int LimitNum = 0,
-    bool Enabled = true);
+    bool Enabled = true,
+    int RequiredEventId = 0);
 
 public sealed record GachaSellOptionRow(
     int SellId,
@@ -579,7 +584,55 @@ public sealed record TreasureHuntCatalogRow(
     TreasureHuntRewardItemSpec[] TreasurePool,
     TreasureHuntRewardItemSpec[] ItemPool,
     bool IsEvent,
-    bool Enabled = true);
+    bool Enabled = true,
+    int EventId = 0);
+
+public sealed record EventScheduleRow(
+    int EventId,
+    string Name,
+    AoEventKind Kind,
+    bool Enabled,
+    int Priority,
+    string StartJst,
+    string EndJst,
+    bool ShowHomeBanner,
+    bool ShowGateMapBanner,
+    string BannerFile,
+    int ShopCategNo,
+    int MinMainChapter,
+    int LinkedDungeonId,
+    int LinkedAreaId,
+    bool IsRerun,
+    int CanonicalEventId,
+    string Note = "");
+
+public sealed record AdventSeasonRow(
+    int EventId,
+    int SeasonNo,
+    int FactorId,
+    string Name,
+    bool Active,
+    int[] BossQuestDfs,
+    int[] BossEnemyDfs,
+    int[] BossLevels,
+    int[] BonusCharaDfs,
+    string Note = "");
+
+public sealed record RankingRewardRow(
+    int FactorId,
+    string RewardKind,
+    int RankMin,
+    int RankMax,
+    long ScoreThreshold,
+    AoRewardType RewardType,
+    int RewardDf,
+    int RewardCnt,
+    int RewardQty,
+    string NpcName,
+    long NpcScore,
+    int NpcCharaDf,
+    int NpcTitleDf,
+    string Note = "");
 
 public sealed record EquipQualityTierRow(
     int Tier,
@@ -639,6 +692,9 @@ public sealed class GameConfigSnapshot
     public IReadOnlyList<DungeonAnchorAliasRow> DungeonAnchorAliases { get; init; } = [];
     public IReadOnlyDictionary<int, AreaUnlockRuleRow> AreaUnlockRules { get; init; } = new Dictionary<int, AreaUnlockRuleRow>();
     public IReadOnlyList<SpotWeatherRuleRow> SpotWeatherRules { get; init; } = [];
+    public IReadOnlyList<EventScheduleRow> EventSchedules { get; init; } = [];
+    public IReadOnlyList<AdventSeasonRow> AdventSeasons { get; init; } = [];
+    public IReadOnlyList<RankingRewardRow> RankingRewards { get; init; } = [];
 
     public required IReadOnlyDictionary<int, EnemyMasterOverrideRow> EnemyOverrides { get; init; }
     public required IReadOnlyDictionary<int, ItemMasterOverrideRow> ItemOverrides { get; init; }
