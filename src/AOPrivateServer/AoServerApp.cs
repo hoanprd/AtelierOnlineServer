@@ -50,7 +50,9 @@ public static class AoServerApp
 
         if (!Path.IsPathRooted(dbPath))
         {
-            dbPath = Path.Combine(AppContext.BaseDirectory, dbPath);
+            dbPath = AoPathResolver.IsDevRepo(repoRoot)
+                ? Path.Combine(AppContext.BaseDirectory, dbPath)
+                : Path.GetFullPath(Path.Combine(repoRoot, dbPath));
         }
 
         builder.WebHost.UseUrls(listenUrlOverride ?? $"http://0.0.0.0:{port}");
@@ -109,6 +111,7 @@ public static class AoServerApp
         GrowEndpoints.MapGrowEndpoints(app, ctx);
         EconomyEndpoints.MapEconomyEndpoints(app, ctx);
         RankingEndpoints.MapRankingEndpoints(app, ctx);
+        AdminAccountEndpoints.MapAdminAccountEndpoints(app, ctx);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 
         return (app, ctx);

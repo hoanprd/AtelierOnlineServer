@@ -26,3 +26,5 @@ config/compiled/
 CustomBundles/
 tools/frida/
 tools/dump_arm64/
+tools/release_tools/
+dist/

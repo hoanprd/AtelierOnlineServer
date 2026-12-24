@@ -149,6 +149,12 @@ public sealed class AoEndpointContext
         return (sessionBytes, requestBytes, parts);
     }
 
+    public PlayerAccount? TryGetActiveAccount()
+    {
+        var activeId = Db.GetActivePlayerId();
+        return activeId > 0 ? Db.GetById(activeId) : null;
+    }
+
     public PlayerAccount ResolveAccount(byte[]? sesBytes, long preferredUserId = 0, string? guid = null)
     {
         if (preferredUserId > 0)

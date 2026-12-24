@@ -6,6 +6,9 @@ namespace AOPrivateServer.Config;
 /// </summary>
 public static class AoPathResolver
 {
+    public static bool IsDevRepo(string root) =>
+        !string.IsNullOrWhiteSpace(root) && File.Exists(Path.Combine(root, "AOPrivateServer.sln"));
+
     public static string FindRepoRoot()
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })

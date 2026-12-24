@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""
+One-command release packager for AOPrivateServer (Split 2-package P1 layout):
+  1) dist/AOPrivateServer_Release/         (Self-contained Win-x64 Server + Launcher + ADB + Config + Patched APK + README)
+  2) dist/AOPrivateServer_Win64_v1.0.zip   (Core downloadable archive, ~180-220 MB)
+  3) dist/AO_BundlePack.zip (+ optional --split-mb 1900 -> .zip.001/.002)
+     Deduplicated read-only bundle archive (CustomBundles + unique JP Caches + whitelisted EN OBB + master + SpawnList)
+
+Zero hardcoded machine paths — reads source folders from appsettings.Local.json or CLI/env overrides.
+Never modifies any source archive or active developer database.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from build_patched_apk import build_patched_apk, resolve_og_apk_path
+from setup_release_tools import PLATFORM_TOOLS_DIR, ensure_all_tools
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LOCAL_CFG_PATH = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+DEFAULT_DIST = REPO_ROOT / "dist"
+
+# Exact mirror of AoAssetStore.IsEnObbAllowedRelativePath (v2)
+EN_OBB_EXCEPTIONS = ("ADV/ADV_Item_Texture/",)
+EN_OBB_BLACKLIST = (
+    "Master/",
+    "ADV/",
+    "Banner/",
+    "Game/UI/MapArea/UI_Field_Title/",
+    "Game/TownMap/townmap_map_",
+)
+EN_OBB_WHITELIST = (
+    "Dungeon/",
+    "Scene/MapArea/",
+    "Game/Field/BattleArea/",
+    "Game/Gimmick/",
+    "Game/Animal/",
+    "Effect/Particle/",
+    "Game/TownMap/Data/",
+    "Icon/Enemy/",
+    "Sound/Vo/ADV/",
+)
+
+
+def is_en_obb_allowed(raw_rel: str) -> bool:
+    norm = raw_rel.replace("\\", "/").lstrip("/")
+    if norm.lower().startswith("android/"):
+        norm = norm[len("android/"):]
+    elif norm.lower().startswith("common/"):
+        norm = norm[len("common/"):]
+    if ".." in norm:
+        return False
+    for ex in EN_OBB_EXCEPTIONS:
+        if norm.lower().startswith(ex.lower()):
+            return True
+    for bad in EN_OBB_BLACKLIST:
+        if norm.lower().startswith(bad.lower()):
+            return False
+    for good in EN_OBB_WHITELIST:
+        if norm.lower().startswith(good.lower()):
+            return True
+    return False
+
+
+def resolve_en_obb_root(raw: str) -> Path | None:
+    if not raw:
+        return None
+    p = Path(raw)
+    if not p.exists():
+        return None
+    if (p / "Dungeon").exists() or (p / "Scene").exists():
+        return p
+    nested = p / "sdcard" / "Android" / "obb" / "com.boltrend.atelieren" / "main.6.com.boltrend.atelieren" / "assets"
+    return nested if nested.exists() else None
+
+
+def load_local_paths() -> dict[str, str]:
+    paths: dict[str, str] = {}
+    if LOCAL_CFG_PATH.exists():
+        data = json.loads(LOCAL_CFG_PATH.read_text(encoding="utf-8-sig"))
+        ao = data.get("AOServer", {})
+        for k in ("AssetCacheDir", "EnObbAssetsPath", "MasterDataDir", "SpawnListDir", "OgApkPath"):
+            if ao.get(k):
+                paths[k] = str(ao[k])
+    paths.setdefault("AssetCacheDir", os.environ.get("AO_ASSET_CACHE_DIR", str(REPO_ROOT / "data" / "Caches")))
+    paths.setdefault("EnObbAssetsPath", os.environ.get("AO_EN_OBB_ASSETS_PATH", ""))
+    paths.setdefault("MasterDataDir", os.environ.get("AO_MASTER_DATA_DIR", str(REPO_ROOT / "data" / "master")))
+    paths.setdefault("SpawnListDir", os.environ.get("AO_SPAWN_LIST_DIR", str(REPO_ROOT / "data" / "SpawnList")))
+    return paths
+
+
+def write_readme(release_dir: Path) -> None:
+    readme = """====================================================================
+  ATELIER ONLINE JP v3.15.3 — OFFLINE PRIVATE SERVER & CLIENT
+====================================================================
+
+CHAY DUOC TREN: Windows 10/11 (x64) — KHONG can .NET, Python, Frida, hay Root!
+GIA LAP HO TRO: MuMu Player 12/6, LDPlayer 4/5/9, BlueStacks 5/X,
+                NoxPlayer, MEmu Play, Android Studio AVD, WSA, Dien thoai Android 6-15.
+
+--------------------------------------------------------------------
+HUONG DAN 3 BUOC CHOI NGAY
+--------------------------------------------------------------------
+BUOC 1: Mo "AOPrivateServer.Launcher.exe"
+  - Lan dau mo Launcher se bat buoc ban:
+      * Tao tai khoan moi (co the tao nhieu tai khoan va doi qua lai)
+      * HOAC Import file Save (*.ao-save.json / *.db) tu may khac!
+  - Bam nut "Bom Goi Bundle (.zip)" va chon file "AO_BundlePack.zip"
+    (hoac file "AO_BundlePack.zip.001" neu chia manh — Launcher tu ghep).
+    Cho thanh tien trinh chay den 100% (~19,200 files).
+
+BUOC 2: Mo Gia lap Android & bat ADB Debugging
+  - MuMu Player 12 : Cai dat (Banh rang) -> Khac -> ADB Debugging: Bat (Khong can bat Root!)
+  - LDPlayer 4/5/9 : Cai dat -> Khac -> ADB Debugging: Mo ket noi cuc bo
+  - BlueStacks 5/X : Cai dat -> Nang cao -> Bat Android Debug Bridge (ADB)
+  - NoxPlayer      : Cai dat -> He thong -> Che do nha phat trien -> USB Debugging
+  - MEmu Play      : Cai dat -> Tuy chon nha phat trien -> USB Debugging
+  - Bam "Quet" tren Launcher -> chon thiet bi hien ra -> bam "Cai APK" (chi can lam 1 lan!).
+    (Luu y: gia lap PC can ho tro chay ung dung ARM — da so gia lap deu bat san.)
+
+BUOC 3: Bam nut "Start All & Play"
+  - Launcher se tu khoi dong server local, tao ket noi ADB Reverse (khong dung Firewall),
+    va mo game tu dong.
+  - Lan dau vao game se tu tai ~380 MB du lieu khoi dau tu SERVER LOCAL (rat nhanh!).
+
+--------------------------------------------------------------------
+CHOI TREN DIEN THOAI ANDROID THAT QUA WI-FI (LAN)
+--------------------------------------------------------------------
+1. Cai file "client\\AO_JP_v3.15.3_Offline.apk" len dien thoai.
+2. Mo server tren PC, dam bao Windows Firewall mo TCP Port 18180.
+3. Bam nut "LAN / DT" tren Launcher de xem IP LAN (vd: http://192.168.1.10:18180)
+   va ghi vao "/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt"
+   (bang ADB hoac tu tao file tren dien thoai).
+
+--------------------------------------------------------------------
+SAO LUU & CHUYEN SAVE SANG MAY KHAC
+--------------------------------------------------------------------
+- Tren Launcher -> Card 3 (Tai khoan & Save Data):
+  * "Export JSON" -> luu file *.ao-save.json (kem ma kiem tra SHA-256)
+  * Mang sang may khac -> bam "Import Save" -> choi tiep dung tien do!
+  * "Tao moi" / chon dropdown de chuyen qua lai giua nhieu tai khoan rieng biet.
+
+--------------------------------------------------------------------
+TUY CHINH SU KIEN & CAU HINH
+--------------------------------------------------------------------
+- Chinh truc tiep trong thu muc "config\\table\\*.csv" (mac dinh chi bat EV=14).
+- Bam "Reload CSV" tren Launcher de ap dung ma khong can khoi dong lai server.
+"""
+    (release_dir / "README_HUONG_DAN.txt").write_text(readme, encoding="utf-8-sig")
+
+
+def run_publish(release_dir: Path) -> None:
+    if release_dir.exists():
+        shutil.rmtree(release_dir)
+    release_dir.mkdir(parents=True, exist_ok=True)
+    server_dir = release_dir / "server"
+
+    print("[BUILD] Publishing AOPrivateServer (win-x64 self-contained)...", flush=True)
+    subprocess.check_call([
+        "dotnet", "publish",
+        str(REPO_ROOT / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"),
+        "-c", "Release",
+        "-r", "win-x64",
+        "--self-contained", "true",
+        "-p:PublishReleasePackage=true",
+        "-p:DebugType=None",
+        "-p:DebugSymbols=false",
+        "-o", str(server_dir),
+    ])
+
+    print("[BUILD] Publishing AOPrivateServer.Launcher (win-x64 self-contained)...", flush=True)
+    subprocess.check_call([
+        "dotnet", "publish",
+        str(REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "AOPrivateServer.Launcher.csproj"),
+        "-c", "Release",
+        "-r", "win-x64",
+        "--self-contained", "true",
+        "-p:DebugType=None",
+        "-p:DebugSymbols=false",
+        "-o", str(release_dir),
+    ])
+
+    # Copy config/ (table, banners, master_override, README.md) — NEVER compiled/
+    cfg_dst = release_dir / "config"
+    cfg_src = REPO_ROOT / "config"
+    for sub in ("table", "banners", "master_override"):
+        s = cfg_src / sub
+        if s.exists():
+            shutil.copytree(s, cfg_dst / sub)
+    if (cfg_src / "README.md").exists():
+        shutil.copy2(cfg_src / "README.md", cfg_dst / "README.md")
+
+    # Copy bundled Google ADB tools
+    adb_dst = release_dir / "tools" / "adb"
+    adb_dst.mkdir(parents=True, exist_ok=True)
+    for fn in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll"):
+        src = PLATFORM_TOOLS_DIR / fn
+        if not src.exists():
+            raise FileNotFoundError(f"Missing platform-tools file: {src}")
+        shutil.copy2(src, adb_dst / fn)
+
+    # Create empty target folders so players see the exact structure
+    for empty_rel in ("data/Caches", "data/EnObb", "data/master", "data/SpawnList", "CustomBundles"):
+        (release_dir / empty_rel).mkdir(parents=True, exist_ok=True)
+
+    write_readme(release_dir)
+
+
+def audit_release_cleanliness(release_dir: Path) -> None:
+    print("[AUDIT] Checking release directory cleanliness...", flush=True)
+    bad_files = []
+    for p in release_dir.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(release_dir).as_posix()
+        if rel.endswith("appsettings.Local.json") or rel.endswith(".db") or rel.endswith(".db-wal") or rel.endswith(".db-shm"):
+            bad_files.append(f"Forbidden file: {rel}")
+        if "config/compiled/" in rel:
+            bad_files.append(f"Forbidden compiled config: {rel}")
+        if p.suffix.lower() in (".json", ".csv") and p.stat().st_size < 2_000_000:
+            txt = p.read_text(encoding="utf-8", errors="ignore")
+            if re.search(r"[A-Za-z]:\\\\?PostGitHub|[A-Za-z]:\\\\?ProjectAO", txt, re.IGNORECASE):
+                bad_files.append(f"Hardcoded dev path found in: {rel}")
+    if bad_files:
+        raise RuntimeError("Release cleanliness audit FAILED:\n  " + "\n  ".join(bad_files))
+    print("[AUDIT] Cleanliness PASS (0 appsettings.Local.json, 0 *.db, 0 compiled/, 0 dev paths)")
+
+
+def zip_core_release(release_dir: Path, out_zip: Path) -> None:
+    print(f"[ZIP] Packing core release -> {out_zip} ...", flush=True)
+    if out_zip.exists():
+        out_zip.unlink()
+    count = 0
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for p in sorted(release_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(release_dir).as_posix()
+            zf.write(p, f"AOPrivateServer_Release/{rel}")
+            count += 1
+    size_mb = out_zip.stat().st_size / (1024 * 1024)
+    print(f"[ZIP OK] {out_zip} ({count} files, {size_mb:.2f} MB)")
+
+
+def pack_bundle_archive(dist_dir: Path, split_mb: int) -> None:
+    paths = load_local_paths()
+    custom_dir = REPO_ROOT / "CustomBundles"
+    cache_dir = Path(paths["AssetCacheDir"])
+    en_obb_root = resolve_en_obb_root(paths["EnObbAssetsPath"])
+    master_dir = Path(paths["MasterDataDir"])
+    spawn_dir = Path(paths["SpawnListDir"])
+    en_idx_path = REPO_ROOT / "config" / "compiled" / "en_obb_index.json"
+
+    for label, d in (("CustomBundles", custom_dir), ("AssetCacheDir", cache_dir), ("MasterDataDir", master_dir), ("SpawnListDir", spawn_dir)):
+        if not d.exists():
+            raise FileNotFoundError(f"Missing required source dir for {label}: {d}")
+
+    # Collect entries: (source_path, archive_rel_path)
+    entries: list[tuple[Path, str]] = []
+    custom_names: set[str] = set()
+    custom_count = 0
+    for p in sorted(custom_dir.iterdir()):
+        if p.is_file():
+            custom_names.add(p.name.lower())
+            entries.append((p, f"CustomBundles/{p.name}"))
+            custom_count += 1
+
+    cache_count = 0
+    for p in sorted(cache_dir.iterdir()):
+        if not p.is_file():
+            continue
+        # Skip JP cache files shadowed by CustomBundles (saves space & guarantees custom priority)
+        if p.name.lower() in custom_names:
+            continue
+        entries.append((p, f"data/Caches/{p.name}"))
+        cache_count += 1
+
+    en_count = 0
+    if en_obb_root and en_idx_path.exists():
+        idx_data = json.loads(en_idx_path.read_text(encoding="utf-8-sig"))
+        for rel_key in sorted(idx_data.get("Entries", {}).keys()):
+            if not is_en_obb_allowed(rel_key):
+                raise RuntimeError(f"EN OBB blacklist leak detected in index: {rel_key}")
+            norm_rel = rel_key.replace("\\", "/").lstrip("/")
+            cand1 = en_obb_root / (norm_rel if norm_rel.lower().endswith(".dat") else norm_rel + ".dat")
+            cand2 = en_obb_root / norm_rel
+            src = cand1 if cand1.exists() else (cand2 if cand2.exists() else None)
+            if src is None:
+                continue
+            rel_inside = src.relative_to(en_obb_root).as_posix()
+            if not is_en_obb_allowed(rel_inside):
+                raise RuntimeError(f"EN OBB blacklist leak detected on disk: {rel_inside}")
+            entries.append((src, f"data/EnObb/{rel_inside}"))
+            en_count += 1
+    else:
+        print("[WARN] EN OBB root or en_obb_index.json missing — skipping EN OBB pack entries.")
+
+    master_count = 0
+    for p in sorted(master_dir.iterdir()):
+        if p.is_file():
+            entries.append((p, f"data/master/{p.name}"))
+            master_count += 1
+
+    spawn_count = 0
+    for p in sorted(spawn_dir.iterdir()):
+        if p.is_file():
+            entries.append((p, f"data/SpawnList/{p.name}"))
+            spawn_count += 1
+
+    total_bytes = sum(src.stat().st_size for src, _ in entries)
+    manifest = {
+        "generatedUtc": datetime.now(timezone.utc).isoformat(),
+        "totalFiles": len(entries),
+        "totalBytes": total_bytes,
+        "cacheFiles": cache_count,
+        "customFiles": custom_count,
+        "enObbFiles": en_count,
+        "masterFiles": master_count,
+        "spawnListFiles": spawn_count,
+    }
+    print(
+        f"[BUNDLE] Packing {len(entries):,} files ({total_bytes / (1024 * 1024):.2f} MB) "
+        f"[custom={custom_count}, cache={cache_count}, enObb={en_count}, master={master_count}, spawn={spawn_count}]...",
+        flush=True,
+    )
+
+    bundle_zip = dist_dir / "AO_BundlePack.zip"
+    # Remove any old parts
+    for old in dist_dir.glob("AO_BundlePack.zip*"):
+        old.unlink()
+
+    # ZIP_STORED keeps packing & extraction blazing fast because UnityFS/OGG/PNG are already compressed (~90%).
+    with zipfile.ZipFile(bundle_zip, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+        zf.writestr("bundle_pack_manifest.json", json.dumps(manifest, indent=2))
+        for i, (src, arc_name) in enumerate(entries, start=1):
+            zf.write(src, arc_name)
+            if i % 4000 == 0 or i == len(entries):
+                print(f"  ... packed {i:,}/{len(entries):,} files", flush=True)
+
+    full_size = bundle_zip.stat().st_size
+    print(f"[BUNDLE OK] {bundle_zip} ({full_size / (1024 * 1024):.2f} MB)")
+
+    if split_mb > 0 and full_size > split_mb * 1024 * 1024:
+        chunk_bytes = split_mb * 1024 * 1024
+        print(f"[SPLIT] Splitting {bundle_zip.name} into {split_mb} MB parts...", flush=True)
+        part_idx = 1
+        with bundle_zip.open("rb") as src_f:
+            while True:
+                buf = src_f.read(chunk_bytes)
+                if not buf:
+                    break
+                part_path = dist_dir / f"AO_BundlePack.zip.{part_idx:03d}"
+                part_path.write_bytes(buf)
+                print(f"  -> {part_path.name} ({len(buf) / (1024 * 1024):.2f} MB)", flush=True)
+                part_idx += 1
+        bundle_zip.unlink()
+        print(f"[SPLIT OK] Created {part_idx - 1} split parts (removed monolithic zip to save disk).")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--setup-tools", action="store_true", help="Download Android packaging tools first")
+    ap.add_argument("--apk", default=None, help="Path to OG JP v3.15.3 APK")
+    ap.add_argument("--out-dir", type=Path, default=DEFAULT_DIST)
+    ap.add_argument("--skip-bundles", action="store_true")
+    ap.add_argument("--skip-apk", action="store_true")
+    ap.add_argument("--split-mb", type=int, default=1900, help="Split AO_BundlePack.zip if larger than N MB (0=no split)")
+    args = ap.parse_args()
+
+    if args.setup_tools:
+        ensure_all_tools(force=False)
+
+    dist_dir = args.out_dir.resolve()
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    release_dir = dist_dir / "AOPrivateServer_Release"
+
+    run_publish(release_dir)
+
+    if not args.skip_apk:
+        og_apk = resolve_og_apk_path(args.apk)
+        build_patched_apk(og_apk, release_dir / "client" / "AO_JP_v3.15.3_Offline.apk")
+    else:
+        cached_apk = REPO_ROOT / "tools" / "release_tools" / "cached_AO_JP_v3.15.3_Offline.apk"
+        if cached_apk.exists():
+            dst = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cached_apk, dst)
+            print(f"[APK] Reused verified APK -> {dst} ({dst.stat().st_size:,} B)")
+
+    audit_release_cleanliness(release_dir)
+    zip_core_release(release_dir, dist_dir / "AOPrivateServer_Win64_v1.0.zip")
+
+    if not args.skip_bundles:
+        pack_bundle_archive(dist_dir, split_mb=args.split_mb)
+
+    print("\n=== RELEASE PACKAGE COMPLETE ===")
+    for item in sorted(dist_dir.iterdir()):
+        if item.is_file():
+            print(f"  FILE: {item.name} ({item.stat().st_size / (1024 * 1024):.2f} MB)")
+        else:
+            print(f"  DIR : {item.name}/")
+
+
+if __name__ == "__main__":
+    main()

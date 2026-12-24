@@ -1026,3 +1026,33 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - **Lưu ý phát hiện & xử lý trong lúc trích xuất:** `dump.cs` (ARM64, header `0x10`, pointer `8B`) khác offset với `exportAOJP.c` (ARMv7, header `0x08`, pointer `4B`); đã đối chiếu trực tiếp `[KeyAttribute]` theo thứ tự kế thừa cha → con với `WriteFixedArrayHeaderUnsafe` trong `exportAOJP.c` đạt `66/66` chính xác `0` sai lệch.
 - **Không sửa code Offline:** `git status -s` chỉ thêm `2` file `.md` mới (`docs/online_protocol_reference.md`, `docs/online_rpc_catalog.md`) trên nền các thay đổi default-off chưa commit của lượt trước. `ao_private.db` thay đổi lúc `22:58:18` (trước khi user gọi `/plan GĐ 5`), GĐ 5 không mở ghi DB.
 - **Git:** Chưa `git commit` / `git push` (chờ user yêu cầu).
+
+---
+
+## 34. Đóng Gói Phát Hành Đa Giả Lập (`C1/P1/T1/S1/V1`) & Đa Tài Khoản / Save Di Động JSON (`2026-12-24`)
+
+### 1. Sản Phẩm Đầu Ra (`dist/`, gitignored)
+- `dist/AOPrivateServer_Win64_v1.0.zip`: **`191.64 MB`** (`756` files, Self-Contained `.NET 9` Server + WinForms Launcher + Google `adb.exe` + `config/` + Patched APK + `README_HUONG_DAN.txt`; `Cleanliness PASS`: `0` `appsettings.Local.json`, `0` `*.db`, `0` `compiled/`, `0` đường dẫn ổ đĩa dev).
+- `dist/AO_BundlePack.zip.001` (`1,900.00 MB`) + `dist/AO_BundlePack.zip.002` (`900.20 MB`): **`19,310` files** đã khử trùng (`custom=8,228`, `cache=3,929`, `enObb=7,042` qua whitelist v2, `master=38`, `spawn=73`, `0` EN blacklist leak).
+- `dist/AOPrivateServer_Release/client/AO_JP_v3.15.3_Offline.apk`: **`95,314,237` B** (`SHA-256 = 080DFAEF0CD4209B9A660471CD33A60E2D8FFA2FF357CC496978C07B8ADB9F40`), `zipalign -p 4`, ký & verify đủ `v1 + v2 + v3` (Android 6.0–15).
+
+### 2. Kiến Trúc & Thay Đổi Mã Nguồn
+- **Server (`src/AOPrivateServer/`):** `appsettings.json` (+`EnObbAssetsPath`/`BannerDir`), `AOPrivateServer.csproj` (`Content Remove`/`None Remove` khi `PublishReleasePackage=true`), `AoPathResolver.IsDevRepo`, `AoServerApp.cs` (DB Release tại `<ReleaseRoot>/data/ao_private.db`), `AccountSaveModels.cs` (`AOPrivateServer.AccountSave` v1 + Canonical SHA-256), `PlayerDatabase.cs` (`label`, `updated_at DEFAULT ''`, `server_meta.active_player_id`, multi-account CRUD, Export/Import), `AdminAccountEndpoints.cs` (`/admin/accounts/*`), `AoEndpointContext.cs` & `AuthAndHomeEndpoints.cs` (active-account routing, giữ nguyên multi-GUID khi `active_player_id == 0`), `PlayerStateService.EvictPlayerState`.
+- **APK Patch Pipeline (`scripts/`):** `setup_release_tools.py`, `apk_patch_src/AoUrlRewriter.java` (origin `127.0.0.1:18180` / LAN `ao_server_url.txt`, cờ `.reset_prefs` xóa PlayerPrefs không cần Root và giữ `Caches/`), `build_patched_apk.py` (3 Smali hooks `UnityWebRequest.<init>` `p3+p5`, `CWebViewPlugin.LoadURL` `p1`, `UnityPlayerActivity.onCreate`; `13` ARM64 + `11` ARMv7 `libil2cpp.so` binary patches cho Boehm GC + `Academy_Manager.OnTalkStart`).
+- **Launcher (`src/AOPrivateServer.Launcher/`):** `LauncherSettings.cs` (dual Release/Dev Mode), `UniversalEmulatorService.cs` (auto-discovery đa giả lập MuMu/LDPlayer/BlueStacks/Nox/MEmu/WSA/AVD/USB qua TCP probe, `install -r`, `adb reverse`, LAN URL, `.reset_prefs`), `BundlePackService.cs` (đọc thẳng split `.zip.001/.002` qua `ConcatenatedFileStream`, Zip-Slip guard, resume), `DatabaseManagerService.cs` (multi-account + Export/Import `.ao-save.json` & `.db`), `AccountOnboardingDialog.cs` (bắt buộc tạo mới hoặc import khi DB trống), `MainForm.cs` (ẩn nút Dev trong Release Mode, giữ tùy chọn Legacy Frida trong Dev Mode).
+- **Packager:** `scripts/build_release.py` (1 lệnh xuất toàn bộ + audit cleanliness).
+
+### 3. Lỗi Thực Tế Đã Phát Hiện & Khắc Phục
+1. **`SQLite Error 1: Cannot add a column with non-constant default`** (Suite 13): `ALTER TABLE players ADD COLUMN updated_at DEFAULT CURRENT_TIMESTAMP` lỗi trên DB cũ → đổi sang `DEFAULT ''` ở cả `PlayerDatabase.cs` và `DatabaseManagerService.cs`.
+2. **`appsettings.Local.json` lọt vào `publish` qua `<Content>` ngầm** (audit cleanliness): Thêm `<Content Remove="appsettings.Local.json;appsettings.Development.json" />` & `<None Remove="..." />` khi `PublishReleasePackage=true`.
+3. **Pretty-Print JSON lệch SHA-256 khi import** (V1 live test): `WriteIndented = true` thay đổi khoảng trắng/xuống dòng của `JsonElement.GetRawText()` → thêm `CanonicalizeState()` (sắp xếp key, `Indented=false`, `UnsafeRelaxedJsonEscaping`) đồng bộ ở `AccountSaveModels.cs` & `DatabaseManagerService.cs` và thêm assertion Pretty-JSON round-trip vào `SmokeTest 16C`.
+
+### 4. Kiểm Chứng 2 Tầng
+- **Tầng 1:** `dotnet build AOPrivateServer.sln --no-restore` (`0 Warning(s), 0 Error(s)`); `SmokeTest PASS=185, FAIL=0 (75.34s)` (gồm `Suite 16A–16D`). Test `BundlePackService` thực tế giải nén `AO_BundlePack.zip.001/.002` vào sandbox độc lập `E:\ao_rel_verify\AOPrivateServer_Release` (`19,311` entries, `2,797.0 MB`, `IsReady=True`); server `/health` trả `manifestEntryCount=19,205`, `custom=8,226`, `cache=3,929`, `enObb=7,084`, `configTables=47`, `catchAll=0`.
+- **Tầng 2 Live V1 (MuMu VM #2 sạch, `root_permission=false`, 0 Frida, 0 Python):**
+  - Cài `AO_JP_v3.15.3_Offline.apk` bằng Google `adb.exe` đóng gói kèm (`Success`), `reverse tcp:18180 -> tcp:18181`.
+  - Account #1 (`TestAcc1` / `チョコ`): `AO-PATCH` redirect OK → Tạo nhân vật 3D → Opening Cutscene (`HITS=72, MISS=0, CATCH=0`, `74` files vào device `Caches/`).
+  - Account #2 (import pretty-printed `cypha_v2.ao-save.json` → `サイファ Lv.15 Ch.5`, từ chối file giả SHA-256 `HTTP 400`): `.reset_prefs` xóa PlayerPrefs không cần Root, giữ nguyên `Caches` (`74/74`), vào thẳng Học viện `サイファ` (`rel_02_acc2_cypha_academy.png`, `0` crash, `0` miss, `0` catch-all).
+  - Switch-back Account #1 (`チョコ`): vào đúng Opening Narration của `チョコ` (`rel_04_switch_back_acc1.png`, `SERVER_P2 HITS=51, MISS=0, CATCH=0, EXC=0`).
+  - Đã xóa sạch sandbox & MuMu VM #2 tạm; VM #0, VM #1 & dev `ao_private.db` giữ nguyên 100%.
+- **Git:** Chưa `git commit` / `git push` (chờ user yêu cầu).

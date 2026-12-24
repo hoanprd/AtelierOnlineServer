@@ -22,8 +22,12 @@ public static class AuthAndHomeEndpoints
             jst = AoEndpointContext.NowJst(),
             assetCacheExists = assetStore.Exists,
             localCacheFileCount = assetStore.LocalCacheFileCount,
+            customBundleCount = assetStore.CustomBundleCount,
+            enObbWhitelistCount = assetStore.EnObbWhitelistCount,
             manifestLastUpdate = assetStore.HeaderLastUpdate,
             manifestEntryCount = assetStore.VersionListEntryCount,
+            activeAccountId = db.GetActivePlayerId(),
+            accountCount = db.ListAccounts().Count,
             catchAllCount = ctx.CatchAllCount,
             configDir = ctx.ConfigStore.ConfigDir,
             configSource = ctx.ConfigStore.Current.SourceMode,
@@ -119,7 +123,7 @@ public static class AuthAndHomeEndpoints
             var (_, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
             var parsed = AoEndpointContext.TryDeserialize<CreateUserRequest>(reqBytes);
 
-            var account = db.GetOrCreateByGuid(parsed?.GUID, string.Empty, 0);
+            var account = ctx.TryGetActiveAccount() ?? db.GetOrCreateByGuid(parsed?.GUID, string.Empty, 0);
             var (_, scnt) = db.BumpSession(account.Id);
 
             var resp = new TitleUserCreateResponse
@@ -144,7 +148,7 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
             var parsed = AoEndpointContext.TryDeserialize<UserExchangeRequest>(reqBytes);
 
-            var account = ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0);
+            var account = ctx.TryGetActiveAccount() ?? ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0);
             var (_, scnt) = db.BumpSession(account.Id);
 
             var resp = new TitleUserCreateResponse
@@ -169,7 +173,7 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
             var parsed = AoEndpointContext.TryDeserialize<UserResearchRequest>(reqBytes);
 
-            var account = ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0, guid: parsed?.GUID);
+            var account = ctx.TryGetActiveAccount() ?? ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0, guid: parsed?.GUID);
             var (_, scnt) = db.BumpSession(account.Id);
 
             var resp = new TitleUserCreateResponse
@@ -194,7 +198,7 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
             var parsed = AoEndpointContext.TryDeserialize<UserOauthRequest>(reqBytes);
 
-            var account = ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0);
+            var account = ctx.TryGetActiveAccount() ?? ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.USER_ID ?? 0);
             var (_, scnt) = db.BumpSession(account.Id);
 
             var resp = new ResponseDataCommon
@@ -215,7 +219,7 @@ public static class AuthAndHomeEndpoints
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
             var parsed = AoEndpointContext.TryDeserialize<UserLoginRequest>(reqBytes);
 
-            var account = ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.ID ?? 0, guid: parsed?.GUID);
+            var account = ctx.TryGetActiveAccount() ?? ctx.ResolveAccount(sesBytes, preferredUserId: parsed?.ID ?? 0, guid: parsed?.GUID);
             var (_, scnt) = db.BumpSession(account.Id);
 
             var resp = new ResponseDataCommon

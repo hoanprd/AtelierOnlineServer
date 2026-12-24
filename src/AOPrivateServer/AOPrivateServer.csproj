@@ -12,7 +12,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="appsettings.Local.json" Condition="Exists('appsettings.Local.json')" CopyToOutputDirectory="PreserveNewest" />
+    <Content Remove="appsettings.Local.json;appsettings.Development.json" Condition="'$(PublishReleasePackage)' == 'true'" />
+    <None Remove="appsettings.Local.json;appsettings.Development.json" Condition="'$(PublishReleasePackage)' == 'true'" />
+    <None Include="appsettings.Local.json" Condition="Exists('appsettings.Local.json') And '$(PublishReleasePackage)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

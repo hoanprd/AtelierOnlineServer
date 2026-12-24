@@ -229,6 +229,26 @@ public sealed partial class PlayerStateService
 
     private GameConfigSnapshot Config => _configStore.Current;
 
+    public void EvictPlayerState(long playerId)
+    {
+        lock (_lock)
+        {
+            _states.Remove(playerId);
+        }
+        _playerCurrentArea.TryRemove(playerId, out _);
+        _activeDungeon.TryRemove(playerId, out _);
+        _fairyPowderExpiryUtc.TryRemove(playerId, out _);
+        _activeBattleSessions.TryRemove(playerId, out _);
+        foreach (var k in _fieldSessions.Keys.Where(x => x.PlayerId == playerId).ToList())
+            _fieldSessions.TryRemove(k, out _);
+        foreach (var k in _dungeonFloorCache.Keys.Where(x => x.PlayerId == playerId).ToList())
+            _dungeonFloorCache.TryRemove(k, out _);
+        foreach (var k in _dungeonSpotMeta.Keys.Where(x => x.PlayerId == playerId).ToList())
+            _dungeonSpotMeta.TryRemove(k, out _);
+        foreach (var k in _dungeonGimmickPos.Keys.Where(x => x.PlayerId == playerId).ToList())
+            _dungeonGimmickPos.TryRemove(k, out _);
+    }
+
     private string MasterFile(string name) => Path.Combine(_masterDataDir, name);
 
     private void InvalidateMasterCaches()
