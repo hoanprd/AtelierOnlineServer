@@ -67,12 +67,21 @@ def load_settings() -> dict:
 
 def get_active_db_path(cfg: dict) -> Path:
     build_cfg = cfg.get("ServerBuildConfig", "Debug")
-    return ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "data" / "ao_private.db"
+    data_dir = ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "data"
+    legacy = data_dir / "ao_private.db"
+    if legacy.exists():
+        return legacy
+    return data_dir / "ao_offline.db"
 
 
 def get_server_exe_path(cfg: dict) -> Path:
     build_cfg = cfg.get("ServerBuildConfig", "Debug")
-    return ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "AOPrivateServer.exe"
+    bin_dir = ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0"
+    new_exe = bin_dir / "AOOfflineServer.exe"
+    if new_exe.exists():
+        return new_exe
+    legacy_exe = bin_dir / "AOPrivateServer.exe"
+    return legacy_exe if legacy_exe.exists() else new_exe
 
 
 def _adb_cmd(cfg: dict, *args: str, capture: bool = False, check: bool = False) -> subprocess.CompletedProcess:
@@ -113,12 +122,13 @@ def _kill_pid_tree(pid: int) -> None:
 
 def _kill_stray_processes() -> None:
     if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/F", "/IM", "AOPrivateServer.exe"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        for exe_name in ("AOOfflineServer.exe", "AOPrivateServer.exe"):
+            subprocess.run(
+                ["taskkill", "/F", "/IM", exe_name],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         ps_kill = (
             "Get-CimInstance Win32_Process | Where-Object { "
             "$_.CommandLine -like '*run_frida_poc.py*' -or $_.CommandLine -like '*adb.exe*logcat*' "

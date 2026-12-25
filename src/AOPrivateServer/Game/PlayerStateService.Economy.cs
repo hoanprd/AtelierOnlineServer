@@ -45,8 +45,8 @@ public sealed partial class PlayerStateService
                 s.Presents.Add(new PresentInfoData
                 {
                     ID = ++s.NextItemId,
-                    TTL = "ログインボーナス",
-                    MSG = $"{nextDay}日目のログインボーナスです。",
+                    TTL = L("SRV_TTL_LOGIN", "ログインボーナス"),
+                    MSG = LF("SRV_MSG_LOGIN_DAY_FMT", "{0}日目のログインボーナスです。", nextDay),
                     ICON = knownWealthDfs.Contains(r.RewardDf) ? r.RewardDf : 0,
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),
@@ -60,8 +60,8 @@ public sealed partial class PlayerStateService
                 s.Presents.Add(new PresentInfoData
                 {
                     ID = ++s.NextItemId,
-                    TTL = "ログインボーナス",
-                    MSG = $"{nextDay}日目のログインボーナスです。",
+                    TTL = L("SRV_TTL_LOGIN", "ログインボーナス"),
+                    MSG = LF("SRV_MSG_LOGIN_DAY_FMT", "{0}日目のログインボーナスです。", nextDay),
                     ICON = 0, // PresentListItem.Init treats ICON != 0 strictly as wealth.json DF; 0 renders default gift box
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),
@@ -185,13 +185,13 @@ public sealed partial class PlayerStateService
             var fpCfg = Config.FairyPickConfigs.FirstOrDefault(c => c.Enabled && c.AreaId == fld && c.DungeonId == (req?.DGN ?? 0));
             if (fpCfg is null || !unlockedAreas.Contains(fpCfg.AreaId))
             {
-                return (1, MakeEnhanceErrorPop("妖精さんのお手伝い", "指定されたエリアは選択できません。"), [], null, s.Inventory, s.Wealth, null, null);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_FAIRY", "妖精さんのお手伝い"), L("SRV_MSG_FAIRY_BAD_AREA", "指定されたエリアは選択できません。")), [], null, s.Inventory, s.Wealth, null, null);
             }
 
             var cost = cnt * Math.Max(1, Config.Global.FairyPickTicketCost);
             if (GetWealthAmountLocked(s, (int)AoWealthType.FairyTicket) < cost)
             {
-                return (1, MakeEnhanceErrorPop("妖精さんのお手伝い", "妖精チケットが不足しています。"), [], null, s.Inventory, s.Wealth, null, null);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_FAIRY", "妖精さんのお手伝い"), L("SRV_MSG_FAIRY_NO_TKT", "妖精チケットが不足しています。")), [], null, s.Inventory, s.Wealth, null, null);
             }
 
             TrySpendWealthLocked(s, (int)AoWealthType.FairyTicket, cost);
@@ -269,7 +269,7 @@ public sealed partial class PlayerStateService
             var ids = req?.LIST?.Select(x => x.ID).Where(id => id > 0).Distinct().ToList() ?? [];
             if (ids.Count == 0)
             {
-                return (1, MakeEnhanceErrorPop("還元エラー", "還元するアイテムを選択してください。"), new RestoreData(), null, s.Inventory, s.Wealth);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_RESTORE_ERR", "還元エラー"), L("SRV_MSG_RESTORE_EMPTY", "還元するアイテムを選択してください。")), new RestoreData(), null, s.Inventory, s.Wealth);
             }
 
             var itemMasters = GetItemMasterLookup().ByDf;
@@ -317,7 +317,7 @@ public sealed partial class PlayerStateService
 
             if (restoredCount == 0)
             {
-                return (1, MakeEnhanceErrorPop("還元エラー", "還元できるアイテムがありません。"), new RestoreData(), null, s.Inventory, s.Wealth);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_RESTORE_ERR", "還元エラー"), L("SRV_MSG_RESTORE_NONE", "還元できるアイテムがありません。")), new RestoreData(), null, s.Inventory, s.Wealth);
             }
 
             AddWealthLocked(s, (int)AoWealthType.Ether, totalEther);
@@ -350,7 +350,7 @@ public sealed partial class PlayerStateService
 
             if (!TrySpendWealthLocked(s, wthDf, cost))
             {
-                return (1, MakeEnhanceErrorPop("コンティニューエラー", "復活チケットまたはコールが不足しています。"), s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_REVIVE_ERR", "コンティニューエラー"), L("SRV_MSG_REVIVE_NO_CUR", "復活チケットまたはコールが不足しています。")), s.Wealth, s.Inventory);
             }
 
             SaveLocked(acc.Id, s);
@@ -451,7 +451,7 @@ public sealed partial class PlayerStateService
             var unlocked = BuildUnlockedProfileTitlesLocked(s);
             if (!unlocked.Any(t => t.DF == title.DF && t.STP == title.STP))
             {
-                return (1, MakeEnhanceErrorPop("称号エラー", "未獲得の称号は設定できません。"));
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_TITLE_ERR", "称号エラー"), L("SRV_MSG_TITLE_LOCKED", "未獲得の称号は設定できません。")));
             }
 
             s.EquippedTitle = new DegreeInfoData { DF = title.DF, STP = title.STP };

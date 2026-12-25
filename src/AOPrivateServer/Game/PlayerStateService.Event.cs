@@ -13,10 +13,12 @@ public sealed partial class PlayerStateService
     private readonly ConcurrentDictionary<int, bool> _runtimeEventEnabledOverrides = new();
     private int? _runtimeActiveAdventEventId;
     private string _bannerDir = string.Empty;
+    private string _localizedBannerDir = string.Empty;
 
-    public void SetBannerDir(string bannerDir)
+    public void SetBannerDir(string bannerDir, string? localizedBannerDir = null)
     {
         _bannerDir = string.IsNullOrWhiteSpace(bannerDir) ? string.Empty : Path.GetFullPath(bannerDir);
+        _localizedBannerDir = string.IsNullOrWhiteSpace(localizedBannerDir) ? string.Empty : Path.GetFullPath(localizedBannerDir);
     }
 
     public string? ResolveBannerFilePath(string? fileName)
@@ -24,6 +26,16 @@ public sealed partial class PlayerStateService
         if (string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(_bannerDir)) return null;
         if (fileName.Contains('/') || fileName.Contains('\\') || fileName.Contains("..", StringComparison.Ordinal)) return null;
         if (!fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
+
+        if (_loc.IsEnglish && !string.IsNullOrWhiteSpace(_localizedBannerDir) && Directory.Exists(_localizedBannerDir))
+        {
+            var locFull = Path.GetFullPath(Path.Combine(_localizedBannerDir, fileName));
+            if (locFull.StartsWith(_localizedBannerDir, StringComparison.OrdinalIgnoreCase) && File.Exists(locFull))
+                return locFull;
+            var locFallback = Path.Combine(_localizedBannerDir, "banner_ev_default.png");
+            if (File.Exists(locFallback))
+                return locFallback;
+        }
 
         var full = Path.GetFullPath(Path.Combine(_bannerDir, fileName));
         if (!full.StartsWith(_bannerDir, StringComparison.OrdinalIgnoreCase)) return null;

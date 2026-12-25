@@ -78,18 +78,23 @@ public sealed class BundlePackService
         if (expectedTotal > 0)
             ready = ready && currentTotal >= expectedTotal - 10;
 
+        bool hasEnBundles = File.Exists(Path.Combine(appRoot, "localization", "compiled", "bundles", "en", "loc_manifest.json"));
+        var enTag = hasEnBundles ? Loc.T("LNC_BUNDLE_EN_TAG", ", EN=OK") : string.Empty;
+
         string summary;
         if (ready)
         {
-            summary = $"Sẵn sàng ({currentTotal:N0} files | Custom={customCount:N0}, Cache={cacheCount:N0}, EnObb={enObbCount:N0}, Master={masterCount})";
+            summary = Loc.F("LNC_BUNDLE_READY_FMT", "Sẵn sàng ({0} files | Custom={1}, Cache={2}, EnObb={3}, Master={4}{5})",
+                currentTotal.ToString("N0"), customCount.ToString("N0"), cacheCount.ToString("N0"), enObbCount.ToString("N0"), masterCount, enTag);
         }
         else if (currentTotal == 0 || !hasHeader)
         {
-            summary = "Chưa bơm gói Bundle! Hãy bấm 'Bơm Gói Bundle (.zip)' để nạp dữ liệu cho server local.";
+            summary = Loc.T("LNC_BUNDLE_MISSING_FMT", "Chưa bơm gói Bundle! Hãy bấm 'Bơm Gói Bundle (.zip)' để nạp dữ liệu cho server local.");
         }
         else
         {
-            summary = $"Thiếu dữ liệu (Hiện có {currentTotal:N0} files | Header={hasHeader}, Custom={customCount:N0}, Master={masterCount})";
+            summary = Loc.F("LNC_BUNDLE_PARTIAL_FMT", "Thiếu dữ liệu (Hiện có {0} files | Header={1}, Custom={2}, Master={3})",
+                currentTotal.ToString("N0"), hasHeader, customCount.ToString("N0"), masterCount);
         }
 
         return new BundleStatus(ready, cacheCount, customCount, enObbCount, masterCount, spawnCount, expectedTotal, summary);
@@ -153,6 +158,7 @@ public sealed class BundlePackService
                 var normName = entry.FullName.Replace('\\', '/').TrimStart('/');
                 if (!normName.StartsWith("data/", StringComparison.OrdinalIgnoreCase)
                     && !normName.StartsWith("CustomBundles/", StringComparison.OrdinalIgnoreCase)
+                    && !normName.StartsWith("localization/", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(normName, ManifestFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException($"Gói Bundle chứa đường dẫn không hợp lệ: '{entry.FullName}'");

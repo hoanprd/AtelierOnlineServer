@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-One-command release packager for AOPrivateServer (Split 2-package P1 layout):
-  1) dist/AOPrivateServer_Release/         (Self-contained Win-x64 Server + Launcher + ADB + Config + Patched APK + README)
-  2) dist/AOPrivateServer_Win64_v1.0.zip   (Core downloadable archive, ~180-220 MB)
+One-command release packager for AOOfflineServer (Split 2-package P1 layout):
+  1) dist/AOOfflineServer_Release/         (Single-file Launcher + Self-contained Win-x64 Server + ADB + Config + Patched APK + README)
+  2) dist/AOOfflineServer_Win64_v1.0.zip   (Core downloadable archive, ~180-220 MB)
   3) dist/AO_BundlePack.zip (+ optional --split-mb 1900 -> .zip.001/.002)
      Deduplicated read-only bundle archive (CustomBundles + unique JP Caches + whitelisted EN OBB + master + SpawnList)
 
@@ -102,7 +102,7 @@ def load_local_paths() -> dict[str, str]:
 
 def write_readme(release_dir: Path) -> None:
     readme = """====================================================================
-  ATELIER ONLINE JP v3.15.3 — OFFLINE PRIVATE SERVER & CLIENT
+  ATELIER ONLINE JP v3.15.3 — OFFLINE SERVER & CLIENT
 ====================================================================
 
 CHAY DUOC TREN: Windows 10/11 (x64) — KHONG can .NET, Python, Frida, hay Root!
@@ -112,7 +112,7 @@ GIA LAP HO TRO: MuMu Player 12/6, LDPlayer 4/5/9, BlueStacks 5/X,
 --------------------------------------------------------------------
 HUONG DAN 3 BUOC CHOI NGAY
 --------------------------------------------------------------------
-BUOC 1: Mo "AOPrivateServer.Launcher.exe"
+BUOC 1: Mo "AOOfflineServer.Launcher.exe"
   - Lan dau mo Launcher se bat buoc ban:
       * Tao tai khoan moi (co the tao nhieu tai khoan va doi qua lai)
       * HOAC Import file Save (*.ao-save.json / *.db) tu may khac!
@@ -152,9 +152,15 @@ SAO LUU & CHUYEN SAVE SANG MAY KHAC
   * "Tao moi" / chon dropdown de chuyen qua lai giua nhieu tai khoan rieng biet.
 
 --------------------------------------------------------------------
-TUY CHINH SU KIEN & CAU HINH
+TUY CHINH NGON NGU (VI / EN / JP) & SU KIEN
 --------------------------------------------------------------------
-- Chinh truc tiep trong thu muc "config\\table\\*.csv" (mac dinh chi bat EV=14).
+- Chon ngon ngu ngay o thanh tren cung cua Launcher:
+    * Tieng Viet (Game: JP) | Tieng Viet (Game: EN)
+    * English (EN Full)     | Japanese (JP Original)
+- Khi doi ngon ngu, Launcher se tu dong tat Game, dung Server,
+  cai de APK tuong ung (giu nguyen save/cache) va khoi dong lai!
+- File ngon ngu tach rieng tai "localization\\Localization.csv" (4 cot: IDText,JP,EN,VI).
+- Cau hinh gameplay nam trong "config\\table\\*.csv" (mac dinh chi bat EV=14).
 - Bam "Reload CSV" tren Launcher de ap dung ma khong can khoi dong lai server.
 """
     (release_dir / "README_HUONG_DAN.txt").write_text(readme, encoding="utf-8-sig")
@@ -166,7 +172,7 @@ def run_publish(release_dir: Path) -> None:
     release_dir.mkdir(parents=True, exist_ok=True)
     server_dir = release_dir / "server"
 
-    print("[BUILD] Publishing AOPrivateServer (win-x64 self-contained)...", flush=True)
+    print("[BUILD] Publishing AOOfflineServer (win-x64 self-contained)...", flush=True)
     subprocess.check_call([
         "dotnet", "publish",
         str(REPO_ROOT / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"),
@@ -179,13 +185,16 @@ def run_publish(release_dir: Path) -> None:
         "-o", str(server_dir),
     ])
 
-    print("[BUILD] Publishing AOPrivateServer.Launcher (win-x64 self-contained)...", flush=True)
+    print("[BUILD] Publishing AOOfflineServer.Launcher (win-x64 single-file self-contained)...", flush=True)
     subprocess.check_call([
         "dotnet", "publish",
         str(REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "AOPrivateServer.Launcher.csproj"),
         "-c", "Release",
         "-r", "win-x64",
         "--self-contained", "true",
+        "-p:PublishSingleFile=true",
+        "-p:IncludeNativeLibrariesForSelfExtract=true",
+        "-p:EnableCompressionInSingleFile=true",
         "-p:DebugType=None",
         "-p:DebugSymbols=false",
         "-o", str(release_dir),
@@ -200,6 +209,20 @@ def run_publish(release_dir: Path) -> None:
             shutil.copytree(s, cfg_dst / sub)
     if (cfg_src / "README.md").exists():
         shutil.copy2(cfg_src / "README.md", cfg_dst / "README.md")
+
+    # H2: Separate editable localization/ folder (Localization.csv + README.md + compiled/loc_table.bin)
+    # P1-A: EN AssetBundles (localization/compiled/bundles/en & banners/en) go inside AO_BundlePack.zip!
+    loc_src = REPO_ROOT / "localization"
+    loc_dst = release_dir / "localization"
+    loc_dst.mkdir(parents=True, exist_ok=True)
+    for fn in ("Localization.csv", "README.md"):
+        s = loc_src / fn
+        if s.exists():
+            shutil.copy2(s, loc_dst / fn)
+    loc_bin_src = loc_src / "compiled" / "loc_table.bin"
+    if loc_bin_src.exists():
+        (loc_dst / "compiled").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(loc_bin_src, loc_dst / "compiled" / "loc_table.bin")
 
     # Copy bundled Google ADB tools
     adb_dst = release_dir / "tools" / "adb"
@@ -220,10 +243,20 @@ def run_publish(release_dir: Path) -> None:
 def audit_release_cleanliness(release_dir: Path) -> None:
     print("[AUDIT] Checking release directory cleanliness...", flush=True)
     bad_files = []
+    root_files = sorted(p.name for p in release_dir.iterdir() if p.is_file())
+    expected_root_files = ["AOOfflineServer.Launcher.exe", "README_HUONG_DAN.txt"]
+    if root_files != expected_root_files:
+        bad_files.append(f"Unexpected root files: {root_files} (expected {expected_root_files})")
+    server_exe = release_dir / "server" / "AOOfflineServer.exe"
+    if not server_exe.exists():
+        bad_files.append(f"Missing server executable: {server_exe}")
     for p in release_dir.rglob("*"):
+        rel = p.relative_to(release_dir).as_posix()
+        rel_low = rel.lower()
+        if "private" in rel_low and not rel_low.startswith("server/system.private."):
+            bad_files.append(f"Sensitive 'private' path in release: {rel}")
         if not p.is_file():
             continue
-        rel = p.relative_to(release_dir).as_posix()
         if rel.endswith("appsettings.Local.json") or rel.endswith(".db") or rel.endswith(".db-wal") or rel.endswith(".db-shm"):
             bad_files.append(f"Forbidden file: {rel}")
         if "config/compiled/" in rel:
@@ -234,7 +267,16 @@ def audit_release_cleanliness(release_dir: Path) -> None:
                 bad_files.append(f"Hardcoded dev path found in: {rel}")
     if bad_files:
         raise RuntimeError("Release cleanliness audit FAILED:\n  " + "\n  ".join(bad_files))
-    print("[AUDIT] Cleanliness PASS (0 appsettings.Local.json, 0 *.db, 0 compiled/, 0 dev paths)")
+    apk_jp = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
+    apk_en = release_dir / "client" / "AO_EN_v3.15.3_Offline.apk"
+    for apk_p in (apk_jp, apk_en):
+        if not apk_p.exists() or apk_p.stat().st_size < 90_000_000:
+            raise RuntimeError(f"Release APK missing or too small: {apk_p}")
+    loc_csv = release_dir / "localization" / "Localization.csv"
+    loc_bin = release_dir / "localization" / "compiled" / "loc_table.bin"
+    if not loc_csv.exists() or not loc_bin.exists():
+        raise RuntimeError(f"Missing localization files in release: csv={loc_csv.exists()}, bin={loc_bin.exists()}")
+    print(f"[AUDIT] Cleanliness PASS (root={root_files}, 0 'private' paths, 0 appsettings.Local.json, 0 *.db, 0 compiled/, 0 dev paths, APK_JP={apk_jp.stat().st_size:,} B, APK_EN={apk_en.stat().st_size:,} B, loc_bin={loc_bin.stat().st_size:,} B)")
 
 
 def zip_core_release(release_dir: Path, out_zip: Path) -> None:
@@ -247,7 +289,7 @@ def zip_core_release(release_dir: Path, out_zip: Path) -> None:
             if not p.is_file():
                 continue
             rel = p.relative_to(release_dir).as_posix()
-            zf.write(p, f"AOPrivateServer_Release/{rel}")
+            zf.write(p, f"AOOfflineServer_Release/{rel}")
             count += 1
     size_mb = out_zip.stat().st_size / (1024 * 1024)
     print(f"[ZIP OK] {out_zip} ({count} files, {size_mb:.2f} MB)")
@@ -318,6 +360,21 @@ def pack_bundle_archive(dist_dir: Path, split_mb: int) -> None:
             entries.append((p, f"data/SpawnList/{p.name}"))
             spawn_count += 1
 
+    # P1-A: Include compiled EN AssetBundles & EN HTTP event banners inside AO_BundlePack.zip
+    loc_en_count = 0
+    loc_en_bundles = REPO_ROOT / "localization" / "compiled" / "bundles" / "en"
+    if loc_en_bundles.exists():
+        for p in sorted(loc_en_bundles.iterdir()):
+            if p.is_file():
+                entries.append((p, f"localization/compiled/bundles/en/{p.name}"))
+                loc_en_count += 1
+    loc_en_banners = REPO_ROOT / "localization" / "compiled" / "banners" / "en"
+    if loc_en_banners.exists():
+        for p in sorted(loc_en_banners.iterdir()):
+            if p.is_file():
+                entries.append((p, f"localization/compiled/banners/en/{p.name}"))
+                loc_en_count += 1
+
     total_bytes = sum(src.stat().st_size for src, _ in entries)
     manifest = {
         "generatedUtc": datetime.now(timezone.utc).isoformat(),
@@ -328,10 +385,11 @@ def pack_bundle_archive(dist_dir: Path, split_mb: int) -> None:
         "enObbFiles": en_count,
         "masterFiles": master_count,
         "spawnListFiles": spawn_count,
+        "locEnFiles": loc_en_count,
     }
     print(
         f"[BUNDLE] Packing {len(entries):,} files ({total_bytes / (1024 * 1024):.2f} MB) "
-        f"[custom={custom_count}, cache={cache_count}, enObb={en_count}, master={master_count}, spawn={spawn_count}]...",
+        f"[custom={custom_count}, cache={cache_count}, enObb={en_count}, master={master_count}, spawn={spawn_count}, locEn={loc_en_count}]...",
         flush=True,
     )
 
@@ -383,23 +441,58 @@ def main() -> None:
 
     dist_dir = args.out_dir.resolve()
     dist_dir.mkdir(parents=True, exist_ok=True)
-    release_dir = dist_dir / "AOPrivateServer_Release"
+    release_dir = dist_dir / "AOOfflineServer_Release"
+    existing_jp = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
+    existing_en = release_dir / "client" / "AO_EN_v3.15.3_Offline.apk"
+    preserved_jp = dist_dir / ".tmp_preserved_jp.apk"
+    preserved_en = dist_dir / ".tmp_preserved_en.apk"
+    for p in (preserved_jp, preserved_en):
+        if p.exists():
+            p.unlink()
 
-    run_publish(release_dir)
+    if args.skip_apk:
+        if existing_jp.exists():
+            shutil.move(str(existing_jp), str(preserved_jp))
+            print(f"[APK] Temporarily preserved existing JP APK ({preserved_jp.stat().st_size:,} B)")
+        if existing_en.exists():
+            shutil.move(str(existing_en), str(preserved_en))
+            print(f"[APK] Temporarily preserved existing EN APK ({preserved_en.stat().st_size:,} B)")
 
-    if not args.skip_apk:
-        og_apk = resolve_og_apk_path(args.apk)
-        build_patched_apk(og_apk, release_dir / "client" / "AO_JP_v3.15.3_Offline.apk")
-    else:
-        cached_apk = REPO_ROOT / "tools" / "release_tools" / "cached_AO_JP_v3.15.3_Offline.apk"
-        if cached_apk.exists():
-            dst = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(cached_apk, dst)
-            print(f"[APK] Reused verified APK -> {dst} ({dst.stat().st_size:,} B)")
+    try:
+        run_publish(release_dir)
+
+        dst_jp = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
+        dst_en = release_dir / "client" / "AO_EN_v3.15.3_Offline.apk"
+        if not args.skip_apk:
+            og_apk = resolve_og_apk_path(args.apk)
+            build_patched_apk(og_apk, dst_jp, lang="jp")
+            build_patched_apk(og_apk, dst_en, lang="en", loc_csv=REPO_ROOT / "localization" / "Localization.csv")
+        else:
+            dst_jp.parent.mkdir(parents=True, exist_ok=True)
+            if preserved_jp.exists():
+                shutil.move(str(preserved_jp), str(dst_jp))
+                print(f"[APK] Restored preserved JP APK -> {dst_jp} ({dst_jp.stat().st_size:,} B)")
+            if preserved_en.exists():
+                shutil.move(str(preserved_en), str(dst_en))
+                print(f"[APK] Restored preserved EN APK -> {dst_en} ({dst_en.stat().st_size:,} B)")
+    finally:
+        for tmp_p, dst_p in ((preserved_jp, release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"), (preserved_en, release_dir / "client" / "AO_EN_v3.15.3_Offline.apk")):
+            if tmp_p.exists():
+                dst_p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(tmp_p), str(dst_p))
 
     audit_release_cleanliness(release_dir)
-    zip_core_release(release_dir, dist_dir / "AOPrivateServer_Win64_v1.0.zip")
+    zip_core_release(release_dir, dist_dir / "AOOfflineServer_Win64_v1.0.zip")
+
+    # Remove old AOPrivateServer_* release artifacts so dist/ stays clean and unambiguous
+    old_rel_dir = dist_dir / "AOPrivateServer_Release"
+    old_rel_zip = dist_dir / "AOPrivateServer_Win64_v1.0.zip"
+    if old_rel_dir.exists():
+        shutil.rmtree(old_rel_dir)
+        print(f"[CLEANUP] Removed legacy dir: {old_rel_dir}")
+    if old_rel_zip.exists():
+        old_rel_zip.unlink()
+        print(f"[CLEANUP] Removed legacy zip: {old_rel_zip}")
 
     if not args.skip_bundles:
         pack_bundle_archive(dist_dir, split_mb=args.split_mb)

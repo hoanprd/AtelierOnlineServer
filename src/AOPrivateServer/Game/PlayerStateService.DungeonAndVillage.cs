@@ -17,7 +17,7 @@ public sealed partial class PlayerStateService
     private VillageConfigRow ResolveVillageConfig(int townId)
     {
         if (Config.Villages.TryGetValue(townId, out var cfg)) return cfg;
-        return new VillageConfigRow(townId > 0 ? townId : 1, $"村{townId}", 1, 0, 0, Enabled: true);
+        return new VillageConfigRow(townId > 0 ? townId : 1, LF("SRV_VILLAGE_FMT", "村{0}", townId), 1, 0, 0, Enabled: true);
     }
 
     public (VillageInfoData Info, QuestSummaryData? QuestDelta, InventoryListData? InvAdd, WealthListData Wealth, AlchemyUserInfoData? Alc, PartyInfoData? Party)
@@ -88,7 +88,7 @@ public sealed partial class PlayerStateService
             {
                 return (
                     1,
-                    [new PopupInfoData { TYPE = 1, CAP = "宿屋", MSG = "コールが不足しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_INN", "宿屋"), MSG = L("SRV_MSG_NO_COLE", "コールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                     s.Party,
                     s.Wealth,
                     new VillageHealData { HEAL = 0 });
@@ -141,17 +141,17 @@ public sealed partial class PlayerStateService
                 false,
                 null,
                 1,
-                [new PopupInfoData { TYPE = 1, CAP = "ダンジョン", MSG = "このダンジョンはまだ解放されていません（現在準備中）。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_DUNGEON", "ダンジョン"), MSG = L("SRV_MSG_DUN_LOCKED_SOON", "このダンジョンはまだ解放されていません（現在準備中）。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                 "Unlisted");
         }
 
         var questUnlocked = EvaluateQuestUnlockLocked(s, dCfg.UnlockQuestDf, dCfg.UnlockMode);
         if (!dCfg.Enabled || !questUnlocked)
         {
-            var cap = !string.IsNullOrWhiteSpace(dCfg.Name) ? dCfg.Name : "ダンジョン";
+            var cap = !string.IsNullOrWhiteSpace(dCfg.Name) ? L($"SRV_DUN_{dCfg.DungeonId}_NAME", dCfg.Name) : L("SRV_TTL_DUNGEON", "ダンジョン");
             var msg = !string.IsNullOrWhiteSpace(dCfg.LockedMessage)
-                ? dCfg.LockedMessage
-                : "このダンジョンはまだ解放されていません。";
+                ? L($"SRV_DUN_{dCfg.DungeonId}_LOCK", dCfg.LockedMessage)
+                : L("SRV_MSG_DUN_LOCKED", "このダンジョンはまだ解放されていません。");
             var reason = !dCfg.Enabled ? "Disabled" : "QuestLocked";
             return (
                 false,
@@ -174,7 +174,9 @@ public sealed partial class PlayerStateService
 
         if (rules.Count == 0)
         {
-            var fallbackNames = dCfg.DifficultyNames is { Length: > 0 } ? dCfg.DifficultyNames : ["初級"];
+            var fallbackNames = dCfg.DifficultyNames is { Length: > 0 }
+                ? L($"SRV_DUN_{dCfg.DungeonId}_DIFFS", string.Join("|", dCfg.DifficultyNames)).Split('|')
+                : [L("SRV_DIFF_EASY", "初級")];
             var tiers = fallbackNames
                 .Select((nm, i) => new DungeonDifficultyData { NO = i + 1, NAME = nm, ULK = 1, QST = [] })
                 .ToArray();
@@ -288,7 +290,7 @@ public sealed partial class PlayerStateService
                 {
                     return (
                         1,
-                        [new PopupInfoData { TYPE = 1, CAP = "ウェイポイント", MSG = "エーテルが不足しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                        [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_WAYPOINT", "ウェイポイント"), MSG = L("SRV_MSG_NO_ETHER", "エーテルが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                         s.Wealth,
                         new DungeonFloorInfoData { OPN = 0, AET = cost });
                 }
@@ -558,10 +560,10 @@ public sealed partial class PlayerStateService
                 var nextLocked = tiers.FirstOrDefault(t => t.ULK == 0);
                 var qName = nextLocked?.QST is { Length: > 0 } && GetMasterQuestCatalog().QuestsByDf.TryGetValue(nextLocked.QST[0].DF, out var mq)
                     ? mq.Name
-                    : "試練クエスト";
+                    : L("SRV_TTL_TRIAL", "試練クエスト");
                 return (
                     1,
-                    [new PopupInfoData { TYPE = 1, CAP = dCfg.Name, MSG = $"クエスト「{qName}」をクリアすると解放されます。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    [new PopupInfoData { TYPE = 1, CAP = L($"SRV_DUN_{dCfg.DungeonId}_NAME", dCfg.Name), MSG = LF("SRV_MSG_TRIAL_LOCKED_FMT", "クエスト「{0}」をクリアすると解放されます。", qName), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                     "FloorTierLocked");
             }
 
@@ -745,10 +747,10 @@ public sealed partial class PlayerStateService
                 var nextLocked = tiers.FirstOrDefault(t => t.ULK == 0);
                 var qName = nextLocked?.QST is { Length: > 0 } && GetMasterQuestCatalog().QuestsByDf.TryGetValue(nextLocked.QST[0].DF, out var mq)
                     ? mq.Name
-                    : "試練クエスト";
+                    : L("SRV_TTL_TRIAL", "試練クエスト");
                 return (
                     null, null, null, 1,
-                    [new PopupInfoData { TYPE = 1, CAP = dCfg.Name, MSG = $"クエスト「{qName}」をクリアすると解放されます。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    [new PopupInfoData { TYPE = 1, CAP = L($"SRV_DUN_{dCfg.DungeonId}_NAME", dCfg.Name), MSG = LF("SRV_MSG_TRIAL_LOCKED_FMT", "クエスト「{0}」をクリアすると解放されます。", qName), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                     "FloorTierLocked");
             }
 

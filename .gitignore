@@ -21,6 +21,7 @@ __pycache__/
 launcher_settings.json
 src/AOPrivateServer/appsettings.Local.json
 config/compiled/
+localization/compiled/
 
 # Reproducible / oversized binaries (>100MB GitHub limit)
 CustomBundles/

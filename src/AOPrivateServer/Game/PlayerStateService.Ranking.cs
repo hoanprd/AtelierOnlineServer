@@ -26,7 +26,7 @@ public sealed partial class PlayerStateService
             EventId: 1001,
             SeasonNo: 1,
             FactorId: 30001,
-            Name: "降臨バトル Vol.1",
+            Name: L("SRV_ADVENT_DEFAULT_NAME", "降臨バトル Vol.1"),
             Active: true,
             BossQuestDfs: [810010001, 810010002, 810010003],
             BossEnemyDfs: [810010001, 810010002, 810010003],
@@ -120,7 +120,7 @@ public sealed partial class PlayerStateService
             new()
             {
                 ID = acc.Id,
-                NA = !string.IsNullOrEmpty(acc.Name) ? acc.Name : "アトリエ",
+                NA = !string.IsNullOrEmpty(acc.Name) ? acc.Name : L("SRV_DEF_ATELIER", "アトリエ"),
                 RANK = 1,
                 SCORE = selfBest,
                 CH = heroDf,
@@ -139,7 +139,7 @@ public sealed partial class PlayerStateService
             entries.Add(new RankingUserDataModel
             {
                 ID = RankingNpcIdBase + i,
-                NA = string.IsNullOrWhiteSpace(n.NpcName) ? $"ライバル{i + 1}" : n.NpcName,
+                NA = string.IsNullOrWhiteSpace(n.NpcName) ? LF("SRV_RIVAL_FMT", "ライバル{0}", i + 1) : n.NpcName,
                 RANK = 1,
                 SCORE = Math.Max(0, n.NpcScore),
                 CH = n.NpcCharaDf > 0 ? n.NpcCharaDf : 3,
@@ -276,7 +276,7 @@ public sealed partial class PlayerStateService
                     .ToList();
                 var npc = idx >= 0 && idx < npcRows.Count ? npcRows[idx] : npcRows.FirstOrDefault();
                 var cDf = npc?.NpcCharaDf > 0 ? npc.NpcCharaDf : 3;
-                var nm = npc?.NpcName ?? "ライバル";
+                var nm = npc?.NpcName ?? L("SRV_RIVAL_DEFAULT", "ライバル");
                 return new RankingPartyInfoDataModel
                 {
                     RANKING_PROFILE = new UserDetailBaseData
@@ -285,7 +285,7 @@ public sealed partial class PlayerStateService
                         UCD = $"NPC{targetId}",
                         NA = nm,
                         TTL = new DegreeInfoData { DF = npc?.NpcTitleDf > 0 ? npc.NpcTitleDf : 1, STP = 1 },
-                        CMT = "よろしくお願いします！",
+                        CMT = L("SRV_RIVAL_COMMENT", "よろしくお願いします！"),
                         LAR = 90,
                         LAT = NowJstString(),
                         LLT = NowJstString()
@@ -420,8 +420,8 @@ public sealed partial class PlayerStateService
                 s.Presents.Add(new PresentInfoData
                 {
                     ID = ++s.NextItemId,
-                    TTL = $"{season.Name} スコア報酬",
-                    MSG = $"スコア {r.ScoreThreshold:N0} 達成報酬です。",
+                    TTL = LF("SRV_ADVENT_SCORE_TITLE", "{0} スコア報酬", L($"SRV_ADVENT_{season.EventId}_NAME", season.Name)),
+                    MSG = LF("SRV_ADVENT_SCORE_DESC", "スコア {0} 達成報酬です。", r.ScoreThreshold.ToString("N0")),
                     ICON = r.RewardDf,
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),
@@ -435,8 +435,8 @@ public sealed partial class PlayerStateService
                 s.Presents.Add(new PresentInfoData
                 {
                     ID = ++s.NextItemId,
-                    TTL = $"{season.Name} スコア報酬",
-                    MSG = $"スコア {r.ScoreThreshold:N0} 達成報酬です。",
+                    TTL = LF("SRV_ADVENT_SCORE_TITLE", "{0} スコア報酬", L($"SRV_ADVENT_{season.EventId}_NAME", season.Name)),
+                    MSG = LF("SRV_ADVENT_SCORE_DESC", "スコア {0} 達成報酬です。", r.ScoreThreshold.ToString("N0")),
                     ICON = 0, // Present Box rule: ICON=0 for item-only presents so client draws item sprite cleanly
                     EPR = "2099-12-31 23:59:59",
                     SND = NowJstString(),

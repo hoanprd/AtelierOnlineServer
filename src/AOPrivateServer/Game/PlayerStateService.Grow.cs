@@ -354,7 +354,7 @@ public sealed partial class PlayerStateService
             var maxGrd = master?.MaxGrade ?? 8;
             if (mmb.GRD >= maxGrd)
             {
-                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = "限界突破", MSG = "これ以上限界突破できません。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
+                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_MAX", "これ以上限界突破できません。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
             }
 
             var excDf = master?.ExcWealthDf ?? 6;
@@ -364,7 +364,7 @@ public sealed partial class PlayerStateService
 
             if (GetWealthAmountLocked(s, excDf) < needStones || (needCole > 0 && GetWealthAmountLocked(s, 1) < needCole))
             {
-                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = "限界突破", MSG = "必要なアイテムまたはコールが不足しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
+                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_NO_MAT", "必要なアイテムまたはコールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
             }
 
             TrySpendWealthLocked(s, excDf, needStones);

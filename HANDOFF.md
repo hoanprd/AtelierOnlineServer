@@ -1,9 +1,34 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Private Server
 
-> **Cập nhật lúc:** 2026-12-24  
-> **Trạng thái hiện tại:** **HOÀN TẤT ĐÓNG GÓI PHÁT HÀNH (`C1/P1/T1/S1/V1`) + ĐA TÀI KHOẢN / SAVE EXPORT-IMPORT JSON + ROADMAP `GĐ 1–5`!** Đã đóng gói `dist/AOPrivateServer_Win64_v1.0.zip` (`191.64 MB`, self-contained `.NET 9`, Google `adb.exe`, Patched APK `AO_JP_v3.15.3_Offline.apk` vá ARM64+ARMv7 ký `v1/v2/v3`, `0` Root/Frida/Python) + `dist/AO_BundlePack.zip.001/.002` (`19,310` files, `2.80 GB`, sạch `0` file EN blacklist). Kiểm chứng 2 tầng: **`SmokeTest PASS=185, FAIL=0`**, Live V1 trên MuMu VM #2 sạch (`root_permission=false`, 0 Frida, 0 Python) qua `Account #1 (チョコ)` → Import JSON `Account #2 (サイファ)` → `.reset_prefs` không Root → switch-back `Account #1` (`0` miss, `0` catch-all, `0` crash).
+> **Cập nhật lúc:** 2026-12-25  
+> **Trạng thái hiện tại:** **HOÀN TẤT & NGHIỆM THU 2 TẦNG — HỆ THỐNG ĐA NGÔN NGỮ JP/EN/VI (`L2/C2/H2/P1-A`) & REBRAND `AOOfflineServer` (`PASS=188/188`, `0W/0E`, Sandbox Launcher + Live MuMu VM #2 `EN`/`EN→JP` PASS; working tree chưa commit/push chờ user yêu cầu).** *(Nền tảng trước: `GĐ 1–5` + đóng gói phát hành đa giả lập `C1/P1/T1/S1/V1` + đa tài khoản/save JSON.)*
 
-### 🔄 Cập Nhật Mới Nhất (2026-12-24 — Đóng Gói Phát Hành Đa Giả Lập + Đa Tài Khoản & Save Di Động)
+### 🔄 Cập Nhật Mới Nhất (2026-12-25 — Hoàn Tất & Nghiệm Thu 2 Tầng Localization JP/EN/VI [`L2/C2/H2/P1-A`] + Rebrand `AOOfflineServer`)
+1. **Quyết định đã chốt:**
+   - **`L2`:** [Localization.csv](file:///e:/PostGitHub/AOPrivateServer/localization/Localization.csv) `4` cột (`IDText,JP,EN,VI`, `UTF-8 BOM`, `\n` thoát 2 ký tự); Launcher `4` chế độ (`vi-jp` mặc định, `vi-en`, `en`, `jp`); Game Client chỉ `jp` / `en` (`FOT-CHIAROSTD-B.otf` chỉ có `19/74` dấu tiếng Việt).
+   - **`C2`:** Dual APK (`AO_JP_v3.15.3_Offline.apk` & `AO_EN_v3.15.3_Offline.apk`) ký **cùng keystore** `ao_private.keystore` để `adb install -r` giữ nguyên save/cache.
+   - **`H2`:** Tách riêng `localization/` (`Localization.csv`, `README.md`, `compiled/loc_table.bin`); gốc Release chỉ giữ `['AOOfflineServer.Launcher.exe', 'README_HUONG_DAN.txt']`.
+   - **Dịch 100% EN:** `empty_EN=0` (`86,318` dòng, `unique_ids=86,318`).
+   - **`P1-A`:** Đóng gói `localization/compiled/bundles/en/` (`1,536` bundles) + `banners/en/` (`90` PNGs) trực tiếp trong `dist/AO_BundlePack.zip.001/.002`.
+   - **Rebrand `AOOfflineServer` & Polish:** Single-Instance Mutex, chặn mở chồng giả lập, icon tùy chỉnh `AO_Game_Icon_2.png`, single-file Launcher & sửa DPI onboarding.
+2. **Artifacts Cuối Đã Build & Xác Minh SHA-256 (`task-28353`, `task-28361`, `[AUDIT] Cleanliness PASS`):**
+   - `dist/AOOfflineServer_Win64_v1.0.zip`: **`292,044,175 B`** (`278.52 MB`, `489` files), `SHA-256 = E16E0506ED239EE92C25A6375F7FAFF84B528CEB3388CE288428048D76128BB9`.
+   - `dist/AO_BundlePack.zip.001`: **`1,992,294,400 B`** (`1,900.00 MB`), `SHA-256 = 313E9BC0225AA8E6A1A60802D6571DF69DA6CBCB7FBF8ED5992B43B708507810`.
+   - `dist/AO_BundlePack.zip.002`: **`1,104,459,539 B`** (`1,053.29 MB`), `SHA-256 = 6E675AB4F768BC378A4F7AF4D8CF8DC0A0F0110413ABA858F411949D319CE4CB` — tổng `20,937` files (`custom=8,228, cache=3,929, enObb=7,042, master=38, spawn=73, locEn=1,627`).
+   - `dist/AOOfflineServer_Release/client/AO_JP_v3.15.3_Offline.apk`: **`95,314,237 B`**, `SHA-256 = 998EC3E207B5DBAD66CF7F0388B831B88C72C067D2ED5024F4A09B19EF8C9EF0` (`v1+v2+v3` PASS).
+   - `dist/AOOfflineServer_Release/client/AO_EN_v3.15.3_Offline.apk`: **`95,387,965 B`**, `SHA-256 = 5C83BB1E1174BA0D6B3B004261CC9BEB1973EEB8B57A522E2F531190BB075DDA` (`v1+v2+v3` PASS).
+   - `localization/compiled/loc_table.bin`: **`32,112 B`** (`1,000` runtime keys), `SHA-256 = 841AEA0DB1FD340DB339FD9F470BB7D087DDA17BAB6EFECCD3D5B13B636B08DC`.
+   - **Tầng 1:** `build_localization.py --compile --verify` **PASS**, `verify_ftitles_en.py` (`8/8` EN `FieldTitle` `allActive=True` & aligned), `verify_bundle.py --manifest --check-known` **PASS (`8,226`)**, `dotnet build` **`0 Warning(s), 0 Error(s)`**, `SmokeTest` **`PASS=188, FAIL=0`**.
+3. **Nghiệm Thu Tầng 2 (Sandbox Launcher + Live MuMu VM #2 Zero-Root) & 9 Lỗi Đã Bắt/Vá:**
+   - **Sandbox Launcher (125% DPI):** Onboarding VI (`loc_lnc_00_onboarding_vi.png`), Single-Instance Mutex PASS, thông báo skip trùng ngôn ngữ PASS, auto-restart `vi-jp → en → jp` (`--wait-restart`), `/health` `server="AOOfflineServer"`, `loc_lnc_v3_main_en.png` (`Multi-Account & JSON Save`, `Total: 1 acc`), `loc_lnc_v3_main_jp.png` (`複数アカウント & JSONセーブ`, `合計: 1 アカウント`).
+   - **Live MuMu VM #2 (`EN` + Swap `EN → JP`):** Boot, Terms, Update, Home (`Mission`), Shop, Gacha, Quest, Party, Equip (`King's Shield` giữ `icon_skill_07121`, `SPD`, `Empty`), Field (`Auto`), Battle/Result, TownMap (`Leave`), ADV (text EN + voice JP), `Area List` (`rv2_arealist_clean.png`: `Entrance of the Academy`, `Entrance of Ruhuna`, `Entrance of the Goblins' Den`, `White Lotus Pool`), `Albus` Field Title (`rv2_peak_6.png`: `Albus` + `The Land of White Sprouts` rõ nét, không cắt chữ), Daily Mission (`Left 56m`, `Friday Task 1/2`), swap `EN → JP` (`caches=269 → 269`, save Ether giữ nguyên). Audit sạch (`catch_all=0`, `asset_miss=0`, `http_5xx=0`, `srv_ex=0`).
+   - **9 lỗi thực tế đã vá:** `&` mnemonic (`MainForm.cs`), trùng `LNC_DB_SUMMARY_FMT`, chuỗi Card 3/device (`DatabaseManagerService.cs`, `UniversalEmulatorService.cs`), `24` nhãn EN lệch trên APK, `84` khóa `SRV_DAILY_*`, `/favicon.ico` `204`, `BuildLocalizedGates` trên `GetGateInfo`/`GetGateInfoWithInventory` (`PlayerStateService.Field.cs`), `UI_Field_Title` `Txt_01` active chain + căn Transform cha (`scripts/build_localization.py`), và `CS8604` warning ở `SmokeTest/Program.cs:6956`. Chi tiết đầy đủ tại §35 [session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md).
+   - **Ghi chú nhỏ không chặn:** `banner_ev_14.png` có thể giữ cache HTTP cũ khi swap nóng `EN → JP` (tùy chọn gắn `?lang=` sau), biển gỗ chỉ đường trong `maparea_01_001` là text baked của prefab gốc, ~55 dòng log nội bộ Launcher còn VI.
+4. **An toàn dữ liệu & Git:**
+   - Dev `src/AOPrivateServer/bin/Debug/net9.0/data/ao_private.db` (`606,208 B`) bảo toàn nguyên vẹn **`SHA-256 = 317E3C207A6FBC14A9D4F5B705E2AC4C761E173FBF4714E447350D537D157898`**.
+   - **Git:** Nhánh `Develop` (`HEAD = 3f96abd`), **CHƯA `git commit` / `git push`** (sẵn sàng commit/push khi người dùng yêu cầu).
+
+### 🔄 Cập Nhật Trước (2026-12-24 — Đóng Gói Phát Hành Đa Giả Lập + Đa Tài Khoản & Save Di Động)
 1. **Gói Phát Hành (`dist/`, gitignored):**
    - `dist/AOPrivateServer_Win64_v1.0.zip` (`191.64 MB`, `756` files, `Cleanliness PASS` — `0` `appsettings.Local.json`, `0` `*.db`, `0` `compiled/`, `0` đường dẫn dev).
    - `dist/AO_BundlePack.zip.001` (`1,900.00 MB`) + `dist/AO_BundlePack.zip.002` (`900.20 MB`) — `19,310` files (`custom=8,228`, `cache=3,929`, `enObb=7,042`, `master=38`, `spawn=73`).

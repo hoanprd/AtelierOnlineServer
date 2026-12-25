@@ -39,8 +39,11 @@ from setup_release_tools import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 JAVA_SRC_DIR = REPO_ROOT / "scripts" / "apk_patch_src"
-DEFAULT_OUT_APK = REPO_ROOT / "dist" / "AOPrivateServer_Release" / "client" / "AO_JP_v3.15.3_Offline.apk"
+DEFAULT_OUT_APK = REPO_ROOT / "dist" / "AOOfflineServer_Release" / "client" / "AO_JP_v3.15.3_Offline.apk"
+DEFAULT_OUT_APK_EN = REPO_ROOT / "dist" / "AOOfflineServer_Release" / "client" / "AO_EN_v3.15.3_Offline.apk"
+DEFAULT_LOC_CSV = REPO_ROOT / "localization" / "Localization.csv"
 WORK_DIR = TOOLS_DIR / "apk_build_work"
+SPLIT_CHUNK_SIZE = 1_048_576
 
 # Exact verified binary patches for lib/arm64-v8a/libil2cpp.so (file_off, expected_u32, patch_u32, label)
 ARM64_PATCHES: list[tuple[int, int, int, str]] = [
@@ -130,7 +133,7 @@ def compile_helper_smali(jdk_bin: Path, tmp_dir: Path) -> Path:
 
     run([javac, "--release", "8", "-d", str(classes_dir)] + java_files)
 
-    helper_class = classes_dir / "com" / "aoprivate" / "AoUrlRewriter.class"
+    helper_class = classes_dir / "com" / "aooffline" / "AoUrlRewriter.class"
     if not helper_class.exists():
         raise RuntimeError(f"Expected compiled class not found: {helper_class}")
 
@@ -154,7 +157,7 @@ def compile_helper_smali(jdk_bin: Path, tmp_dir: Path) -> Path:
 
     run([java_exe, "-jar", str(APKTOOL_JAR), "d", "-r", "-f", str(mini_zip), "-o", str(decoded_dir)])
 
-    smali_out = decoded_dir / "smali" / "com" / "aoprivate" / "AoUrlRewriter.smali"
+    smali_out = decoded_dir / "smali" / "com" / "aooffline" / "AoUrlRewriter.smali"
     if not smali_out.exists():
         raise RuntimeError(f"Expected disassembled Smali not found: {smali_out}")
     print(f"[SMALI] Generated helper Smali ({smali_out.stat().st_size} B)")
@@ -172,9 +175,9 @@ def patch_unity_web_request_smali(smali_path: Path) -> None:
         ".method constructor <init>(JLjava/lang/String;Ljava/util/Map;Ljava/lang/String;I)V\n"
         "    .locals 0\n\n"
         "    invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n\n"
-        "    invoke-static {p3}, Lcom/aoprivate/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
+        "    invoke-static {p3}, Lcom/aooffline/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
         "    move-result-object p3\n\n"
-        "    invoke-static {p5}, Lcom/aoprivate/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
+        "    invoke-static {p5}, Lcom/aooffline/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
         "    move-result-object p5"
     )
     if target not in text:
@@ -191,7 +194,7 @@ def patch_webview_plugin_smali(smali_path: Path) -> None:
         raise RuntimeError("Could not find expected CWebViewPlugin.LoadURL Smali method!")
     inject = (
         m.group(1)
-        + "    invoke-static {p1}, Lcom/aoprivate/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
+        + "    invoke-static {p1}, Lcom/aooffline/AoUrlRewriter;->rewrite(Ljava/lang/String;)Ljava/lang/String;\n\n"
         + "    move-result-object p1\n\n"
     )
     smali_path.write_text(text[: m.start()] + inject + text[m.end() :], encoding="utf-8")
@@ -205,7 +208,7 @@ def patch_unity_activity_smali(smali_path: Path) -> None:
         raise RuntimeError("Could not find expected UnityPlayerActivity.onCreate super call!")
     replacement = (
         target
-        + "\n\n    invoke-static {p0}, Lcom/aoprivate/AoUrlRewriter;->init(Landroid/app/Activity;)V"
+        + "\n\n    invoke-static {p0}, Lcom/aooffline/AoUrlRewriter;->init(Landroid/app/Activity;)V"
     )
     smali_path.write_text(text.replace(target, replacement, 1), encoding="utf-8")
     print("[SMALI] Patched UnityPlayerActivity.onCreate (AoUrlRewriter.init)")
@@ -227,7 +230,203 @@ def apply_binary_patches(so_path: Path, patches: list[tuple[int, int, int, str]]
     so_path.write_bytes(buf)
 
 
-def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False) -> None:
+def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None:
+    """Patches global-metadata.dat stringLiterals + assets/bin/Data UILabels & DataUnits using Localization.csv."""
+    import csv
+    import io
+    import UnityPy
+
+    if not loc_csv_path.exists():
+        raise FileNotFoundError(f"Localization CSV not found for EN APK build: {loc_csv_path}")
+
+    def unesc(s: str) -> str:
+        if not s or "\\" not in s:
+            return s
+        out: list[str] = []
+        i = 0
+        n = len(s)
+        while i < n:
+            c = s[i]
+            if c == "\\" and i + 1 < n:
+                nx = s[i + 1]
+                if nx == "n": out.append("\n"); i += 2; continue
+                if nx == "r": out.append("\r"); i += 2; continue
+                if nx == "\\": out.append("\\"); i += 2; continue
+            out.append(c)
+            i += 1
+        return "".join(out)
+
+    sl_map: dict[int, str] = {}
+    lbl_map: dict[str, dict[int, str]] = {}
+    du_map: dict[str, dict[int, dict[int, str]]] = {}
+
+    raw_csv = loc_csv_path.read_text(encoding="utf-8-sig")
+    reader = csv.reader(io.StringIO(raw_csv))
+    next(reader, None)  # skip header
+    for row in reader:
+        if len(row) < 3 or not row[0]:
+            continue
+        id_t = row[0].strip()
+        if not id_t.startswith("APK_"):
+            continue
+        en_val = unesc(row[2])
+        if not en_val:
+            continue
+        if id_t.startswith("APK_SL_"):
+            sl_map[int(id_t[len("APK_SL_"):])] = en_val
+        elif id_t.startswith("APK_LBL_"):
+            rest = id_t[len("APK_LBL_"):]
+            base, pid_s = rest.rsplit("_", 1)
+            lbl_map.setdefault(base, {})[int(pid_s)] = en_val
+        elif id_t.startswith("APK_DU_"):
+            rest = id_t[len("APK_DU_"):]
+            base_pid, si_s = rest.rsplit("_", 1)
+            base, pid_s = base_pid.rsplit("_", 1)
+            du_map.setdefault(base, {}).setdefault(int(pid_s), {})[int(si_s)] = en_val
+
+    print(f"[EN-APK] Loaded APK translations: SL={len(sl_map)}, UILabel files={len(lbl_map)}, DataUnit files={len(du_map)}")
+
+    # 1) Patch global-metadata.dat (relocate ONLY stringLiteralData to 4-byte aligned EOF)
+    gm_path = decoded_apk_dir / "assets" / "bin" / "Data" / "Managed" / "Metadata" / "global-metadata.dat"
+    gm = bytearray(gm_path.read_bytes())
+    hdr = list(struct.unpack_from("<64I", gm, 0))
+    if hdr[0] != 0xFAB11BAF or hdr[1] != 24:
+        raise RuntimeError(f"Unexpected global-metadata.dat header: magic=0x{hdr[0]:08X} ver={hdr[1]}")
+    sl_off, sl_sz, sld_off, sld_sz = hdr[2], hdr[3], hdr[4], hdr[5]
+    n_sl = sl_sz // 8
+    new_sld = bytearray()
+    sl_replaced = 0
+    for i in range(n_sl):
+        orig_len, orig_idx = struct.unpack_from("<Ii", gm, sl_off + i * 8)
+        if i in sl_map:
+            data = sl_map[i].encode("utf-8")
+            sl_replaced += 1
+        else:
+            data = bytes(gm[sld_off + orig_idx : sld_off + orig_idx + orig_len])
+        struct.pack_into("<Ii", gm, sl_off + i * 8, len(data), len(new_sld))
+        new_sld.extend(data)
+
+    # Align EOF to 4 bytes and append new stringLiteralData
+    while len(gm) % 4 != 0:
+        gm.append(0)
+    new_sld_off = len(gm)
+    gm.extend(new_sld)
+    hdr[4] = new_sld_off
+    hdr[5] = len(new_sld)
+    struct.pack_into("<64I", gm, 0, *hdr)
+    gm_path.write_bytes(gm)
+
+    # Verify global-metadata.dat readback
+    chk_gm = gm_path.read_bytes()
+    ch = struct.unpack_from("<64I", chk_gm, 0)
+    for idx_chk, exp_val in list(sl_map.items())[:10]:
+        ln_c, ix_c = struct.unpack_from("<Ii", chk_gm, ch[2] + idx_chk * 8)
+        got_c = chk_gm[ch[4] + ix_c : ch[4] + ix_c + ln_c].decode("utf-8")
+        if got_c != exp_val:
+            raise RuntimeError(f"global-metadata readback mismatch at SL[{idx_chk}]: {got_c!r} != {exp_val!r}")
+    print(f"[EN-APK] global-metadata.dat patched OK: replaced={sl_replaced}/{n_sl}, new_sld_off={new_sld_off}, new_len={len(gm):,}")
+
+    # 2) Patch UILabel (offset 204) & DataUnit strings inside assets/bin/Data/*
+    def patch_lps(buf: bytes, off: int, new_text: str) -> bytes:
+        old_ln = struct.unpack_from("<i", buf, off)[0]
+        old_pad = (old_ln + 3) & ~3
+        enc = new_text.encode("utf-8")
+        new_pad = (len(enc) + 3) & ~3
+        return buf[:off] + struct.pack("<i", len(enc)) + enc + (b"\x00" * (new_pad - len(enc))) + buf[off + 4 + old_pad:]
+
+    def find_du_strs(raw: bytes, start: int = 28) -> list[tuple[int, int, str]]:
+        out: list[tuple[int, int, str]] = []
+        i = start
+        n = len(raw)
+        while i + 4 <= n:
+            ln = struct.unpack_from("<i", raw, i)[0]
+            if 1 <= ln <= 1000 and i + 4 + ln <= n:
+                try:
+                    s = raw[i + 4 : i + 4 + ln].decode("utf-8")
+                    if s and all(c.isprintable() or c in "\r\n\t" for c in s):
+                        out.append((i, ln, s))
+                        i += 4 + ((ln + 3) & ~3)
+                        continue
+                except Exception:
+                    pass
+            i += 4
+        return out
+
+    bin_dir = decoded_apk_dir / "assets" / "bin" / "Data"
+    all_bases = sorted(set(lbl_map.keys()) | set(du_map.keys()))
+    patched_files = 0
+    patched_lbls = 0
+    patched_dus = 0
+
+    for base in all_bases:
+        single_p = bin_dir / base
+        split_parts = sorted(bin_dir.glob(f"{base}.split*"), key=lambda p: int(p.suffix.replace(".split", "")))
+        is_split = bool(split_parts)
+        if is_split:
+            raw_bytes = b"".join(p.read_bytes() for p in split_parts)
+        elif single_p.exists():
+            raw_bytes = single_p.read_bytes()
+        else:
+            print(f"  [EN-APK WARN] Missing bin/Data asset: {base}")
+            continue
+
+        env = UnityPy.load(raw_bytes)
+        orig_obj_count = len(env.objects)
+        l_edits = lbl_map.get(base, {})
+        d_edits = du_map.get(base, {})
+        file_changed = False
+
+        for o in env.objects:
+            if o.type.name != "MonoBehaviour":
+                continue
+            pid = o.path_id
+            if pid in l_edits:
+                r = o.get_raw_data()
+                if len(r) >= 212:
+                    new_txt = l_edits[pid]
+                    old_ln = struct.unpack_from("<i", r, 204)[0]
+                    if 0 <= old_ln <= 4000 and 208 + old_ln <= len(r):
+                        o.set_raw_data(patch_lps(r, 204, new_txt))
+                        patched_lbls += 1
+                        file_changed = True
+            elif pid in d_edits:
+                r = o.get_raw_data()
+                du_strs = find_du_strs(r, 28)
+                repls: list[tuple[int, str]] = []
+                for si, new_txt in d_edits[pid].items():
+                    if 0 <= si < len(du_strs):
+                        repls.append((du_strs[si][0], new_txt))
+                if repls:
+                    # Apply from highest byte offset downward so earlier offsets stay valid
+                    buf = r
+                    for off, new_txt in sorted(repls, key=lambda x: -x[0]):
+                        buf = patch_lps(buf, off, new_txt)
+                        patched_dus += 1
+                    o.set_raw_data(buf)
+                    file_changed = True
+
+        if not file_changed:
+            continue
+
+        saved = env.file.save()
+        # Structural readback check
+        chk_env = UnityPy.load(saved)
+        if len(chk_env.objects) != orig_obj_count:
+            raise RuntimeError(f"Object count changed in {base}: {orig_obj_count} -> {len(chk_env.objects)}")
+
+        if is_split:
+            for old_p in split_parts:
+                old_p.unlink()
+            for idx_chunk, start_off in enumerate(range(0, len(saved), SPLIT_CHUNK_SIZE)):
+                (bin_dir / f"{base}.split{idx_chunk}").write_bytes(saved[start_off : start_off + SPLIT_CHUNK_SIZE])
+        else:
+            single_p.write_bytes(saved)
+        patched_files += 1
+
+    print(f"[EN-APK] assets/bin/Data patched OK: files={patched_files}, UILabels={patched_lbls}, DataUnitStrs={patched_dus}")
+
+
+def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False, lang: str = "jp", loc_csv: Path | None = None) -> None:
     ensure_all_tools(force=False)
     jdk_bin = find_jdk_bin()
     if jdk_bin is None:
@@ -252,7 +451,7 @@ def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False) -> N
 
         run([java_exe, "-jar", str(APKTOOL_JAR), "d", "-r", "-f", str(og_apk), "-o", str(decoded_apk_dir)])
 
-        dest_smali = decoded_apk_dir / "smali" / "com" / "aoprivate" / "AoUrlRewriter.smali"
+        dest_smali = decoded_apk_dir / "smali" / "com" / "aooffline" / "AoUrlRewriter.smali"
         dest_smali.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(helper_smali, dest_smali)
 
@@ -265,6 +464,10 @@ def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False) -> N
         apply_binary_patches(decoded_apk_dir / "lib" / "arm64-v8a" / "libil2cpp.so", ARM64_PATCHES, "arm64-v8a")
         print("[PATCH] Patching lib/armeabi-v7a/libil2cpp.so...")
         apply_binary_patches(decoded_apk_dir / "lib" / "armeabi-v7a" / "libil2cpp.so", ARMV7_PATCHES, "armeabi-v7a")
+
+        # Optional EN full APK localization patch (global-metadata.dat + UILabel + DataUnit)
+        if lang.lower() == "en":
+            apply_en_apk_localization(decoded_apk_dir, loc_csv or DEFAULT_LOC_CSV)
 
         # Rebuild APK
         run([java_exe, "-jar", str(APKTOOL_JAR), "b", str(decoded_apk_dir), "-o", str(unsigned_apk)])
@@ -313,12 +516,15 @@ def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False) -> N
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apk", default=None, help="Path to OG JP v3.15.3 APK")
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT_APK, help="Output patched APK path")
+    ap.add_argument("--lang", choices=("jp", "en"), default="jp", help="Target APK language (jp or en)")
+    ap.add_argument("--loc-csv", type=Path, default=DEFAULT_LOC_CSV, help="Path to Localization.csv (used when --lang en)")
+    ap.add_argument("--out", type=Path, default=None, help="Output patched APK path")
     ap.add_argument("--keep-work", action="store_true")
     args = ap.parse_args()
 
+    out_path = args.out or (DEFAULT_OUT_APK_EN if args.lang == "en" else DEFAULT_OUT_APK)
     og_apk = resolve_og_apk_path(args.apk)
-    build_patched_apk(og_apk, args.out, keep_work=args.keep_work)
+    build_patched_apk(og_apk, out_path, keep_work=args.keep_work, lang=args.lang, loc_csv=args.loc_csv)
 
 
 if __name__ == "__main__":

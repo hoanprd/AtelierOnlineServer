@@ -1,4 +1,4 @@
-package com.aoprivate;
+package com.aooffline;
 
 import android.app.Activity;
 import android.content.SharedPreferences;

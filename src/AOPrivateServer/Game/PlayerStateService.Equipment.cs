@@ -117,7 +117,7 @@ public sealed partial class PlayerStateService
             var df = req?.DF > 0 ? req.DF : 1;
             var no = req?.NO > 0 ? req.NO : 1;
             var kind = req?.KIND ?? 0;
-            var name = string.IsNullOrEmpty(req?.NAME) ? $"セット{no}" : req.NAME;
+            var name = string.IsNullOrEmpty(req?.NAME) ? LF("SRV_EQUIP_SET_FMT", "セット{0}", no) : req.NAME;
 
             static EquipDataModel CloneModel(EquipDataModel? e) => new()
             {
@@ -589,7 +589,7 @@ public sealed partial class PlayerStateService
             ],
             MK = mmb.MK ?? new AppearanceInfoData
             {
-                NAME = string.IsNullOrEmpty(mmb.NA) ? "主人公" : mmb.NA,
+                NAME = string.IsNullOrEmpty(mmb.NA) ? L("SRV_DEF_HERO_NAME", "主人公") : mmb.NA,
                 GEN = mmb.GEN > 0 ? mmb.GEN : 2,
                 HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 2
             },

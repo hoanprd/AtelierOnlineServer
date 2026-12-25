@@ -179,6 +179,7 @@ public sealed partial class PlayerStateService
 
     private readonly PlayerDatabase _db;
     private readonly GameConfigStore _configStore;
+    private readonly LocalizationStore _loc;
     private readonly string _masterDataDir;
     private readonly string _spawnListDir;
     private readonly Func<string, bool>? _hasVersionAsset;
@@ -217,15 +218,20 @@ public sealed partial class PlayerStateService
         GameConfigStore? configStore = null,
         string? masterDataDir = null,
         string? spawnListDir = null,
-        Func<string, bool>? hasVersionAsset = null)
+        Func<string, bool>? hasVersionAsset = null,
+        LocalizationStore? localizationStore = null)
     {
         _db = db;
         _configStore = configStore ?? GameConfigStore.Default;
+        _loc = localizationStore ?? LocalizationStore.Default;
         _masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(masterDataDir, "AO_MASTER_DATA_DIR", Path.Combine("data", "master"));
         _spawnListDir = AoPathResolver.ResolveRepoOrEnvPath(spawnListDir, "AO_SPAWN_LIST_DIR", Path.Combine("data", "SpawnList"));
         _hasVersionAsset = hasVersionAsset;
         _configStore.OnReloaded += InvalidateMasterCaches;
     }
+
+    private string L(string idText, string fallbackJp) => _loc.T(idText, fallbackJp);
+    private string LF(string idText, string fallbackJp, params object[] args) => _loc.Format(idText, fallbackJp, args);
 
     private GameConfigSnapshot Config => _configStore.Current;
 
@@ -421,10 +427,10 @@ public sealed partial class PlayerStateService
     {
         var names = new Dictionary<int, string>
         {
-            [1] = "コール",
-            [2] = "エーテル",
-            [3] = "妖精チケット",
-            [55] = "即帰還チケット"
+            [1] = L("SRV_WTH_COLE", "コール"),
+            [2] = L("SRV_WTH_ETHER", "エーテル"),
+            [3] = L("SRV_WTH_FAIRY_TKT", "妖精チケット"),
+            [55] = L("SRV_WTH_RETURN_TKT", "即帰還チケット")
         };
         var knownDfs = new HashSet<int>();
         var path = MasterFile("wealth.json");
@@ -1031,11 +1037,11 @@ public sealed partial class PlayerStateService
         return starter;
     }
 
-    private static PresentInfoData ToPresentInfoData(PresentTemplateRow p) => new()
+    private PresentInfoData ToPresentInfoData(PresentTemplateRow p) => new()
     {
         ID = p.PresentId,
-        TTL = p.Title,
-        MSG = p.Message,
+        TTL = L($"SRV_PRESENT_{p.TriggerKey}_TITLE", p.Title),
+        MSG = L($"SRV_PRESENT_{p.TriggerKey}_MSG", p.Message),
         ICON = p.Icon,
         EPR = string.IsNullOrWhiteSpace(p.ExpireDate) ? "2099-12-31 23:59:59" : p.ExpireDate,
         SND = NowJstString(),
@@ -1114,7 +1120,7 @@ public sealed partial class PlayerStateService
             {
                 var nm = lookup.TryGetValue(g.DF, out var found) && !string.IsNullOrWhiteSpace(found)
                     ? found
-                    : $"ゲート {g.DF}";
+                    : LF("SRV_GATE_FMT", "ゲート {0}", g.DF);
                 if (g.NA != nm)
                 {
                     g.NA = nm;
@@ -1123,6 +1129,22 @@ public sealed partial class PlayerStateService
             }
         }
         return changed;
+    }
+
+    private UnlockGateListData BuildLocalizedGates(UnlockGateListData src)
+    {
+        if (src.LIST is not { Length: > 0 } list) return src;
+        if (!_loc.IsEnglish) return src;
+        return new UnlockGateListData
+        {
+            LIST = list.Select(g => g is null
+                ? g!
+                : new UnlockGateData
+                {
+                    DF = g.DF,
+                    NA = L($"MST_gateInfo_{g.DF}_strName", g.NA)
+                }).ToArray()
+        };
     }
 
     private PlayerGameState GetOrLoadLocked(PlayerAccount acc)
@@ -1426,7 +1448,7 @@ public sealed partial class PlayerStateService
                 s.Party,
                 s.Inventory,
                 s.Wealth,
-                s.Gates,
+                BuildLocalizedGates(s.Gates),
                 s.Areas,
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
@@ -1495,7 +1517,7 @@ public sealed partial class PlayerStateService
                 s.Party,
                 s.Inventory,
                 s.Wealth,
-                s.Gates,
+                BuildLocalizedGates(s.Gates),
                 s.Areas,
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },

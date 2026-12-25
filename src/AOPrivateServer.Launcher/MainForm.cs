@@ -41,7 +41,8 @@ public sealed class MainForm : Form
     private ManagedProcess? _serverProcess;
     private ManagedProcess? _fridaProcess;
     private bool _bridgeReady;
-    private string _bridgeInfo = "Chưa kết nối";
+    private string _bridgeInfo = Loc.T("LNC_BRIDGE_DISCONNECTED", "Chưa kết nối");
+    private string? _activeGameSerial;
     private bool _suppressSettingEvents;
     private bool _suppressAccountEvents;
     private bool _isClosing;
@@ -55,8 +56,11 @@ public sealed class MainForm : Form
     private Label _lblBridgeBadge = null!;
     private Label _lblBundleBadge = null!;
     private Label _lblAccountBadge = null!;
+    private ComboBox _cmbLanguage = null!;
     private Button _btnStartAll = null!;
     private Button _btnStopAll = null!;
+
+    private static readonly string[] LanguageModes = ["vi-jp", "vi-en", "en", "jp"];
 
     // Card 1: Server & Bundle Pack
     private Label _lblBundleSummary = null!;
@@ -72,6 +76,7 @@ public sealed class MainForm : Form
     private Button _btnCheckHealth = null!;
     private Button _btnReloadCsv = null!;
     private Button? _btnSyncMaster;
+    private Button? _btnBuildLoc;
 
     // Card 2: Universal Emulator & Client
     private ComboBox _cmbDevices = null!;
@@ -116,6 +121,8 @@ public sealed class MainForm : Form
 
     private readonly System.Windows.Forms.Timer _uiTimer;
 
+    private int S(int px) => LogicalToDeviceUnits(px);
+
     public MainForm()
     {
         _appRoot = LauncherSettings.FindRepoRoot();
@@ -135,6 +142,19 @@ public sealed class MainForm : Form
             RefreshAccountsUi(silent: true);
         };
         _uiTimer.Start();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == (int)Program.WmShowMe)
+        {
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            Show();
+            BringToFront();
+            Activate();
+        }
+        base.WndProc(ref m);
     }
 
     protected override async void OnShown(EventArgs e)
@@ -168,12 +188,12 @@ public sealed class MainForm : Form
             {
                 var nearby = _bundleSvc.FindNearbyPacks(_appRoot);
                 var hint = nearby.Count > 0
-                    ? $"\n\nĐã tìm thấy file gói Bundle cạnh Launcher:\n{nearby[0]}"
+                    ? Loc.F("LNC_BUNDLE_PROMPT_NEARBY", "\n\nĐã tìm thấy file gói Bundle cạnh Launcher:\n{0}", nearby[0])
                     : string.Empty;
                 var ans = MessageBox.Show(
                     this,
-                    $"Chưa phát hiện đầy đủ dữ liệu Bundle cho server local.{hint}\n\nBạn có muốn chọn file AO_BundlePack.zip để bơm ngay không?",
-                    "Bơm gói Bundle dữ liệu",
+                    Loc.F("LNC_BUNDLE_PROMPT_MSG", "Chưa phát hiện đầy đủ dữ liệu Bundle cho server local.{0}\n\nBạn có muốn chọn file AO_BundlePack.zip để bơm ngay không?", hint),
+                    Loc.T("LNC_BUNDLE_PROMPT_TITLE", "Bơm gói Bundle dữ liệu"),
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information);
                 if (ans == DialogResult.Yes)
@@ -190,11 +210,13 @@ public sealed class MainForm : Form
     private void InitializeLayout()
     {
         Text = _isReleaseMode
-            ? "Atelier Online Offline — Launcher (JP v3.15.3)"
-            : "AO Private Server Launcher — Dev Mode (JP v3.15.3)";
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Size = new Size(1320, 860);
-        MinimumSize = new Size(1060, 720);
+            ? Loc.T("LNC_APP_TITLE_RELEASE", "Atelier Online Offline — Launcher (JP v3.15.3)")
+            : Loc.T("LNC_APP_TITLE_DEV", "AO Offline Server Launcher — Dev Mode (JP v3.15.3)");
+        AutoScaleMode = AutoScaleMode.None;
+        Icon = AppIconHelper.GetAppIcon();
+        var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Size = new Size(Math.Min(S(1260), wa.Width - S(24)), Math.Min(S(780), wa.Height - S(24)));
+        MinimumSize = new Size(Math.Min(S(980), wa.Width - S(40)), Math.Min(S(600), wa.Height - S(40)));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = BgRoot;
         ForeColor = FgPrimary;
@@ -205,7 +227,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 4,
-            Padding = new Padding(12),
+            Padding = new Padding(S(12)),
             BackColor = BgRoot
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -259,15 +281,16 @@ public sealed class MainForm : Form
         titleStack.Controls.Add(new Label
         {
             Text = _isReleaseMode
-                ? "Atelier Online Offline (JP v3.15.3) — Control Center"
-                : "Atelier Online Private Server — Dev Control Center",
+                ? Loc.T("LNC_HEADER_TITLE_RELEASE", "Atelier Online Offline (JP v3.15.3) — Control Center")
+                : Loc.T("LNC_HEADER_TITLE_DEV", "Atelier Online Offline Server — Dev Control Center"),
             Font = new Font("Segoe UI", 13f, FontStyle.Bold),
             ForeColor = FgPrimary,
             AutoSize = true
         });
         titleStack.Controls.Add(new Label
         {
-            Text = "Đa giả lập (Android 6–15 • Zero Root • Zero Frida) • Bơm Bundle Local • Đa Tài khoản & Save JSON",
+            Text = Loc.T("LNC_HEADER_SUBTITLE", "Đa giả lập (Android 6–15 • Zero Root • Zero Frida) • Bơm Bundle Local • Đa Tài khoản & Save JSON"),
+            UseMnemonic = false,
             Font = new Font("Segoe UI", 8.8f),
             ForeColor = FgMuted,
             AutoSize = true
@@ -282,11 +305,37 @@ public sealed class MainForm : Form
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
             Margin = new Padding(8, 2, 0, 0)
         };
-        _btnStartAll = CreateButton("▶ Start All & Play", AccentGreen, 38, FontStyle.Bold, minWidth: 155);
-        _btnStopAll = CreateButton("■ Stop All", AccentRed, 38, FontStyle.Bold, minWidth: 105);
+        var lblLang = new Label
+        {
+            Text = Loc.T("LNC_LANG_LABEL", "Ngôn ngữ:"),
+            AutoSize = true,
+            ForeColor = FgMuted,
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+            Margin = new Padding(0, S(10), S(4), 0)
+        };
+        _cmbLanguage = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = S(168),
+            BackColor = BgInput,
+            ForeColor = FgPrimary,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Segoe UI", 9f),
+            Margin = new Padding(0, S(6), S(10), 0)
+        };
+        _cmbLanguage.Items.AddRange([
+            Loc.T("LNC_LANG_OPT_VI_JP", "Tiếng Việt (Game: JP)"),
+            Loc.T("LNC_LANG_OPT_VI_EN", "Tiếng Việt (Game: EN)"),
+            Loc.T("LNC_LANG_OPT_EN", "English (EN Full)"),
+            Loc.T("LNC_LANG_OPT_JP", "日本語 (JP Original)")
+        ]);
+        _cmbLanguage.SelectionChangeCommitted += async (_, _) => await OnLanguageSelectionChangedAsync();
+
+        _btnStartAll = CreateButton(Loc.T("LNC_HERO_START_ALL", "▶ Start All & Play"), AccentGreen, 38, FontStyle.Bold, minWidth: 155);
+        _btnStopAll = CreateButton(Loc.T("LNC_HERO_STOP_ALL", "■ Stop All"), AccentRed, 38, FontStyle.Bold, minWidth: 105);
         _btnStartAll.Click += async (_, _) => await StartAllAndPlayAsync();
         _btnStopAll.Click += async (_, _) => await StopAllUserActionAsync();
-        heroButtons.Controls.AddRange([_btnStartAll, _btnStopAll]);
+        heroButtons.Controls.AddRange([lblLang, _cmbLanguage, _btnStartAll, _btnStopAll]);
 
         var badgePanel = new FlowLayoutPanel
         {
@@ -297,10 +346,10 @@ public sealed class MainForm : Form
             WrapContents = true,
             Margin = new Padding(0, 6, 0, 0)
         };
-        _lblServerBadge = CreateStatusBadge("Server: Đang tắt", AccentRed);
-        _lblBundleBadge = CreateStatusBadge("Bundle: Đang kiểm tra...", BtnNeutral);
-        _lblBridgeBadge = CreateStatusBadge("Thiết bị: Chưa kết nối", BtnNeutral);
-        _lblAccountBadge = CreateStatusBadge("Tài khoản: Chưa có", AccentAmber);
+        _lblServerBadge = CreateStatusBadge(Loc.T("LNC_BADGE_SRV_OFF", "Server: Đang tắt"), AccentRed);
+        _lblBundleBadge = CreateStatusBadge(Loc.T("LNC_BADGE_BUNDLE_CHECKING", "Bundle: Đang kiểm tra..."), BtnNeutral);
+        _lblBridgeBadge = CreateStatusBadge(Loc.T("LNC_BADGE_DEV_NONE", "Thiết bị: Chưa kết nối"), BtnNeutral);
+        _lblAccountBadge = CreateStatusBadge(Loc.T("LNC_BADGE_ACC_NONE", "Tài khoản: Chưa có"), AccentAmber);
         badgePanel.Controls.AddRange([_lblServerBadge, _lblBundleBadge, _lblBridgeBadge, _lblAccountBadge]);
 
         grid.Controls.Add(titleStack, 0, 0);
@@ -335,7 +384,7 @@ public sealed class MainForm : Form
 
     private Control BuildServerAndBundleCard()
     {
-        var box = CreateCardGroup("1. Private Server && Gói Bundle");
+        var box = CreateCardGroup(Loc.T("LNC_CARD1_TITLE", "1. Offline Server && Gói Bundle"));
         var layout = CreateCardBodyLayout(5);
 
         _lblBundleSummary = new Label
@@ -350,32 +399,32 @@ public sealed class MainForm : Form
         _prgBundle = new ProgressBar
         {
             Dock = DockStyle.Top,
-            Height = 14,
+            Height = S(14),
             Minimum = 0,
             Maximum = 100,
             Value = 0,
             Visible = false,
-            Margin = new Padding(2, 0, 2, 4)
+            Margin = new Padding(S(2), 0, S(2), S(4))
         };
 
         var cfgRow = CreateCardFlowRow(marginBottom: 2);
-        cfgRow.Controls.Add(CreateInlineLabel("Port:"));
+        cfgRow.Controls.Add(CreateInlineLabel(Loc.T("LNC_LBL_PORT", "Port:")));
         _numServerPort = CreateNumeric(1024, 65535, 18180, 72);
         _numServerPort.ValueChanged += (_, _) => SaveAppSettingsFromUi();
         cfgRow.Controls.Add(_numServerPort);
 
         if (!_isReleaseMode)
         {
-            cfgRow.Controls.Add(CreateInlineLabel("Build:"));
+            cfgRow.Controls.Add(CreateInlineLabel(Loc.T("LNC_LBL_BUILD", "Build:")));
             _cmbBuildConfig = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 78,
+                Width = S(82),
                 BackColor = BgInput,
                 ForeColor = FgPrimary,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 9f),
-                Margin = new Padding(2, 2, 8, 2)
+                Margin = new Padding(S(2), S(2), S(8), S(2))
             };
             _cmbBuildConfig.Items.AddRange(["Debug", "Release"]);
             _cmbBuildConfig.SelectedIndexChanged += (_, _) => SaveLauncherSettingsFromUi();
@@ -384,7 +433,7 @@ public sealed class MainForm : Form
 
         _chkSkipTutorial = new CheckBox
         {
-            Text = "SkipForceTutorial (bỏ qua mở đầu)",
+            Text = Loc.T("LNC_CHK_SKIP_TUTO", "SkipForceTutorial (bỏ qua mở đầu)"),
             AutoSize = true,
             ForeColor = FgPrimary,
             Font = new Font("Segoe UI", 8.8f),
@@ -393,12 +442,12 @@ public sealed class MainForm : Form
         _chkSkipTutorial.CheckedChanged += (_, _) => SaveAppSettingsFromUi();
 
         var btns = CreateCardFlowRow(marginTop: 2);
-        _btnImportBundle = CreateButton("📦 Bơm Gói Bundle (.zip)", AccentBlue, 30, FontStyle.Bold);
-        _btnStartServer = CreateButton("Start Server", AccentGreen, 30);
-        _btnStopServer = CreateButton("Stop", AccentRed, 30);
-        _btnRestartServer = CreateButton("Restart", AccentAmber, 30);
-        _btnCheckHealth = CreateButton("/health", BtnNeutral, 30);
-        _btnReloadCsv = CreateButton("🔄 Reload CSV", AccentTeal, 30);
+        _btnImportBundle = CreateButton(Loc.T("LNC_BTN_IMPORT_BUNDLE", "📦 Bơm Gói Bundle (.zip)"), AccentBlue, 30, FontStyle.Bold);
+        _btnStartServer = CreateButton(Loc.T("LNC_BTN_START_SRV", "Start Server"), AccentGreen, 30);
+        _btnStopServer = CreateButton(Loc.T("LNC_BTN_STOP", "Stop"), AccentRed, 30);
+        _btnRestartServer = CreateButton(Loc.T("LNC_BTN_RESTART", "Restart"), AccentAmber, 30);
+        _btnCheckHealth = CreateButton(Loc.T("LNC_BTN_HEALTH", "/health"), BtnNeutral, 30);
+        _btnReloadCsv = CreateButton(Loc.T("LNC_BTN_RELOAD_CSV", "🔄 Reload CSV"), AccentTeal, 30);
 
         _btnImportBundle.Click += async (_, _) => await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(null));
         _btnStartServer.Click += async (_, _) => await RunExclusiveAsync(() => StartServerCoreAsync((int)_numServerPort.Value));
@@ -415,11 +464,13 @@ public sealed class MainForm : Form
 
         if (!_isReleaseMode)
         {
-            _btnRebuildServer = CreateButton("Rebuild", AccentBlue, 30);
-            _btnSyncMaster = CreateButton("Sync Master", AccentAmber, 30);
+            _btnRebuildServer = CreateButton(Loc.T("LNC_BTN_REBUILD", "Rebuild"), AccentBlue, 30);
+            _btnSyncMaster = CreateButton(Loc.T("LNC_BTN_SYNC_MASTER", "Sync Master"), AccentAmber, 30);
+            _btnBuildLoc = CreateButton(Loc.T("LNC_BTN_BUILD_LOC", "🌐 Build Loc"), AccentTeal, 30);
             _btnRebuildServer.Click += async (_, _) => await RunExclusiveAsync(RebuildServerAsync);
             _btnSyncMaster.Click += async (_, _) => await RunExclusiveAsync(SyncMasterToClientAsync);
-            btns.Controls.AddRange([_btnRebuildServer, _btnSyncMaster]);
+            _btnBuildLoc.Click += async (_, _) => await RunExclusiveAsync(BuildLocalizationAsync);
+            btns.Controls.AddRange([_btnRebuildServer, _btnSyncMaster, _btnBuildLoc]);
         }
 
         layout.Controls.Add(_lblBundleSummary, 0, 0);
@@ -433,7 +484,7 @@ public sealed class MainForm : Form
 
     private Control BuildEmulatorCard()
     {
-        var box = CreateCardGroup("2. Giả lập / Thiết bị Android (Đa giả lập)");
+        var box = CreateCardGroup(Loc.T("LNC_CARD2_TITLE", "2. Giả lập / Thiết bị Android (Đa giả lập)"));
         box.Margin = new Padding(8, 0, 8, 0);
         var layout = CreateCardBodyLayout(5);
 
@@ -462,11 +513,26 @@ public sealed class MainForm : Form
             if (_suppressSettingEvents) return;
             if (_cmbDevices.SelectedIndex >= 0 && _cmbDevices.SelectedIndex < _devices.Count)
             {
-                _txtAdbSerial.Text = _devices[_cmbDevices.SelectedIndex].Serial;
+                var chosenSerial = _devices[_cmbDevices.SelectedIndex].Serial;
+                if (!string.IsNullOrWhiteSpace(_activeGameSerial)
+                    && !string.Equals(chosenSerial, _activeGameSerial, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLauncherLog($"[Guard] Đang chơi trên '{_activeGameSerial}'. Hãy bấm 'Dừng Game' hoặc 'Stop All' (hoặc '🔍 Quét' nếu đã tắt game) trước khi chuyển sang giả lập '{chosenSerial}'.", Color.Gold);
+                    _suppressSettingEvents = true;
+                    try
+                    {
+                        var curIdx = _devices.FindIndex(d => string.Equals(d.Serial, _activeGameSerial, StringComparison.OrdinalIgnoreCase));
+                        if (curIdx >= 0) _cmbDevices.SelectedIndex = curIdx;
+                        _txtAdbSerial.Text = _activeGameSerial;
+                    }
+                    finally { _suppressSettingEvents = false; }
+                    return;
+                }
+                _txtAdbSerial.Text = chosenSerial;
                 SaveLauncherSettingsFromUi();
             }
         };
-        _btnScanDevices = CreateButton("🔍 Quét", AccentTeal, 28);
+        _btnScanDevices = CreateButton(Loc.T("LNC_BTN_SCAN", "🔍 Quét"), AccentTeal, 28);
         _btnScanDevices.Click += async (_, _) => await RunExclusiveAsync(ScanDevicesAsync);
         rowDev.Controls.Add(_cmbDevices, 0, 0);
         rowDev.Controls.Add(_btnScanDevices, 1, 0);
@@ -475,18 +541,18 @@ public sealed class MainForm : Form
         rowSerial.Controls.Add(CreateInlineLabel("ADB:"));
         _txtAdbSerial = CreateTextBox("127.0.0.1:16416", 132);
         _txtAdbSerial.Leave += (_, _) => SaveLauncherSettingsFromUi();
-        _btnConnectManual = CreateButton("Kết nối tay", BtnNeutral, 26);
+        _btnConnectManual = CreateButton(Loc.T("LNC_BTN_CONNECT", "Kết nối tay"), BtnNeutral, 26);
         _btnConnectManual.Click += async (_, _) => await RunExclusiveAsync(ConnectManualSerialAsync);
-        var btnEditPaths = CreateButton("Đường dẫn...", BtnNeutral, 26);
+        var btnEditPaths = CreateButton(Loc.T("LNC_BTN_PATHS", "Đường dẫn..."), BtnNeutral, 26);
         btnEditPaths.Click += (_, _) => ShowPathsDialog();
         rowSerial.Controls.AddRange([_txtAdbSerial, _btnConnectManual, btnEditPaths]);
 
         var btns = CreateCardFlowRow(marginTop: 2);
-        _btnInstallApk = CreateButton("📲 Cài APK", AccentBlue, 30, FontStyle.Bold);
-        _btnLaunchGame = CreateButton("▶ Mở Game", AccentGreen, 30, FontStyle.Bold);
-        _btnLanMode = CreateButton("🌐 LAN / ĐT", AccentTeal, 30);
-        _btnForceStopGame = CreateButton("Dừng Game", AccentRed, 30);
-        _btnClearClientPrefs = CreateButton("Xóa Prefs", BtnNeutral, 30);
+        _btnInstallApk = CreateButton(Loc.T("LNC_BTN_INSTALL_APK", "📲 Cài APK"), AccentBlue, 30, FontStyle.Bold);
+        _btnLaunchGame = CreateButton(Loc.T("LNC_BTN_LAUNCH_GAME", "▶ Mở Game"), AccentGreen, 30, FontStyle.Bold);
+        _btnLanMode = CreateButton(Loc.T("LNC_BTN_LAN_MODE", "🌐 LAN / ĐT"), AccentTeal, 30);
+        _btnForceStopGame = CreateButton(Loc.T("LNC_BTN_STOP_GAME", "Dừng Game"), AccentRed, 30);
+        _btnClearClientPrefs = CreateButton(Loc.T("LNC_BTN_RESET_PREFS", "Xóa Prefs"), BtnNeutral, 30);
 
         _btnInstallApk.Click += async (_, _) => await RunExclusiveAsync(InstallBundledApkAsync);
         _btnLaunchGame.Click += async (_, _) => await RunExclusiveAsync(ConnectReverseAndLaunchAsync);
@@ -504,7 +570,7 @@ public sealed class MainForm : Form
         {
             _chkLegacyFrida = new CheckBox
             {
-                Text = "Dev: Dùng Legacy Frida (MuMu Root)",
+                Text = Loc.T("LNC_CHK_LEGACY_FRIDA", "Dev: Dùng Legacy Frida (MuMu Root)"),
                 AutoSize = true,
                 ForeColor = Color.Gold,
                 Font = new Font("Segoe UI", 8.4f),
@@ -534,11 +600,11 @@ public sealed class MainForm : Form
             _pnlLegacyFrida.Controls.Add(_txtPythonExe);
 
             _btnAutoDetectMuMu = CreateButton("MuMu Info", BtnNeutral, 26);
-            _btnLaunchMuMu = CreateButton("Mở MuMu", BtnNeutral, 26);
+            _btnLaunchMuMu = CreateButton(Loc.T("LNC_BTN_OPEN_MUMU", "Mở MuMu"), BtnNeutral, 26);
             _btnSetupBridge = CreateButton("Setup Frida", AccentTeal, 26);
             _btnSpawnHook = CreateButton("Spawn+Hook", AccentBlue, 26);
             _btnAttachHook = CreateButton("Attach", BtnNeutral, 26);
-            _btnStopHook = CreateButton("Dừng Hook", AccentAmber, 26);
+            _btnStopHook = CreateButton(Loc.T("LNC_BTN_STOP_HOOK", "Dừng Hook"), AccentAmber, 26);
 
             _btnAutoDetectMuMu.Click += async (_, _) => await RunExclusiveAsync(AutoDetectMuMuAsync);
             _btnLaunchMuMu.Click += async (_, _) => await RunExclusiveAsync(LaunchMuMuAsync);
@@ -559,7 +625,7 @@ public sealed class MainForm : Form
 
     private Control BuildAccountAndSaveCard()
     {
-        var box = CreateCardGroup("3. Tài khoản && Save Data (Đa Acc / JSON)");
+        var box = CreateCardGroup(Loc.T("LNC_CARD3_TITLE", "3. Tài khoản && Save Data (Đa Acc / JSON)"));
         var layout = CreateCardBodyLayout(4);
 
         var rowAcc = new TableLayoutPanel
@@ -592,7 +658,7 @@ public sealed class MainForm : Form
                     await RunExclusiveAsync(() => SwitchActiveAccountAsync(chosen));
             }
         };
-        _btnNewAccount = CreateButton("➕ Tạo mới", AccentGreen, 28, FontStyle.Bold);
+        _btnNewAccount = CreateButton(Loc.T("LNC_BTN_NEW_ACC", "➕ Tạo mới"), AccentGreen, 28, FontStyle.Bold);
         _btnNewAccount.Click += async (_, _) => await RunExclusiveAsync(() => EnsureAtLeastOneAccountAsync(isMandatory: false));
         rowAcc.Controls.Add(_cmbAccounts, 0, 0);
         rowAcc.Controls.Add(_btnNewAccount, 1, 0);
@@ -600,19 +666,19 @@ public sealed class MainForm : Form
         _lblDbSummary = new Label
         {
             Dock = DockStyle.Fill,
-            MinimumSize = new Size(0, 38),
+            MinimumSize = new Size(0, S(38)),
             AutoSize = true,
             ForeColor = Color.FromArgb(203, 213, 224),
             Font = new Font("Segoe UI", 8.5f),
-            Margin = new Padding(2, 2, 2, 4)
+            Margin = new Padding(S(2), S(2), S(2), S(4))
         };
 
         var row1 = CreateCardFlowRow(marginBottom: 2);
-        _btnImportSave = CreateButton("📥 Import Save", AccentBlue, 29);
-        _btnExportSave = CreateButton("📤 Export JSON", AccentTeal, 29);
-        _btnRenameAccount = CreateButton("Đổi tên", BtnNeutral, 29);
-        _btnResetAccount = CreateButton("Reset Acc", AccentAmber, 29);
-        _btnDeleteAccount = CreateButton("Xóa Acc", AccentRed, 29);
+        _btnImportSave = CreateButton(Loc.T("LNC_BTN_IMP_SAVE", "📥 Import Save"), AccentBlue, 29);
+        _btnExportSave = CreateButton(Loc.T("LNC_BTN_EXP_SAVE", "📤 Export JSON"), AccentTeal, 29);
+        _btnRenameAccount = CreateButton(Loc.T("LNC_BTN_RENAME", "Đổi tên"), BtnNeutral, 29);
+        _btnResetAccount = CreateButton(Loc.T("LNC_BTN_RESET_ACC", "Reset Acc"), AccentAmber, 29);
+        _btnDeleteAccount = CreateButton(Loc.T("LNC_BTN_DELETE_ACC", "Xóa Acc"), AccentRed, 29);
 
         _btnImportSave.Click += async (_, _) => await RunExclusiveAsync(ImportSaveFileDialogAsync);
         _btnExportSave.Click += (_, _) => ExportActiveAccountJson();
@@ -622,8 +688,8 @@ public sealed class MainForm : Form
         row1.Controls.AddRange([_btnImportSave, _btnExportSave, _btnRenameAccount, _btnResetAccount, _btnDeleteAccount]);
 
         var row2 = CreateCardFlowRow(marginTop: 2);
-        _btnBackupDb = CreateButton("Backup DB", BtnNeutral, 27);
-        _btnRestoreDb = CreateButton("Khôi phục DB", BtnNeutral, 27);
+        _btnBackupDb = CreateButton(Loc.T("LNC_BTN_BACKUP_DB", "Backup DB"), BtnNeutral, 27);
+        _btnRestoreDb = CreateButton(Loc.T("LNC_BTN_RESTORE_DB", "Khôi phục DB"), BtnNeutral, 27);
         var btnOpenData = CreateButton("📂 Data", BtnNeutral, 27);
         var btnOpenCsv = CreateButton("📂 CSV", BtnNeutral, 27);
         var btnOpenBundle = CreateButton("📂 Bundle", BtnNeutral, 27);
@@ -663,7 +729,7 @@ public sealed class MainForm : Form
 
         bar.Controls.Add(new Label
         {
-            Text = "Logs thời gian thực:",
+            Text = Loc.T("LNC_LOGS_LABEL", "Logs thời gian thực:"),
             ForeColor = FgMuted,
             AutoSize = true,
             Margin = new Padding(2, 6, 12, 0)
@@ -671,17 +737,17 @@ public sealed class MainForm : Form
 
         _chkAutoScroll = new CheckBox
         {
-            Text = "Tự cuộn xuống cuối",
+            Text = Loc.T("LNC_CHK_AUTOSCROLL", "Tự cuộn xuống cuối"),
             Checked = true,
             AutoSize = true,
             ForeColor = FgPrimary,
             Margin = new Padding(0, 4, 12, 0)
         };
 
-        var btnClear = CreateButton("Xóa log tab hiện tại", BtnNeutral, 26);
+        var btnClear = CreateButton(Loc.T("LNC_BTN_CLEAR_LOG", "Xóa log tab hiện tại"), BtnNeutral, 26);
         btnClear.Click += (_, _) => GetActiveLogBox()?.Clear();
 
-        var btnCopy = CreateButton("Copy log tab hiện tại", BtnNeutral, 26);
+        var btnCopy = CreateButton(Loc.T("LNC_BTN_COPY_LOG", "Copy log tab hiện tại"), BtnNeutral, 26);
         btnCopy.Click += (_, _) =>
         {
             var box = GetActiveLogBox();
@@ -700,10 +766,10 @@ public sealed class MainForm : Form
         _rtbFridaLog = CreateLogBox();
         _rtbLauncherLog = CreateLogBox();
 
-        _tabLogs.TabPages.Add(CreateLogTab("Server Log", _rtbServerLog));
-        _tabLogs.TabPages.Add(CreateLogTab("Launcher / ADB Log", _rtbLauncherLog));
+        _tabLogs.TabPages.Add(CreateLogTab(Loc.T("LNC_TAB_SERVER_LOG", "Server Log (AOOfflineServer)"), _rtbServerLog));
+        _tabLogs.TabPages.Add(CreateLogTab(Loc.T("LNC_TAB_LAUNCHER_LOG", "Launcher Log / ADB"), _rtbLauncherLog));
         if (!_isReleaseMode)
-            _tabLogs.TabPages.Add(CreateLogTab("Frida / Dev Hook Log", _rtbFridaLog));
+            _tabLogs.TabPages.Add(CreateLogTab(Loc.T("LNC_TAB_FRIDA_LOG", "Frida Log (Dev Legacy)"), _rtbFridaLog));
         return _tabLogs;
     }
 
@@ -721,16 +787,18 @@ public sealed class MainForm : Form
             Font = new Font("Segoe UI", 9f, FontStyle.Regular)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        for (int i = 0; i < rows; i++)
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         return layout;
     }
 
-    private static FlowLayoutPanel CreateCardFlowRow(int marginTop = 0, int marginBottom = 0) => new()
+    private FlowLayoutPanel CreateCardFlowRow(int marginTop = 0, int marginBottom = 0) => new()
     {
         Dock = DockStyle.Top,
         AutoSize = true,
         AutoSizeMode = AutoSizeMode.GrowAndShrink,
         WrapContents = true,
-        Margin = new Padding(0, marginTop, 0, marginBottom)
+        Margin = new Padding(0, S(marginTop), 0, S(marginBottom))
     };
 
     private GroupBox CreateCardGroup(string title) => new()
@@ -742,19 +810,19 @@ public sealed class MainForm : Form
         BackColor = BgCard,
         ForeColor = Color.FromArgb(144, 205, 244),
         Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-        Padding = new Padding(10, 8, 10, 8),
+        Padding = new Padding(S(10), S(8), S(10), S(8)),
         Margin = new Padding(0)
     };
 
-    private static Label CreateStatusBadge(string text, Color backColor) => new()
+    private Label CreateStatusBadge(string text, Color backColor) => new()
     {
         Text = text,
         AutoSize = true,
         BackColor = backColor,
         ForeColor = Color.White,
         Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
-        Padding = new Padding(9, 4, 9, 4),
-        Margin = new Padding(0, 0, 8, 2)
+        Padding = new Padding(S(9), S(4), S(9), S(4)),
+        Margin = new Padding(0, 0, S(8), S(2))
     };
 
     private Label CreateInlineLabel(string text) => new()
@@ -763,7 +831,7 @@ public sealed class MainForm : Form
         AutoSize = true,
         ForeColor = FgMuted,
         Font = new Font("Segoe UI", 9f),
-        Margin = new Padding(2, 6, 3, 2)
+        Margin = new Padding(S(2), S(6), S(3), S(2))
     };
 
     private NumericUpDown CreateNumeric(int min, int max, int val, int width) => new()
@@ -771,26 +839,26 @@ public sealed class MainForm : Form
         Minimum = min,
         Maximum = max,
         Value = val,
-        Width = width,
+        Width = S(width),
         BackColor = BgInput,
         ForeColor = FgPrimary,
         BorderStyle = BorderStyle.FixedSingle,
         Font = new Font("Segoe UI", 9f),
-        Margin = new Padding(2, 2, 8, 2)
+        Margin = new Padding(S(2), S(2), S(8), S(2))
     };
 
     private TextBox CreateTextBox(string text, int width) => new()
     {
         Text = text,
-        Width = width,
+        Width = S(width),
         BackColor = BgInput,
         ForeColor = FgPrimary,
         BorderStyle = BorderStyle.FixedSingle,
         Font = new Font("Segoe UI", 9f),
-        Margin = new Padding(2, 2, 6, 2)
+        Margin = new Padding(S(2), S(2), S(6), S(2))
     };
 
-    private static Button CreateButton(
+    private Button CreateButton(
         string text,
         Color backColor,
         int height,
@@ -806,11 +874,11 @@ public sealed class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = new Size(minWidth, height),
-            Padding = new Padding(9, 3, 9, 3),
+            MinimumSize = new Size(S(minWidth), S(height)),
+            Padding = new Padding(S(9), S(3), S(9), S(3)),
             Font = new Font("Segoe UI", 8.8f, style),
             Cursor = Cursors.Hand,
-            Margin = new Padding(0, 0, 5, 5)
+            Margin = new Padding(0, 0, S(5), S(5))
         };
         btn.FlatAppearance.BorderSize = 0;
         return btn;
@@ -855,6 +923,9 @@ public sealed class MainForm : Form
                 _cmbBuildConfig.SelectedItem = string.Equals(_settings.ServerBuildConfig, "Release", StringComparison.OrdinalIgnoreCase)
                     ? "Release" : "Debug";
             }
+
+            var langIdx = Array.FindIndex(LanguageModes, m => string.Equals(m, Loc.CurrentMode, StringComparison.OrdinalIgnoreCase));
+            _cmbLanguage.SelectedIndex = langIdx >= 0 ? langIdx : 0;
 
             _txtAdbSerial.Text = _settings.AdbSerial;
             if (_numVmIndex is not null)
@@ -916,8 +987,8 @@ public sealed class MainForm : Form
         _lblBundleSummary.Text = st.Summary;
         _lblBundleSummary.ForeColor = st.IsReady ? Color.LightGreen : Color.Gold;
         _lblBundleBadge.Text = st.IsReady
-            ? $"Bundle: OK ({st.CustomFiles + st.CacheFiles + st.EnObbFiles:N0})"
-            : "Bundle: Thiếu dữ liệu";
+            ? Loc.F("LNC_BADGE_BUNDLE_OK", "Bundle: Sẵn sàng ({0})", (st.CustomFiles + st.CacheFiles + st.EnObbFiles).ToString("N0"))
+            : Loc.T("LNC_BADGE_BUNDLE_MISS", "Bundle: Chưa bơm");
         _lblBundleBadge.BackColor = st.IsReady ? AccentGreen : AccentAmber;
     }
 
@@ -954,18 +1025,18 @@ public sealed class MainForm : Form
         var info = _dbMgr.Inspect(dbPath);
         if (!info.Exists || accounts.Count == 0)
         {
-            _lblDbSummary.Text = "Chưa có tài khoản! Bấm '➕ Tạo mới' hoặc '📥 Import Save'.";
+            _lblDbSummary.Text = Loc.T("LNC_DB_EMPTY_FMT", "Chưa có tài khoản! Bấm '➕ Tạo mới' hoặc '📥 Import Save'.");
             _lblDbSummary.ForeColor = Color.Gold;
-            _lblAccountBadge.Text = "Tài khoản: Chưa có";
+            _lblAccountBadge.Text = Loc.T("LNC_BADGE_ACC_NONE", "Tài khoản: Chưa có");
             _lblAccountBadge.BackColor = AccentAmber;
         }
         else
         {
             var kb = Math.Max(1, info.FileSizeBytes / 1024);
-            _lblDbSummary.Text = $"DB: {Path.GetFileName(dbPath)} ({kb} KB)\n{info.PlayerSummary}";
+            _lblDbSummary.Text = Loc.F("LNC_DB_SUMMARY_WITH_FILE", "DB: {0} ({1} KB)\n{2}", Path.GetFileName(dbPath), kb, info.PlayerSummary);
             _lblDbSummary.ForeColor = Color.FromArgb(203, 213, 224);
             var active = accounts.FirstOrDefault(a => a.Id == activeId) ?? accounts[0];
-            _lblAccountBadge.Text = $"Acc: {active.Label} (#{active.Id})";
+            _lblAccountBadge.Text = Loc.F("LNC_ACC_BADGE_FMT", "Acc: {0} (#{1})", active.Label, active.Id);
             _lblAccountBadge.BackColor = AccentBlue;
         }
         if (!silent) UpdateUiState();
@@ -978,11 +1049,17 @@ public sealed class MainForm : Form
         bool fridaRunning = _fridaProcess?.IsRunning == true;
         bool legacyMode = !_isReleaseMode && string.Equals(_settings.ConnectionMode, "LegacyFrida", StringComparison.OrdinalIgnoreCase);
 
-        _lblServerBadge.Text = serverRunning ? $"Server: Running (PID {_serverProcess!.ProcessId})" : "Server: Đang tắt";
+        _lblServerBadge.Text = serverRunning
+            ? Loc.F("LNC_BADGE_SRV_ON", "Server: Running (:{0})", (int)_numServerPort.Value)
+            : Loc.T("LNC_BADGE_SRV_OFF", "Server: Đang tắt");
         _lblServerBadge.BackColor = serverRunning ? AccentGreen : AccentRed;
 
-        _lblBridgeBadge.Text = _bridgeReady ? $"Thiết bị: {_bridgeInfo}" : (fridaRunning ? "Frida Hook: Active" : "Thiết bị: Chưa kết nối");
-        _lblBridgeBadge.BackColor = _bridgeReady ? AccentTeal : (fridaRunning ? AccentBlue : BtnNeutral);
+        _lblBridgeBadge.Text = !string.IsNullOrWhiteSpace(_activeGameSerial)
+            ? Loc.F("LNC_BADGE_DEV_OK", "Thiết bị: {0}", _activeGameSerial)
+            : (_bridgeReady ? Loc.F("LNC_BADGE_DEV_OK", "Thiết bị: {0}", _bridgeInfo) : (fridaRunning ? "Frida Hook: Active" : Loc.T("LNC_BADGE_DEV_NONE", "Thiết bị: Chưa kết nối")));
+        _lblBridgeBadge.BackColor = !string.IsNullOrWhiteSpace(_activeGameSerial)
+            ? AccentGreen
+            : (_bridgeReady ? AccentTeal : (fridaRunning ? AccentBlue : BtnNeutral));
 
         if (_opLock.CurrentCount > 0)
         {
@@ -1041,6 +1118,8 @@ public sealed class MainForm : Form
         };
         if (_btnRebuildServer is not null) btns.Add(_btnRebuildServer);
         if (_btnSyncMaster is not null) btns.Add(_btnSyncMaster);
+        if (_btnBuildLoc is not null) btns.Add(_btnBuildLoc);
+        _cmbLanguage.Enabled = enabled;
         if (_btnAutoDetectMuMu is not null) btns.Add(_btnAutoDetectMuMu);
         if (_btnLaunchMuMu is not null) btns.Add(_btnLaunchMuMu);
         if (_btnSetupBridge is not null) btns.Add(_btnSetupBridge);
@@ -1081,8 +1160,8 @@ public sealed class MainForm : Form
                 {
                     var ask = MessageBox.Show(
                         this,
-                        "Server chưa có đủ dữ liệu Bundle! Hãy bơm AO_BundlePack.zip trước khi chơi.\n\nMở hộp thoại chọn gói Bundle ngay?",
-                        "Thiếu gói Bundle",
+                        Loc.T("LNC_MISSING_BUNDLE_MSG", "Server chưa có đủ dữ liệu Bundle! Hãy bơm AO_BundlePack.zip trước khi chơi.\n\nMở hộp thoại chọn gói Bundle ngay?"),
+                        Loc.T("LNC_MISSING_BUNDLE_TITLE", "Thiếu gói Bundle"),
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning);
                     if (ask == DialogResult.Yes)
@@ -1117,8 +1196,8 @@ public sealed class MainForm : Form
                 AppendLauncherLog("[Start All] Chưa thấy giả lập / thiết bị Android nào bật ADB Debugging!", Color.Gold);
                 MessageBox.Show(
                     this,
-                    "Chưa tìm thấy giả lập hoặc thiết bị Android nào!\n\nHãy mở giả lập (MuMu / LDPlayer / BlueStacks / Nox / MEmu / AVD), bật 'ADB Debugging', rồi bấm '🔍 Quét'.",
-                    "Chưa kết nối giả lập",
+                    Loc.T("LNC_NO_EMU_MSG", "Chưa tìm thấy giả lập hoặc thiết bị Android nào!\n\nHãy mở giả lập (MuMu / LDPlayer / BlueStacks / Nox / MEmu / AVD), bật 'ADB Debugging', rồi bấm '🔍 Quét'."),
+                    Loc.T("LNC_NO_EMU_TITLE", "Chưa kết nối giả lập"),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
                 return;
@@ -1135,20 +1214,21 @@ public sealed class MainForm : Form
             {
                 AppendLauncherLog($"[WARN] {devInfo.DisplayName} thiếu ARM ABI ({devInfo.AbiList}) — game có thể không chạy được!", Color.Gold);
             }
+            var targetGameLang = Loc.GameLanguage;
             if (!devInfo.ApkInstalled)
             {
-                var apkPath = _settings.GetBundledApkPath(_appRoot);
+                var apkPath = _settings.GetBundledApkPath(_appRoot, targetGameLang);
                 if (File.Exists(apkPath))
                 {
                     var askInstall = MessageBox.Show(
                         this,
-                        $"Thiết bị {devInfo.EmulatorGuess} (Android {devInfo.AndroidVersion}) chưa cài game.\nBạn có muốn tự động cài đặt {Path.GetFileName(apkPath)} ngay không?",
-                        "Cài đặt Client APK",
+                        Loc.F("LNC_APK_ASK_INSTALL", "Thiết bị {0} (Android {1}) chưa cài game.\nBạn có muốn tự động cài đặt {2} ngay không?", devInfo.EmulatorGuess, devInfo.AndroidVersion, Path.GetFileName(apkPath)),
+                        Loc.T("LNC_LANG_APK_SYNC_TITLE", "Cài đặt Client APK"),
                         MessageBoxButtons.YesNo,
                         MessageBoxIcon.Question);
                     if (askInstall == DialogResult.Yes)
                     {
-                        if (!await InstallApkCoreAsync(adb, serial, apkPath)) return;
+                        if (!await InstallApkCoreAsync(adb, serial, apkPath, targetGameLang)) return;
                     }
                     else
                     {
@@ -1156,8 +1236,32 @@ public sealed class MainForm : Form
                     }
                 }
             }
+            else
+            {
+                var installedLang = await _emu.ReadInstalledApkLanguageAsync(adb, serial, _settings.PackageName);
+                var targetApk = _settings.GetBundledApkPath(_appRoot, targetGameLang);
+                var expectedName = targetGameLang == "en" ? "AO_EN_v3.15.3_Offline.apk" : "AO_JP_v3.15.3_Offline.apk";
+                if (!string.IsNullOrEmpty(installedLang)
+                    && !string.Equals(installedLang, targetGameLang, StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(targetApk)
+                    && string.Equals(Path.GetFileName(targetApk), expectedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLauncherLog(Loc.F("LNC_LANG_APK_SYNC_LOG", "[APK] Installed APK lang ({0}) != target ({1}). Installing {2}...", installedLang, targetGameLang, expectedName), Color.LightSkyBlue);
+                    await _emu.ForceStopGameAsync(adb, serial, _settings.PackageName);
+                    if (!await InstallApkCoreAsync(adb, serial, targetApk, targetGameLang)) return;
+                }
+            }
 
             if (!await StartServerCoreAsync(serverPort)) return;
+
+            var guard = await EnsureSingleEmulatorGameGuardAsync(adb, serial);
+            if (!guard.Allowed)
+            {
+                AppendLauncherLog($"[Guard] {guard.BlockReason}", Color.Gold);
+                MessageBox.Show(this, guard.BlockReason, Loc.T("LNC_GUARD_ACTIVE_TITLE", "Đang có phiên game hoạt động"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                UpdateUiState();
+                return;
+            }
 
             var rev = await _emu.SetupReverseTunnelAsync(adb, serial, serverPort, msg => AppendLauncherLog(msg, FgMuted));
             if (!rev.Ok)
@@ -1169,8 +1273,17 @@ public sealed class MainForm : Form
             _bridgeInfo = $"{devInfo.EmulatorGuess} ({serial})";
 
             var launch = await _emu.LaunchGameAsync(adb, serial, _settings.PackageName);
-            AppendLauncherLog(launch.Ok ? $"[Game] {launch.Message}" : $"[Game ERR] {launch.Message}", launch.Ok ? Color.LightGreen : Color.Salmon);
+            if (launch.Ok)
+            {
+                _activeGameSerial = serial;
+                AppendLauncherLog($"[Game] {launch.Message}", Color.LightGreen);
+            }
+            else
+            {
+                AppendLauncherLog($"[Game ERR] {launch.Message}", Color.Salmon);
+            }
             _tabLogs.SelectedIndex = 0;
+            UpdateUiState();
             AppendLauncherLog("=== [Start All & Play] Sẵn sàng! Chơi trực tiếp trên giả lập (0 Root / 0 Frida) ===", Color.LightGreen);
         });
     }
@@ -1179,7 +1292,7 @@ public sealed class MainForm : Form
     {
         await RunExclusiveAsync(async () =>
         {
-            AppendLauncherLog("=== [Stop All] Đang dừng Game, Hook & Private Server ===", Color.Gold);
+            AppendLauncherLog("=== [Stop All] Đang dừng Game, Hook & Offline Server ===", Color.Gold);
             await StopAllProcessesAsync(stopGameOnAdb: !string.IsNullOrWhiteSpace(_txtAdbSerial.Text));
             AppendLauncherLog("=== [Stop All] Hoàn tất ===", Color.LightGreen);
         });
@@ -1190,11 +1303,18 @@ public sealed class MainForm : Form
         await StopFridaCoreAsync();
         var adb = _settings.ResolveAdbExePath(_appRoot);
         var serial = _txtAdbSerial.Text.Trim();
-        if (stopGameOnAdb && File.Exists(adb) && !string.IsNullOrWhiteSpace(serial))
+        if (stopGameOnAdb && File.Exists(adb))
         {
-            var fs = await _emu.ForceStopGameAsync(adb, serial, _settings.PackageName);
-            if (fs.Ok) AppendLauncherLog($"[ADB] {fs.Message}", FgMuted);
+            var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(serial)) targets.Add(serial);
+            if (!string.IsNullOrWhiteSpace(_activeGameSerial)) targets.Add(_activeGameSerial);
+            foreach (var s in targets)
+            {
+                var fs = await _emu.ForceStopGameAsync(adb, s, _settings.PackageName);
+                if (fs.Ok) AppendLauncherLog($"[ADB] {fs.Message} ({s})", FgMuted);
+            }
         }
+        _activeGameSerial = null;
         await StopServerCoreAsync();
     }
 
@@ -1205,7 +1325,7 @@ public sealed class MainForm : Form
         {
             using var dlg = new OpenFileDialog
             {
-                Title = "Chọn file AO_BundlePack.zip (hoặc mảnh .zip.001)",
+                Title = Loc.T("LNC_BUNDLE_DLG_TITLE", "Chọn file AO_BundlePack.zip (hoặc mảnh .zip.001)"),
                 Filter = "AO Bundle Pack (*.zip;*.zip.001)|*.zip;*.zip.001|All files (*.*)|*.*",
                 InitialDirectory = _appRoot
             };
@@ -1231,7 +1351,7 @@ public sealed class MainForm : Form
                 _prgBundle.Value = pct;
                 double mbDone = p.BytesDone / (1024.0 * 1024.0);
                 double mbTot = p.TotalBytes / (1024.0 * 1024.0);
-                _lblBundleSummary.Text = $"Đang bơm: {pct}% ({p.FilesDone:N0}/{p.TotalFiles:N0} files | {mbDone:F0}/{mbTot:F0} MB)";
+                _lblBundleSummary.Text = Loc.F("LNC_BUNDLE_PROGRESS_FMT", "Đang bơm: {0}/{1} files ({2}%)", p.FilesDone.ToString("N0"), p.TotalFiles.ToString("N0"), pct);
                 _lblBundleSummary.ForeColor = Color.LightSkyBlue;
             });
         });
@@ -1266,29 +1386,33 @@ public sealed class MainForm : Form
                 AppendLauncherLog($"[Server ERR] Không tìm thấy {exePath}!", Color.Salmon);
                 return false;
             }
-            AppendLauncherLog("[Server] Chưa thấy AOPrivateServer.exe, tự động build...", Color.Gold);
+            AppendLauncherLog("[Server] Chưa thấy AOOfflineServer.exe, tự động build...", Color.Gold);
             if (!await BuildServerProjectAsync()) return false;
         }
 
-        foreach (var existing in Process.GetProcessesByName("AOPrivateServer"))
+        foreach (var procName in new[] { "AOOfflineServer", "AOPrivateServer" })
         {
-            AppendLauncherLog($"[Server] Đóng tiến trình AOPrivateServer cũ (PID {existing.Id})...", Color.Gold);
-            try { existing.Kill(entireProcessTree: true); existing.WaitForExit(3000); }
-            catch { }
-            finally { existing.Dispose(); }
+            foreach (var existing in Process.GetProcessesByName(procName))
+            {
+                AppendLauncherLog($"[Server] Đóng tiến trình {procName} cũ (PID {existing.Id})...", Color.Gold);
+                try { existing.Kill(entireProcessTree: true); existing.WaitForExit(3000); }
+                catch { }
+                finally { existing.Dispose(); }
+            }
         }
 
         var workDir = _settings.GetServerWorkDir(_appRoot);
         AppendLauncherLog($"[Server] Starting {exePath} (cwd={workDir})...", Color.LightSkyBlue);
 
         _serverProcess = ManagedProcess.Start(
-            "AOPrivateServer",
+            "AOOfflineServer",
             exePath,
             string.Empty,
             workDir,
             extraEnvironment: new Dictionary<string, string>
             {
-                ["DOTNET_ENVIRONMENT"] = _isReleaseMode ? "Production" : "Development"
+                ["DOTNET_ENVIRONMENT"] = _isReleaseMode ? "Production" : "Development",
+                ["AOServer__Language"] = Loc.GameLanguage
             },
             onOutput: AppendServerLog,
             onExited: code => SafeUi(() =>
@@ -1323,7 +1447,7 @@ public sealed class MainForm : Form
     private async Task StopServerCoreAsync()
     {
         if (_serverProcess is null) return;
-        AppendLauncherLog("[Server] Đang tắt AOPrivateServer...", Color.Gold);
+        AppendLauncherLog("[Server] Đang tắt AOOfflineServer...", Color.Gold);
         var proc = _serverProcess;
         _serverProcess = null;
         await proc.StopAsync();
@@ -1347,7 +1471,7 @@ public sealed class MainForm : Form
     {
         if (_serverProcess?.IsRunning == true) await StopServerCoreAsync();
         if (await BuildServerProjectAsync())
-            AppendLauncherLog("[Build] Rebuild AOPrivateServer thành công!", Color.LightGreen);
+            AppendLauncherLog("[Build] Rebuild AOOfflineServer thành công!", Color.LightGreen);
     }
 
     private async Task CheckHealthAsync()
@@ -1376,6 +1500,134 @@ public sealed class MainForm : Form
             : $"\"{scriptPath}\"";
         var res = await ManagedProcess.RunOneShotAsync(_settings.PythonExe, args, _appRoot, 120000);
         AppendLauncherLog(res.ExitCode == 0 ? "[Sync Master] Hoàn tất!" : $"[Sync Master ERR] exit={res.ExitCode}", res.ExitCode == 0 ? Color.LightGreen : Color.Salmon);
+    }
+
+    private async Task BuildLocalizationAsync()
+    {
+        var scriptPath = Path.Combine(_appRoot, "scripts", "build_localization.py");
+        if (!File.Exists(scriptPath))
+        {
+            AppendLauncherLog($"[Loc ERR] Missing: {scriptPath}", Color.Salmon);
+            return;
+        }
+        AppendLauncherLog(Loc.T("LNC_LOC_BUILD_START", "[Loc] Running build_localization.py --compile --verify ..."), Color.LightSkyBlue);
+        var res = await ManagedProcess.RunOneShotAsync(_settings.PythonExe, $"\"{scriptPath}\" --compile --verify", _appRoot, 300000);
+        AppendLauncherLog(res.ExitCode == 0
+            ? Loc.T("LNC_LOC_BUILD_OK", "[Loc OK] Localization compiled & verified!")
+            : Loc.F("LNC_LOC_BUILD_ERR", "[Loc ERR] Exit code={0}", res.ExitCode),
+            res.ExitCode == 0 ? Color.LightGreen : Color.Salmon);
+    }
+
+    private async Task OnLanguageSelectionChangedAsync()
+    {
+        if (_suppressSettingEvents) return;
+        int idx = _cmbLanguage.SelectedIndex;
+        if (idx < 0 || idx >= LanguageModes.Length) return;
+
+        var selectedMode = LanguageModes[idx];
+        var currentMode = Loc.NormalizeMode(_settings.Language);
+        var modeLabel = Loc.ModeDisplayName(selectedMode);
+
+        if (string.Equals(selectedMode, currentMode, StringComparison.OrdinalIgnoreCase))
+        {
+            AppendLauncherLog(Loc.F("LNC_LANG_ALREADY_MSG", "Đã ở sẵn ngôn ngữ [{0}], bỏ qua thay đổi.", modeLabel), Color.Gold);
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_LANG_ALREADY_MSG", "Bạn đang ở sẵn ngôn ngữ đã chọn [{0}]. Bỏ qua thay đổi.", modeLabel),
+                Loc.T("LNC_LANG_ALREADY_TITLE", "Ngôn ngữ hiện tại"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        var (_, oldGameLang) = Loc.ParseMode(currentMode);
+        var (_, newGameLang) = Loc.ParseMode(selectedMode);
+        bool apkNeedsSwap = !string.Equals(oldGameLang, newGameLang, StringComparison.OrdinalIgnoreCase)
+            && (_isReleaseMode || !string.Equals(_settings.ConnectionMode, "LegacyFrida", StringComparison.OrdinalIgnoreCase));
+        var expectedApkName = newGameLang == "en" ? "AO_EN_v3.15.3_Offline.apk" : "AO_JP_v3.15.3_Offline.apk";
+        var apkLine = apkNeedsSwap
+            ? Loc.F("LNC_LANG_CONFIRM_APK_LINE", "• Tự động cài đè APK tương ứng ({0}) lên giả lập (giữ nguyên save)\n", expectedApkName)
+            : string.Empty;
+
+        var ask = MessageBox.Show(
+            this,
+            Loc.F("LNC_LANG_CONFIRM_MSG", "Bạn có muốn chuyển sang ngôn ngữ [{0}]?\n\n• Buộc tắt Game Client đang chạy\n• Dừng Server local\n{1}• Tự khởi động lại Launcher", modeLabel, apkLine),
+            Loc.T("LNC_LANG_CONFIRM_TITLE", "Xác nhận đổi ngôn ngữ & khởi động lại"),
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+
+        if (ask != DialogResult.Yes)
+        {
+            RestoreLanguageComboSelection(currentMode);
+            return;
+        }
+
+        await RunExclusiveAsync(async () =>
+        {
+            AppendLauncherLog(Loc.F("LNC_LANG_SWITCHING_LOG", "[Lang] Switching {0} -> {1}...", currentMode, selectedMode), Color.LightSkyBlue);
+
+            // 1. Force-stop game client on active & detected devices, and stop server + Frida
+            await StopFridaCoreAsync();
+            var adb = _settings.ResolveAdbExePath(_appRoot);
+            var stopTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(_activeGameSerial)) stopTargets.Add(_activeGameSerial);
+            if (!string.IsNullOrWhiteSpace(_txtAdbSerial.Text)) stopTargets.Add(_txtAdbSerial.Text.Trim());
+            foreach (var d in _devices)
+                if (!string.IsNullOrWhiteSpace(d.Serial)) stopTargets.Add(d.Serial);
+
+            if (File.Exists(adb))
+            {
+                foreach (var s in stopTargets)
+                {
+                    var fs = await _emu.ForceStopGameAsync(adb, s, _settings.PackageName);
+                    if (fs.Ok) AppendLauncherLog($"[ADB] {fs.Message} ({s})", FgMuted);
+                }
+            }
+            _activeGameSerial = null;
+            await StopServerCoreAsync();
+
+            // 2. If game language changed, auto-install matching APK in-place on connected device
+            if (apkNeedsSwap)
+            {
+                var targetApk = _settings.GetBundledApkPath(_appRoot, newGameLang);
+                var targetSerial = _txtAdbSerial.Text.Trim();
+                if (!File.Exists(targetApk) || !string.Equals(Path.GetFileName(targetApk), expectedApkName, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppendLauncherLog(Loc.F("LNC_LANG_APK_MISSING", "[Lang WARN] APK not found: {0}", expectedApkName), Color.Gold);
+                }
+                else if (string.IsNullOrWhiteSpace(targetSerial) || !File.Exists(adb) || _devices.Count == 0)
+                {
+                    AppendLauncherLog(Loc.F("LNC_LANG_APK_REMIND", "[Lang] No device connected; {0} will be synced on next launch.", expectedApkName), Color.Gold);
+                }
+                else
+                {
+                    await InstallApkCoreAsync(adb, targetSerial, targetApk, newGameLang);
+                }
+            }
+
+            // 3. Persist language for both Launcher & Server, then request safe self-restart!
+            _settings.Language = selectedMode;
+            _settings.Save(_appRoot);
+            _settings.WriteServerLanguage(_appRoot, newGameLang);
+
+            _shutdownCompleted = true;
+            Program.RequestRestartOnExit();
+            SafeUi(Close);
+        });
+    }
+
+    private void RestoreLanguageComboSelection(string mode)
+    {
+        _suppressSettingEvents = true;
+        try
+        {
+            var prevIdx = Array.FindIndex(LanguageModes, m => string.Equals(m, mode, StringComparison.OrdinalIgnoreCase));
+            _cmbLanguage.SelectedIndex = prevIdx >= 0 ? prevIdx : 0;
+        }
+        finally
+        {
+            _suppressSettingEvents = false;
+        }
     }
 
     #endregion
@@ -1410,7 +1662,7 @@ public sealed class MainForm : Form
             else
             {
                 _bridgeReady = false;
-                _bridgeInfo = "Chưa thấy";
+                _bridgeInfo = Loc.T("LNC_BRIDGE_NOT_FOUND", "Chưa thấy");
                 AppendLauncherLog("[ADB] Không tìm thấy giả lập nào đang mở (hãy bật ADB Debugging trên giả lập).", Color.Gold);
             }
         }
@@ -1420,7 +1672,55 @@ public sealed class MainForm : Form
         }
         _settings.AdbSerial = _txtAdbSerial.Text.Trim();
         _settings.Save(_appRoot);
+
+        // Live-check active game session so switching unlocks automatically if user manually closed the game/emulator.
+        if (!string.IsNullOrWhiteSpace(_activeGameSerial))
+        {
+            var (stillRunning, _) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName);
+            if (!stillRunning)
+            {
+                AppendLauncherLog($"[Guard] Phiên game trên '{_activeGameSerial}' đã đóng — mở khóa chọn giả lập.", FgMuted);
+                _activeGameSerial = null;
+            }
+        }
         UpdateUiState();
+    }
+
+    private async Task<(bool Allowed, string? BlockReason)> EnsureSingleEmulatorGameGuardAsync(string adb, string targetSerial)
+    {
+        if (!string.IsNullOrWhiteSpace(_activeGameSerial))
+        {
+            var (running, pid) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName);
+            if (running)
+            {
+                if (!string.Equals(_activeGameSerial, targetSerial, StringComparison.OrdinalIgnoreCase))
+                {
+                    return (false, Loc.F("LNC_GUARD_OTHER_EMU", "Game hiện đang chạy trên giả lập '{0}' (PID {1}). Chỉ cho phép chạy 1 giả lập tại một thời điểm!\n\nHãy bấm 'Dừng Game' hoặc 'Stop All' trước khi đổi sang '{2}'.", _activeGameSerial, pid, targetSerial));
+                }
+                return (false, Loc.F("LNC_GUARD_SAME_EMU", "Game đã đang chạy trên giả lập '{0}' (PID {1}) — không mở chồng thêm phiên mới!\n\nHãy bấm 'Dừng Game' trước nếu muốn khởi động lại.", targetSerial, pid));
+            }
+            _activeGameSerial = null;
+        }
+
+        foreach (var dev in _devices)
+        {
+            if (string.Equals(dev.Serial, targetSerial, StringComparison.OrdinalIgnoreCase)) continue;
+            var (otherRunning, otherPid) = await _emu.IsGameRunningAsync(adb, dev.Serial, _settings.PackageName);
+            if (otherRunning)
+            {
+                _activeGameSerial = dev.Serial;
+                return (false, Loc.F("LNC_GUARD_OTHER_EMU", "Game hiện đang chạy trên giả lập '{0}' (PID {1}). Chỉ cho phép chạy 1 giả lập tại một thời điểm!\n\nHãy bấm 'Dừng Game' hoặc 'Stop All' trước khi đổi sang '{2}'.", dev.Serial, otherPid, targetSerial));
+            }
+        }
+
+        var (targetRunning, targetPid) = await _emu.IsGameRunningAsync(adb, targetSerial, _settings.PackageName);
+        if (targetRunning)
+        {
+            _activeGameSerial = targetSerial;
+            return (false, Loc.F("LNC_GUARD_SAME_EMU", "Game đang chạy sẵn trên '{0}' (PID {1}) — không mở chồng thêm lần nữa!\n\nHãy bấm 'Dừng Game' nếu bạn muốn khởi động lại.", targetSerial, targetPid));
+        }
+
+        return (true, null);
     }
 
     private async Task ConnectManualSerialAsync()
@@ -1441,28 +1741,31 @@ public sealed class MainForm : Form
             AppendLauncherLog("[APK ERR] Chưa chọn giả lập / thiết bị.", Color.Salmon);
             return;
         }
-        var apkPath = _settings.GetBundledApkPath(_appRoot);
+        var gameLang = Loc.GameLanguage;
+        var apkPath = _settings.GetBundledApkPath(_appRoot, gameLang);
         if (!File.Exists(apkPath))
         {
             using var dlg = new OpenFileDialog
             {
-                Title = "Chọn file AO_JP_v3.15.3_Offline.apk",
+                Title = Loc.T("LNC_APK_CHOOSE_TITLE", "Chọn file APK Offline"),
                 Filter = "Android APK (*.apk)|*.apk"
             };
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
             apkPath = dlg.FileName;
         }
         var adb = _settings.ResolveAdbExePath(_appRoot);
-        await InstallApkCoreAsync(adb, serial, apkPath);
+        await InstallApkCoreAsync(adb, serial, apkPath, gameLang);
         await ScanDevicesAsync();
     }
 
-    private async Task<bool> InstallApkCoreAsync(string adb, string serial, string apkPath)
+    private async Task<bool> InstallApkCoreAsync(string adb, string serial, string apkPath, string? gameLang = null)
     {
         var res = await _emu.InstallApkAsync(adb, serial, apkPath, msg => AppendLauncherLog(msg, Color.LightSkyBlue));
         if (res.Ok)
         {
             AppendLauncherLog($"[APK OK] {res.Message}", Color.LightGreen);
+            var tagLang = gameLang ?? (Path.GetFileName(apkPath).Contains("_EN_", StringComparison.OrdinalIgnoreCase) ? "en" : "jp");
+            await _emu.WriteInstalledApkLanguageAsync(adb, serial, _settings.PackageName, tagLang);
             return true;
         }
 
@@ -1470,8 +1773,8 @@ public sealed class MainForm : Form
         {
             var ask = MessageBox.Show(
                 this,
-                "Trên giả lập đang có bản APK gốc (chữ ký khác bản Offline nên Android không cho cài đè).\n\nBạn có muốn GỠ bản cũ rồi cài lại APK Offline không? (Lưu ý: gỡ bản cũ sẽ xóa cache trên giả lập — sau đó game sẽ tự tải lại từ server local.)",
-                "Xung đột chữ ký APK",
+                Loc.T("LNC_APK_SIG_MSG", "Trên giả lập đang có bản APK gốc (chữ ký khác bản Offline nên Android không cho cài đè).\n\nBạn có muốn GỠ bản cũ rồi cài lại APK Offline không?"),
+                Loc.T("LNC_APK_SIG_TITLE", "Xung đột chữ ký APK"),
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning);
             if (ask == DialogResult.Yes)
@@ -1480,6 +1783,11 @@ public sealed class MainForm : Form
                 AppendLauncherLog($"[APK] Uninstall: {un.Message}", FgMuted);
                 var retry = await _emu.InstallApkAsync(adb, serial, apkPath, msg => AppendLauncherLog(msg, Color.LightSkyBlue));
                 AppendLauncherLog(retry.Ok ? $"[APK OK] {retry.Message}" : $"[APK ERR] {retry.Message}", retry.Ok ? Color.LightGreen : Color.Salmon);
+                if (retry.Ok)
+                {
+                    var tagLang = gameLang ?? (Path.GetFileName(apkPath).Contains("_EN_", StringComparison.OrdinalIgnoreCase) ? "en" : "jp");
+                    await _emu.WriteInstalledApkLanguageAsync(adb, serial, _settings.PackageName, tagLang);
+                }
                 return retry.Ok;
             }
         }
@@ -1500,6 +1808,15 @@ public sealed class MainForm : Form
             return;
         }
         var adb = _settings.ResolveAdbExePath(_appRoot);
+        var guard = await EnsureSingleEmulatorGameGuardAsync(adb, serial);
+        if (!guard.Allowed)
+        {
+            AppendLauncherLog($"[Guard] {guard.BlockReason}", Color.Gold);
+            MessageBox.Show(this, guard.BlockReason, Loc.T("LNC_GUARD_ACTIVE_TITLE", "Đang có phiên game hoạt động"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            UpdateUiState();
+            return;
+        }
+
         var rev = await _emu.SetupReverseTunnelAsync(adb, serial, (int)_numServerPort.Value, msg => AppendLauncherLog(msg, FgMuted));
         AppendLauncherLog(rev.Message, rev.Ok ? Color.LightGreen : Color.Salmon);
         if (!rev.Ok) return;
@@ -1507,7 +1824,10 @@ public sealed class MainForm : Form
         _bridgeInfo = serial;
 
         var launch = await _emu.LaunchGameAsync(adb, serial, _settings.PackageName);
+        if (launch.Ok)
+            _activeGameSerial = serial;
         AppendLauncherLog(launch.Message, launch.Ok ? Color.LightGreen : Color.Salmon);
+        UpdateUiState();
     }
 
     private async Task ConfigureLanModeDialogAsync()
@@ -1520,21 +1840,30 @@ public sealed class MainForm : Form
 
         using var dlg = new Form
         {
-            Text = "Chế độ LAN / Điện thoại thật (Không cần ADB Reverse)",
-            AutoScaleMode = AutoScaleMode.Dpi,
-            Size = new Size(520, 260),
+            Text = Loc.T("LNC_LAN_DLG_TITLE", "Chế độ LAN / Điện thoại thật (Không cần ADB Reverse)"),
+            AutoScaleMode = AutoScaleMode.None,
+            Icon = AppIconHelper.GetAppIcon(),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = BgCard,
             ForeColor = FgPrimary,
+            Font = new Font("Segoe UI", 9.5f),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
-            MinimizeBox = false
+            MinimizeBox = false,
+            ClientSize = new Size(S(580), S(295))
         };
 
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 1, RowCount = 4 };
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 4 };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
         panel.Controls.Add(new Label
         {
-            Text = $"IP LAN phát hiện trên PC: {(ips.Count > 0 ? string.Join(", ", ips) : "(không rõ)")}\nĐảm bảo Windows Firewall cho phép TCP Port {port}.",
+            Text = Loc.F("LNC_LAN_DLG_INFO", "IP LAN phát hiện trên PC: {0}\nĐảm bảo Windows Firewall cho phép TCP Port {1}.", ips.Count > 0 ? string.Join(", ", ips) : Loc.T("LNC_LBL_UNKNOWN", "(không rõ)"), port),
+            Dock = DockStyle.Fill,
             AutoSize = true,
             ForeColor = FgMuted
         }, 0, 0);
@@ -1545,22 +1874,24 @@ public sealed class MainForm : Form
             Text = $"http://{suggestedIp}:{port}",
             BackColor = BgInput,
             ForeColor = FgPrimary,
-            Margin = new Padding(0, 8, 0, 8)
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, S(8), 0, S(8))
         };
         panel.Controls.Add(txtUrl, 0, 1);
 
         panel.Controls.Add(new Label
         {
-            Text = "Hoặc tự chép file 'ao_server_url.txt' chứa URL trên vào:\n/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt",
+            Text = Loc.T("LNC_LAN_DLG_HINT", "Hoặc tự chép file 'ao_server_url.txt' chứa URL trên vào:\n/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt"),
+            Dock = DockStyle.Fill,
             AutoSize = true,
             ForeColor = Color.LightSkyBlue,
-            Font = new Font("Segoe UI", 8.5f)
+            Font = new Font("Segoe UI", 8.8f)
         }, 0, 2);
 
-        var btns = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 8, 0, 0) };
-        var btnPush = CreateButton("Ghi URL lên thiết bị", AccentGreen, 30);
-        var btnReset = CreateButton("Quay về ADB Reverse (127.0.0.1)", AccentAmber, 30);
-        var btnClose = CreateButton("Đóng", BtnNeutral, 30);
+        var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = true, Margin = new Padding(0, S(10), 0, 0) };
+        var btnPush = CreateButton(Loc.T("LNC_LAN_BTN_PUSH", "Ghi URL lên thiết bị"), AccentGreen, 32);
+        var btnReset = CreateButton(Loc.T("LNC_LAN_BTN_RESET", "Quay về ADB Reverse"), AccentAmber, 32);
+        var btnClose = CreateButton(Loc.T("LNC_BTN_CLOSE", "Đóng"), BtnNeutral, 32, minWidth: 80);
 
         btnPush.Click += (_, _) => { dlg.Tag = "PUSH:" + txtUrl.Text.Trim(); dlg.DialogResult = DialogResult.OK; };
         btnReset.Click += (_, _) => { dlg.Tag = "RESET"; dlg.DialogResult = DialogResult.OK; };
@@ -1568,6 +1899,8 @@ public sealed class MainForm : Form
         btns.Controls.AddRange([btnPush, btnReset, btnClose]);
         panel.Controls.Add(btns, 0, 3);
         dlg.Controls.Add(panel);
+        dlg.AcceptButton = btnPush;
+        dlg.CancelButton = btnClose;
 
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var adb = _settings.ResolveAdbExePath(_appRoot);
@@ -1594,16 +1927,26 @@ public sealed class MainForm : Form
     private async Task ForceStopGameAsync()
     {
         await StopFridaCoreAsync();
-        var res = await _emu.ForceStopGameAsync(_settings.ResolveAdbExePath(_appRoot), _txtAdbSerial.Text.Trim(), _settings.PackageName);
-        AppendLauncherLog($"[ADB] {res.Message}", res.Ok ? Color.LightGreen : Color.Salmon);
+        var adb = _settings.ResolveAdbExePath(_appRoot);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var curSerial = _txtAdbSerial.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(curSerial)) targets.Add(curSerial);
+        if (!string.IsNullOrWhiteSpace(_activeGameSerial)) targets.Add(_activeGameSerial);
+        foreach (var s in targets)
+        {
+            var res = await _emu.ForceStopGameAsync(adb, s, _settings.PackageName);
+            AppendLauncherLog($"[ADB] {res.Message} ({s})", res.Ok ? Color.LightGreen : Color.Salmon);
+        }
+        _activeGameSerial = null;
+        UpdateUiState();
     }
 
     private async Task ClearClientPrefsOnlyAsync()
     {
         var ask = MessageBox.Show(
             this,
-            "Launcher sẽ xóa PlayerPrefs trên giả lập (giữ nguyên 100% thư mục Caches/ đã tải) để game đồng bộ lại đúng tài khoản đang chọn ở Launcher.\n\nTiếp tục?",
-            "Xóa Client PlayerPrefs",
+            Loc.T("LNC_CLEAR_PREFS_MSG", "Launcher sẽ xóa PlayerPrefs trên giả lập (giữ nguyên 100% thư mục Caches/ đã tải) để game đồng bộ lại đúng tài khoản đang chọn ở Launcher.\n\nTiếp tục?"),
+            Loc.T("LNC_CLEAR_PREFS_TITLE", "Xóa Client PlayerPrefs"),
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question);
         if (ask != DialogResult.Yes) return;
@@ -1612,10 +1955,16 @@ public sealed class MainForm : Form
         bool legacyFrida = !_isReleaseMode && string.Equals(_settings.ConnectionMode, "LegacyFrida", StringComparison.OrdinalIgnoreCase);
         var adb = _settings.ResolveAdbExePath(_appRoot);
         var serial = _txtAdbSerial.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(_activeGameSerial) && !string.Equals(_activeGameSerial, serial, StringComparison.OrdinalIgnoreCase))
+        {
+            await _emu.ForceStopGameAsync(adb, _activeGameSerial, _settings.PackageName);
+        }
         var res = legacyFrida
             ? await _mumuAdb.ClearClientPlayerPrefsAsync(adb, serial, _settings.PackageName)
             : await _emu.ClearClientPrefsNoRootAsync(adb, serial, _settings.PackageName);
+        _activeGameSerial = null;
         AppendLauncherLog(res.Ok ? $"[Client] {res.Message}" : $"[Client ERR] {res.Message}", res.Ok ? Color.LightGreen : Color.Salmon);
+        UpdateUiState();
     }
 
     #endregion
@@ -1646,6 +1995,21 @@ public sealed class MainForm : Form
     private async Task LaunchMuMuAsync()
     {
         int vm = _numVmIndex is not null ? (int)_numVmIndex.Value : 1;
+        var list = await _mumuAdb.QueryMuMuInstancesAsync(_settings.MuMuManagerPath);
+        var runningOther = list.FirstOrDefault(x => x.IsStarted && x.Index != vm);
+        if (runningOther is not null)
+        {
+            var msg = Loc.F("LNC_GUARD_MUMU_OTHER", "MuMu VM #{0} '{1}' đang chạy! Chỉ nên mở 1 giả lập cùng lúc — hãy tắt VM #{0} trước khi mở VM #{2}.", runningOther.Index, runningOther.Name, vm);
+            AppendLauncherLog($"[Guard] {msg}", Color.Gold);
+            MessageBox.Show(this, msg, Loc.T("LNC_GUARD_MUMU_TITLE", "Đang có giả lập MuMu chạy"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var alreadySame = list.FirstOrDefault(x => x.IsStarted && x.Index == vm);
+        if (alreadySame is not null)
+        {
+            AppendLauncherLog($"[MuMu] VM #{vm} '{alreadySame.Name}' đã đang mở sẵn (adb={alreadySame.Serial ?? "n/a"}).", Color.Gold);
+            return;
+        }
         var res = await _mumuAdb.LaunchMuMuAsync(_settings.MuMuManagerPath, vm);
         AppendLauncherLog($"[MuMu] Launch VM #{vm}: {res.Message}", res.Ok ? Color.LightGreen : Color.Salmon);
     }
@@ -1656,7 +2020,7 @@ public sealed class MainForm : Form
         var serial = _txtAdbSerial.Text.Trim();
         var (ok, detail) = await _mumuAdb.PrepareBridgeAsync(adb, serial, serverPort, fridaPort, msg => AppendLauncherLog(msg, FgMuted));
         _bridgeReady = ok;
-        _bridgeInfo = ok ? $"Frida@{serial}" : "Lỗi";
+        _bridgeInfo = ok ? $"Frida@{serial}" : Loc.T("LNC_BRIDGE_ERROR", "Lỗi");
         AppendLauncherLog($"[Bridge] {detail}", ok ? Color.LightGreen : Color.Salmon);
         UpdateUiState();
         return ok;
@@ -1722,7 +2086,7 @@ public sealed class MainForm : Form
         }
         else
         {
-            var label = string.IsNullOrWhiteSpace(dlg.RequestedLabel) ? $"Tài khoản {_accounts.Count + 1}" : dlg.RequestedLabel;
+            var label = string.IsNullOrWhiteSpace(dlg.RequestedLabel) ? $"{Loc.T("LNC_OB_NEW_DEFAULT", "Tài khoản 1")} ({_accounts.Count + 1})" : dlg.RequestedLabel;
             if (serverUp && await _dbMgr.TryPostServerAccountAsync(port, "/admin/accounts/create", new { label, setActive = true }))
             {
                 AppendLauncherLog($"[Account] Đã tạo tài khoản mới '{label}' (đồng bộ trực tiếp server).", Color.LightGreen);
@@ -1758,7 +2122,7 @@ public sealed class MainForm : Form
     {
         using var dlg = new OpenFileDialog
         {
-            Title = "Import Save Data (.ao-save.json hoặc .db)",
+            Title = Loc.T("LNC_IMP_DLG_TITLE", "Import Save Data (.ao-save.json hoặc .db)"),
             Filter = "AO Save (*.ao-save.json;*.json;*.db)|*.ao-save.json;*.json;*.db|All files (*.*)|*.*"
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
@@ -1794,7 +2158,7 @@ public sealed class MainForm : Form
         var safeName = string.Join("_", (acc.Label + "_" + acc.Code).Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
         using var dlg = new SaveFileDialog
         {
-            Title = "Export tài khoản ra file JSON di động",
+            Title = Loc.T("LNC_EXP_DLG_TITLE", "Export tài khoản ra file JSON di động"),
             Filter = "AO Save JSON (*.ao-save.json)|*.ao-save.json|JSON (*.json)|*.json",
             FileName = $"{safeName}.ao-save.json"
         };
@@ -1809,7 +2173,7 @@ public sealed class MainForm : Form
         var acc = _accounts.FirstOrDefault(a => a.Id == _activeAccountId);
         if (acc is null) return;
 
-        var input = PromptTextDialog("Đổi tên gợi nhớ tài khoản", "Tên mới:", acc.Label);
+        var input = PromptTextDialog(Loc.T("LNC_ACC_RENAME_TITLE", "Đổi tên gợi nhớ tài khoản"), Loc.T("LNC_ACC_RENAME_PROMPT", "Tên mới:"), acc.Label);
         if (string.IsNullOrWhiteSpace(input)) return;
 
         var dbPath = _settings.ReadServerAppConfig(_appRoot).DatabaseFullPath;
@@ -1833,8 +2197,8 @@ public sealed class MainForm : Form
 
         var ask = MessageBox.Show(
             this,
-            $"Reset riêng tài khoản #{acc.Id} '{acc.Label}' về bước Tạo nhân vật mới (không ảnh hưởng các tài khoản khác)?\n\n• Yes: Export backup JSON trước rồi Reset\n• No: Reset thẳng không backup\n• Cancel: Hủy",
-            "Reset Tài khoản",
+            Loc.F("LNC_RESET_ACC_CONFIRM", "Reset riêng tài khoản #{0} '{1}' về bước Tạo nhân vật mới (không ảnh hưởng các tài khoản khác)?\n\n• Yes: Export backup JSON trước rồi Reset\n• No: Reset thẳng không backup\n• Cancel: Hủy", acc.Id, acc.Label),
+            Loc.T("LNC_ACC_RESET_TITLE", "Reset Tài khoản"),
             MessageBoxButtons.YesNoCancel,
             MessageBoxIcon.Warning);
         if (ask == DialogResult.Cancel) return;
@@ -1871,8 +2235,8 @@ public sealed class MainForm : Form
 
         var ask = MessageBox.Show(
             this,
-            $"Xóa vĩnh viễn tài khoản #{acc.Id} '{acc.Label}' ({acc.Code})?\nKhuyên bạn nên bấm '📤 Export JSON' trước khi xóa.",
-            "Xác nhận xóa tài khoản",
+            Loc.F("LNC_ACC_DEL_MSG", "Xóa vĩnh viễn tài khoản '{0}'?", acc.Label),
+            Loc.T("LNC_ACC_DEL_TITLE", "Xác nhận xóa tài khoản"),
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning);
         if (ask != DialogResult.Yes) return;
@@ -1936,13 +2300,13 @@ public sealed class MainForm : Form
         {
             InitialDirectory = backupDir,
             Filter = "SQLite DB (*.db)|*.db|All files (*.*)|*.*",
-            Title = "Chọn file backup ao_private.db để khôi phục"
+            Title = Loc.T("LNC_RESTORE_DLG_TITLE", "Chọn file backup DB (*.db) để khôi phục")
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
         if (_serverProcess?.IsRunning == true)
         {
-            var ask = MessageBox.Show(this, "Cần dừng Server và Game trước khi khôi phục toàn bộ DB. Tiếp tục?", "Khôi phục DB", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            var ask = MessageBox.Show(this, Loc.T("LNC_RESTORE_STOP_MSG", "Cần dừng Server và Game trước khi khôi phục toàn bộ DB. Tiếp tục?"), Loc.T("LNC_RESTORE_TITLE", "Khôi phục DB"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (ask != DialogResult.Yes) return;
             await StopAllProcessesAsync(stopGameOnAdb: true);
         }
@@ -1961,26 +2325,46 @@ public sealed class MainForm : Form
         using var dlg = new Form
         {
             Text = title,
-            Size = new Size(400, 160),
+            AutoScaleMode = AutoScaleMode.None,
+            Icon = AppIconHelper.GetAppIcon(),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = BgCard,
             ForeColor = FgPrimary,
+            Font = new Font("Segoe UI", 9.5f),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
-            MinimizeBox = false
+            MinimizeBox = false,
+            ClientSize = new Size(S(460), S(175))
         };
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 3 };
-        var txt = new TextBox { Dock = DockStyle.Top, Text = defaultValue, BackColor = BgInput, ForeColor = FgPrimary };
-        var btns = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        var ok = CreateButton("Lưu", AccentGreen, 28, minWidth: 80);
-        var cancel = CreateButton("Hủy", BtnNeutral, 28, minWidth: 80);
+        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 3 };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var txt = new TextBox
+        {
+            Dock = DockStyle.Top,
+            Text = defaultValue,
+            BackColor = BgInput,
+            ForeColor = FgPrimary,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, S(8), 0, S(8))
+        };
+        var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0, S(8), 0, 0) };
+        var ok = CreateButton(Loc.T("LNC_BTN_SAVE", "Lưu"), AccentGreen, 32, minWidth: 90);
+        var cancel = CreateButton(Loc.T("LNC_BTN_CANCEL", "Hủy"), BtnNeutral, 32, minWidth: 90);
+        ok.Margin = new Padding(S(6), 0, 0, 0);
+        cancel.Margin = new Padding(0);
         ok.Click += (_, _) => dlg.DialogResult = DialogResult.OK;
         cancel.Click += (_, _) => dlg.DialogResult = DialogResult.Cancel;
         btns.Controls.AddRange([ok, cancel]);
-        panel.Controls.Add(new Label { Text = prompt, AutoSize = true, ForeColor = FgMuted }, 0, 0);
+        panel.Controls.Add(new Label { Text = prompt, Dock = DockStyle.Fill, AutoSize = true, ForeColor = FgMuted }, 0, 0);
         panel.Controls.Add(txt, 0, 1);
         panel.Controls.Add(btns, 0, 2);
         dlg.Controls.Add(panel);
+        dlg.AcceptButton = ok;
+        dlg.CancelButton = cancel;
         return dlg.ShowDialog(this) == DialogResult.OK ? txt.Text.Trim() : null;
     }
 
@@ -1988,35 +2372,43 @@ public sealed class MainForm : Form
     {
         using var dlg = new Form
         {
-            Text = "Cấu hình đường dẫn ADB & APK",
-            AutoScaleMode = AutoScaleMode.Dpi,
-            Size = new Size(660, 260),
+            Text = Loc.T("LNC_PATHS_DLG_TITLE", "Cấu hình đường dẫn ADB & APK"),
+            AutoScaleMode = AutoScaleMode.None,
+            Icon = AppIconHelper.GetAppIcon(),
             StartPosition = FormStartPosition.CenterParent,
             BackColor = BgCard,
             ForeColor = FgPrimary,
+            Font = new Font("Segoe UI", 9.5f),
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
-            MinimizeBox = false
+            MinimizeBox = false,
+            ClientSize = new Size(S(680), S(265))
         };
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 2, RowCount = 4 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 2, RowCount = 4 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var txtAdb = new TextBox { Dock = DockStyle.Fill, Text = _settings.AdbExePath, BackColor = BgInput, ForeColor = FgPrimary, PlaceholderText = "(Tự dùng tools/adb/adb.exe nếu để trống)" };
-        var txtMuMu = new TextBox { Dock = DockStyle.Fill, Text = _settings.MuMuManagerPath, BackColor = BgInput, ForeColor = FgPrimary };
-        var txtPkg = new TextBox { Dock = DockStyle.Fill, Text = _settings.PackageName, BackColor = BgInput, ForeColor = FgPrimary };
+        var txtAdb = new TextBox { Dock = DockStyle.Top, Text = _settings.AdbExePath, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)), PlaceholderText = Loc.T("LNC_PATHS_ADB_PLACEHOLDER", "(Tự dùng tools/adb/adb.exe nếu để trống)") };
+        var txtMuMu = new TextBox { Dock = DockStyle.Top, Text = _settings.MuMuManagerPath, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)) };
+        var txtPkg = new TextBox { Dock = DockStyle.Top, Text = _settings.PackageName, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)) };
 
-        grid.Controls.Add(CreateInlineLabel("adb.exe (tuỳ chọn):"), 0, 0);
+        grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_PATHS_LBL_ADB", "adb.exe (tuỳ chọn):")), 0, 0);
         grid.Controls.Add(txtAdb, 1, 0);
-        grid.Controls.Add(CreateInlineLabel("MuMuManager.exe:"), 0, 1);
+        grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_PATHS_LBL_MUMU", "MuMuManager.exe:")), 0, 1);
         grid.Controls.Add(txtMuMu, 1, 1);
-        grid.Controls.Add(CreateInlineLabel("Package Name:"), 0, 2);
+        grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_PATHS_LBL_PKG", "Package Name:")), 0, 2);
         grid.Controls.Add(txtPkg, 1, 2);
 
-        var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        var btnSave = CreateButton("Lưu", AccentGreen, 30, minWidth: 85);
-        var btnCancel = CreateButton("Hủy", BtnNeutral, 30, minWidth: 85);
+        var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0, S(10), 0, 0) };
+        var btnSave = CreateButton(Loc.T("LNC_BTN_SAVE", "Lưu"), AccentGreen, 32, minWidth: 95);
+        var btnCancel = CreateButton(Loc.T("LNC_BTN_CANCEL", "Hủy"), BtnNeutral, 32, minWidth: 90);
+        btnSave.Margin = new Padding(S(6), 0, 0, 0);
+        btnCancel.Margin = new Padding(0);
         btnSave.Click += (_, _) =>
         {
             _settings.AdbExePath = txtAdb.Text.Trim();
@@ -2028,8 +2420,11 @@ public sealed class MainForm : Form
         };
         btnCancel.Click += (_, _) => dlg.DialogResult = DialogResult.Cancel;
         btnPanel.Controls.AddRange([btnSave, btnCancel]);
-        grid.Controls.Add(btnPanel, 1, 3);
+        grid.Controls.Add(btnPanel, 0, 3);
+        grid.SetColumnSpan(btnPanel, 2);
         dlg.Controls.Add(grid);
+        dlg.AcceptButton = btnSave;
+        dlg.CancelButton = btnCancel;
         dlg.ShowDialog(this);
     }
 

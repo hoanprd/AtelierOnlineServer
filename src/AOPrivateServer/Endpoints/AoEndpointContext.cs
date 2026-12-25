@@ -20,7 +20,8 @@ public sealed class AoEndpointContext
         int clientVersion,
         bool skipForceTutorial,
         bool verboseLogging = true,
-        GameConfigStore? configStore = null)
+        GameConfigStore? configStore = null,
+        LocalizationStore? localizationStore = null)
     {
         Db = db;
         StateSvc = stateSvc;
@@ -30,6 +31,7 @@ public sealed class AoEndpointContext
         SkipForceTutorial = skipForceTutorial;
         VerboseLogging = verboseLogging;
         ConfigStore = configStore ?? GameConfigStore.Default;
+        Localization = localizationStore ?? LocalizationStore.Default;
     }
 
     public PlayerDatabase Db { get; }
@@ -37,6 +39,7 @@ public sealed class AoEndpointContext
     public AoAssetStore AssetStore { get; }
     public FileExtensionContentTypeProvider ContentTypeProvider { get; }
     public GameConfigStore ConfigStore { get; }
+    public LocalizationStore Localization { get; }
     public int ClientVersion { get; }
     public bool SkipForceTutorial { get; }
     public bool VerboseLogging { get; }

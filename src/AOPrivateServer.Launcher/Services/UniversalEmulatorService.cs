@@ -21,7 +21,7 @@ public sealed record EmulatorDeviceInfo(
         get
         {
             var arm = SupportsArm ? "ARM OK" : "NO ARM!";
-            var apk = ApkInstalled ? "APK OK" : "Chưa cài APK";
+            var apk = ApkInstalled ? "APK OK" : Loc.T("LNC_DEV_NO_APK", "Chưa cài APK");
             var ver = string.IsNullOrWhiteSpace(AndroidVersion) ? "?" : AndroidVersion;
             return $"{EmulatorGuess} ({Serial}) — Android {ver} | {arm} | {apk}";
         }
@@ -365,6 +365,96 @@ public sealed class UniversalEmulatorService
         var adbDir = Path.GetDirectoryName(adbPath);
         var res = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell am force-stop {packageName}", adbDir, 8000, ct).ConfigureAwait(false);
         return (res.ExitCode == 0, res.ExitCode == 0 ? $"Đã dừng {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
+    }
+
+    public async Task<(bool Running, int Pid)> IsGameRunningAsync(
+        string adbPath,
+        string serial,
+        string packageName,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(adbPath) || !File.Exists(adbPath) || string.IsNullOrWhiteSpace(serial))
+            return (false, 0);
+
+        var adbDir = Path.GetDirectoryName(adbPath);
+        var pidofRes = await ManagedProcess.RunOneShotAsync(
+            adbPath,
+            $"-s {serial} shell pidof {packageName}",
+            adbDir,
+            4000,
+            ct).ConfigureAwait(false);
+
+        if (pidofRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(pidofRes.StdOut))
+        {
+            foreach (var tok in pidofRes.StdOut.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (int.TryParse(tok, out int pid) && pid > 0)
+                    return (true, pid);
+            }
+        }
+
+        // Fallback for older Android 6 images without pidof
+        var psRes = await ManagedProcess.RunOneShotAsync(
+            adbPath,
+            $"-s {serial} shell ps",
+            adbDir,
+            4000,
+            ct).ConfigureAwait(false);
+
+        if (psRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(psRes.StdOut))
+        {
+            foreach (var rawLine in psRes.StdOut.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (!line.EndsWith(packageName, StringComparison.Ordinal)) continue;
+                var cols = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (cols.Length >= 2 && int.TryParse(cols[1], out int pid) && pid > 0)
+                    return (true, pid);
+            }
+        }
+
+        return (false, 0);
+    }
+
+    public async Task<string?> ReadInstalledApkLanguageAsync(
+        string adbPath,
+        string serial,
+        string packageName,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(adbPath) || string.IsNullOrWhiteSpace(serial)) return null;
+        var adbDir = Path.GetDirectoryName(adbPath);
+        var remoteFile = $"/sdcard/Android/data/{packageName}/files/ao_apk_lang.txt";
+        var res = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell cat \"{remoteFile}\"", adbDir, 5000, ct).ConfigureAwait(false);
+        if (res.ExitCode != 0 || string.IsNullOrWhiteSpace(res.StdOut)) return null;
+        var v = res.StdOut.Trim().ToLowerInvariant();
+        return v is "jp" or "en" ? v : null;
+    }
+
+    public async Task WriteInstalledApkLanguageAsync(
+        string adbPath,
+        string serial,
+        string packageName,
+        string gameLang,
+        CancellationToken ct = default)
+    {
+        if (!File.Exists(adbPath) || string.IsNullOrWhiteSpace(serial)) return;
+        var adbDir = Path.GetDirectoryName(adbPath);
+        var extDir = $"/sdcard/Android/data/{packageName}/files";
+        var remoteFile = $"{extDir}/ao_apk_lang.txt";
+        var norm = string.Equals(gameLang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "jp";
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tmp, norm + "\n", Encoding.ASCII);
+            await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell mkdir -p \"{extDir}\"", adbDir, 5000, ct).ConfigureAwait(false);
+            await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} push \"{tmp}\" \"{remoteFile}\"", adbDir, 5000, ct).ConfigureAwait(false);
+        }
+        catch { }
+        finally
+        {
+            try { File.Delete(tmp); } catch { }
+        }
     }
 
     /// <summary>

@@ -121,7 +121,7 @@ public sealed partial class PlayerStateService
         var (wealthNames, knownWealthDfs) = GetWealthNameLookup();
         var epr = ToJstString(DateTime.UtcNow.AddDays(30));
         var snd = NowJstString();
-        var msg = $"「{row.Name}」の達成報酬です。";
+        var msg = LF("SRV_MSG_DAILY_DESC_FMT", "「{0}」の達成報酬です。", L($"SRV_DAILY_{row.DayOfWeekDf}_{row.MissionNo}_NAME", row.Name));
 
         // OG PresentListItem.Init sums ITEM.CNT + WTH.CNT and dereferences CHR[0] whenever CHR != null,
         // so emit one PresentInfoData per reward entry with non-target arrays kept strictly null.
@@ -134,7 +134,7 @@ public sealed partial class PlayerStateService
 
             var title = itemLookup.TryGetValue(x.Df, out var itemMeta) && !string.IsNullOrWhiteSpace(itemMeta.Name)
                 ? itemMeta.Name
-                : "デイリーミッション報酬";
+                : L("SRV_TTL_DAILY_REWARD", "デイリーミッション報酬");
 
             s.Presents.Add(new PresentInfoData
             {
@@ -168,7 +168,7 @@ public sealed partial class PlayerStateService
 
             var title = wealthNames.TryGetValue(x.Df, out var wName) && !string.IsNullOrWhiteSpace(wName)
                 ? wName
-                : "デイリーミッション報酬";
+                : L("SRV_TTL_DAILY_REWARD", "デイリーミッション報酬");
 
             s.Presents.Add(new PresentInfoData
             {
@@ -214,8 +214,8 @@ public sealed partial class PlayerStateService
             {
                 NO = r.MissionNo,
                 BDR = border,
-                NAME = r.Name,
-                DESC = r.Desc,
+                NAME = L($"SRV_DAILY_{r.DayOfWeekDf}_{r.MissionNo}_NAME", r.Name),
+                DESC = L($"SRV_DAILY_{r.DayOfWeekDf}_{r.MissionNo}_DESC", r.Desc),
                 RWD_ITM = r.RewardItems
                     .Where(x => x.Df > 0 && x.Cnt > 0)
                     .Select(x => new RewardItemData
@@ -273,7 +273,7 @@ public sealed partial class PlayerStateService
                 BuildDailyMissionLocked(s),
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
                 s.Areas,
-                s.Gates
+                BuildLocalizedGates(s.Gates)
             );
         }
     }

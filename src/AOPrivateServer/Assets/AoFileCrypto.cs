@@ -171,6 +171,9 @@ public sealed class AoAssetStore
     public string CacheDir { get; }
     public string? CustomBundlesDir { get; }
     public string? EnObbAssetsDir { get; }
+    public string? LocalizationBundlesRootDir { get; }
+    public string ActiveLanguage { get; }
+    private readonly string? _activeLocLangDir;
     private readonly string? _enObbIndexCachePath;
 
     public bool Exists =>
@@ -182,18 +185,26 @@ public sealed class AoAssetStore
     public int VersionListEntryCount { get; private set; }
     public int LocalCacheFileCount { get; private set; }
     public int CustomBundleCount { get; private set; }
+    public int LocalizedBundleCount { get; private set; }
     public int EnObbWhitelistCount { get; private set; }
 
     public AoAssetStore(
         string cacheDir,
         string? customBundlesDir = null,
         string? enObbAssetsDir = null,
-        string? enObbIndexCachePath = null)
+        string? enObbIndexCachePath = null,
+        string? localizationBundlesDir = null,
+        string language = "jp")
     {
         CacheDir = cacheDir;
         CustomBundlesDir = string.IsNullOrWhiteSpace(customBundlesDir) ? null : customBundlesDir;
         EnObbAssetsDir = ResolveEnObbAssetsRoot(enObbAssetsDir);
         _enObbIndexCachePath = string.IsNullOrWhiteSpace(enObbIndexCachePath) ? null : enObbIndexCachePath;
+        LocalizationBundlesRootDir = string.IsNullOrWhiteSpace(localizationBundlesDir) ? null : localizationBundlesDir;
+        ActiveLanguage = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase) ? "en" : "jp";
+        _activeLocLangDir = (!string.IsNullOrEmpty(LocalizationBundlesRootDir) && ActiveLanguage != "jp")
+            ? Path.Combine(LocalizationBundlesRootDir, ActiveLanguage)
+            : null;
         InspectAndBuildManifest();
     }
 
@@ -322,6 +333,25 @@ public sealed class AoAssetStore
             CustomBundleCount = customManifest?.entries.Count ?? Directory.EnumerateFiles(CustomBundlesDir).Count();
         }
 
+        // Load Tier-0 localization bundle overlay manifest when ActiveLanguage != "jp"
+        CustomManifestFile? locManifest = null;
+        if (!string.IsNullOrEmpty(_activeLocLangDir) && Directory.Exists(_activeLocLangDir))
+        {
+            var locManifestPath = Path.Combine(_activeLocLangDir, "loc_manifest.json");
+            if (File.Exists(locManifestPath))
+            {
+                try
+                {
+                    locManifest = JsonSerializer.Deserialize<CustomManifestFile>(File.ReadAllText(locManifestPath, Encoding.UTF8));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[ASSET INIT] Warning reading loc_manifest.json: {ex.Message}");
+                }
+            }
+        }
+        LocalizedBundleCount = locManifest?.entries.Count ?? 0;
+
         if (!Directory.Exists(CacheDir))
         {
             _inMemoryByMd5 = nextInMemory;
@@ -380,6 +410,17 @@ public sealed class AoAssetStore
                 foreach (var kv in customManifest.entries)
                 {
                     customByPath[kv.Key] = kv.Value;
+                }
+            }
+
+            // Tier-0 localization overlay wins over CustomBundles, PC Caches, and EN OBB!
+            int locOverriddenCount = 0;
+            if (locManifest?.entries is not null)
+            {
+                foreach (var kv in locManifest.entries)
+                {
+                    customByPath[kv.Key] = kv.Value;
+                    locOverriddenCount++;
                 }
             }
 
@@ -562,11 +603,13 @@ public sealed class AoAssetStore
 
             if (customByPath.Count > 0 || enObbAddedCount > 0 || omittedMissingCount > 0)
             {
-                // Bump deterministic lastupdate by +WhitelistVersion s so client fetches updated version.dat cleanly
-                if (enObbAddedCount > 0
-                    && DateTime.TryParseExact(effectiveLastUpdate, "M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var bumpDt))
+                // Bump deterministic lastupdate by +WhitelistVersion s (+100s for EN) so client fetches updated version.dat cleanly
+                int langOffsetSec = ActiveLanguage == "en" ? 100 : 0;
+                int totalBump = (enObbAddedCount > 0 ? EnObbWhitelistVersion : 0) + langOffsetSec;
+                if (totalBump > 0
+                    && DateTime.TryParseExact(effectiveLastUpdate, "M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var bumpDt))
                 {
-                    effectiveLastUpdate = bumpDt.AddSeconds(EnObbWhitelistVersion).ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
+                    effectiveLastUpdate = bumpDt.AddSeconds(totalBump).ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
                 }
                 vlNode["lastupdate"] = effectiveLastUpdate;
                 firstHeader["lastupdate"] = effectiveLastUpdate;
@@ -579,7 +622,7 @@ public sealed class AoAssetStore
                 nextInMemory[AoFileCrypto.Md5Hex(VersionListRelativePath.Replace('\\', '/'))] = updatedVlBytes;
 
                 Console.WriteLine(
-                    $"[ASSET OVERLAY] lastupdate=\"{effectiveLastUpdate}\" | entries={VersionListEntryCount} (custom={overriddenCount}, enObb={enObbAddedCount}, omittedMissing={omittedMissingCount})");
+                    $"[ASSET OVERLAY] lang={ActiveLanguage} lastupdate=\"{effectiveLastUpdate}\" | entries={VersionListEntryCount} (custom={overriddenCount}, loc={locOverriddenCount}, enObb={enObbAddedCount}, omittedMissing={omittedMissingCount})");
             }
             else
             {
@@ -627,6 +670,17 @@ public sealed class AoAssetStore
         {
             if (_inMemoryByMd5.TryGetValue(hash, out var memBytes))
                 return new AoAssetResolveResult(rel, $"memory:{mode}", hash, memBytes);
+        }
+
+        // 1.5) Tier-0 localization bundle overlay (active when Language != "jp", shadows CustomBundles & Caches)
+        if (!string.IsNullOrEmpty(_activeLocLangDir) && Directory.Exists(_activeLocLangDir))
+        {
+            foreach (var (mode, hash) in candidateMd5s)
+            {
+                var locPath = Path.Combine(_activeLocLangDir, hash);
+                if (File.Exists(locPath))
+                    return new AoAssetResolveResult(locPath, $"loc:{ActiveLanguage}:{mode}", hash);
+            }
         }
 
         // 2) CustomBundles priority directory (before stock files/Caches!)

@@ -35,8 +35,13 @@ public sealed class AoAccountProfileSnapshot
 
 public sealed class AoAccountSavePackage
 {
-    public const string CurrentFormat = "AOPrivateServer.AccountSave";
+    public const string CurrentFormat = "AOOfflineServer.AccountSave";
+    public const string LegacyFormat = "AOPrivateServer.AccountSave";
     public const int CurrentSchemaVersion = 1;
+
+    public static bool IsSupportedFormat(string? format) =>
+        string.Equals(format, CurrentFormat, StringComparison.Ordinal)
+        || string.Equals(format, LegacyFormat, StringComparison.Ordinal);
 
     public string Format { get; set; } = CurrentFormat;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;

@@ -704,7 +704,7 @@ public sealed class PlayerDatabase
     public PlayerAccount ImportAccountSave(AoAccountSavePackage pkg, bool setActive = true, long overwritePlayerId = 0)
     {
         if (pkg is null) throw new InvalidOperationException("Dữ liệu save rỗng.");
-        if (!string.Equals(pkg.Format, AoAccountSavePackage.CurrentFormat, StringComparison.Ordinal))
+        if (!AoAccountSavePackage.IsSupportedFormat(pkg.Format))
             throw new InvalidOperationException($"Sai định dạng file save: '{pkg.Format}' (cần '{AoAccountSavePackage.CurrentFormat}').");
         if (pkg.SchemaVersion != AoAccountSavePackage.CurrentSchemaVersion)
             throw new InvalidOperationException($"Phiên bản schema không tương thích: {pkg.SchemaVersion}.");

@@ -38,7 +38,7 @@ APKTOOL_RELEASES_API = "https://api.github.com/repos/iBotPeaches/Apktool/release
 
 def download_bytes(url: str, label: str) -> bytes:
     print(f"[TOOLS] Downloading {label}: {url}", flush=True)
-    req = urllib.request.Request(url, headers={"User-Agent": "AOPrivateServer-Packager/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "AOOfflineServer-Packager/1.0"})
     with urllib.request.urlopen(req, timeout=180) as resp:
         data = resp.read()
     print(f"[TOOLS] Downloaded {label}: {len(data) / (1024 * 1024):.2f} MB", flush=True)
@@ -153,7 +153,7 @@ def setup_apktool(force: bool = False) -> None:
     if not force and APKTOOL_JAR.exists() and APKTOOL_JAR.stat().st_size > 5_000_000:
         print(f"[TOOLS] apktool.jar already ready at {APKTOOL_JAR}")
         return
-    req = urllib.request.Request(APKTOOL_RELEASES_API, headers={"User-Agent": "AOPrivateServer-Packager/1.0"})
+    req = urllib.request.Request(APKTOOL_RELEASES_API, headers={"User-Agent": "AOOfflineServer-Packager/1.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         meta = json.loads(resp.read().decode("utf-8"))
     asset_url = None
@@ -181,7 +181,7 @@ def setup_keystore() -> None:
         raise RuntimeError("JDK with keytool.exe/javac.exe not found (install JDK 17+ or set JAVA_HOME)")
     keytool = jdk_bin / "keytool.exe"
     pw = secrets.token_hex(12)
-    alias = "aoprivate"
+    alias = "aooffline"
     TOOLS_DIR.mkdir(parents=True, exist_ok=True)
     if KEYSTORE_PATH.exists():
         KEYSTORE_PATH.unlink()
@@ -197,7 +197,7 @@ def setup_keystore() -> None:
         "-validity", "10000",
         "-storepass", pw,
         "-keypass", pw,
-        "-dname", "CN=AOPrivateServer, O=LocalOffline, C=JP",
+        "-dname", "CN=AOOfflineServer, O=LocalOffline, C=JP",
     ]
     subprocess.check_call(cmd)
     KEYSTORE_META.write_text(

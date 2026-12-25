@@ -449,8 +449,8 @@ public sealed partial class PlayerStateService
                     s.Presents.Add(new PresentInfoData
                     {
                         ID = ++s.NextItemId,
-                        TTL = "第5章クリア報酬",
-                        MSG = "強化クエストチケット×3を受け取ってください。",
+                        TTL = L("SRV_TTL_CH5_REWARD", "第5章クリア報酬"),
+                        MSG = L("SRV_MSG_CH5_ENH_TKT", "強化クエストチケット×3を受け取ってください。"),
                         ICON = (int)AoWealthType.EnhanceQuestTicket,
                         EPR = "2099-12-31 23:59:59",
                         SND = NowJstString(),
@@ -461,8 +461,8 @@ public sealed partial class PlayerStateService
                     s.Presents.Add(new PresentInfoData
                     {
                         ID = ++s.NextItemId,
-                        TTL = "第5章クリア報酬",
-                        MSG = "スプーンクエストチケット×2を受け取ってください。",
+                        TTL = L("SRV_TTL_CH5_REWARD", "第5章クリア報酬"),
+                        MSG = L("SRV_MSG_CH5_SPN_TKT", "スプーンクエストチケット×2を受け取ってください。"),
                         ICON = (int)AoWealthType.SpoonQuestTicket,
                         EPR = "2099-12-31 23:59:59",
                         SND = NowJstString(),

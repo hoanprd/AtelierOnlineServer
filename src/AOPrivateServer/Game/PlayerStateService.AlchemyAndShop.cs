@@ -607,7 +607,7 @@ public sealed partial class PlayerStateService
             {
                 return (
                     1,
-                    MakeEnhanceErrorPop("調合エラー", "保護中または装備中のアイテムは材料にできません。"),
+                    MakeEnhanceErrorPop(L("SRV_TTL_ALCHEMY_ERR", "調合エラー"), L("SRV_MSG_MAT_LOCKED", "保護中または装備中のアイテムは材料にできません。")),
                     new AlchemyAlterData(),
                     s.Alchemy,
                     MakeInvAdd(),
@@ -624,7 +624,7 @@ public sealed partial class PlayerStateService
                 {
                     return (
                         1,
-                        MakeEnhanceErrorPop("調合エラー", "エーテルが不足しています。"),
+                        MakeEnhanceErrorPop(L("SRV_TTL_ALCHEMY_ERR", "調合エラー"), L("SRV_MSG_NO_ETHER", "エーテルが不足しています。")),
                         new AlchemyAlterData(),
                         s.Alchemy,
                         MakeInvAdd(),
@@ -636,7 +636,7 @@ public sealed partial class PlayerStateService
                 {
                     return (
                         1,
-                        MakeEnhanceErrorPop("調合エラー", "妖精スプーンが不足しています。"),
+                        MakeEnhanceErrorPop(L("SRV_TTL_ALCHEMY_ERR", "調合エラー"), L("SRV_MSG_NO_SPOON", "妖精スプーンが不足しています。")),
                         new AlchemyAlterData(),
                         s.Alchemy,
                         MakeInvAdd(),
@@ -823,7 +823,7 @@ public sealed partial class PlayerStateService
                 .Select(grp => new GachaInfoData
                 {
                     NO = grp.Key.CategoryNo,
-                    NAME = grp.Key.CategoryName,
+                    NAME = L($"SRV_GACHA_{grp.First().GachaDf}_CAT", grp.Key.CategoryName),
                     LIST = grp.Select(b =>
                     {
                         var sells = ResolveGachaSellOptions(b);
@@ -833,8 +833,8 @@ public sealed partial class PlayerStateService
                             CATEG = b.Categ,
                             ICON = b.Icon,
                             IMG = b.Img,
-                            NAME = b.Name,
-                            DESC = b.Desc,
+                            NAME = L($"SRV_GACHA_{b.GachaDf}_NAME", b.Name),
+                            DESC = L($"SRV_GACHA_{b.GachaDf}_DESC", b.Desc),
                             BNR = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
                             BNR_L = new ShopBannerData { IMG = b.BannerImg, URL = string.Empty, ATTRS = [] },
                             MRK = new GachaEventInfoData { SALE = 0, EVE = 0 },
@@ -922,7 +922,7 @@ public sealed partial class PlayerStateService
         }
 
         var gender = master is { Gender: > 0 } ? master.Gender : 2;
-        var name = !string.IsNullOrEmpty(master?.Name) ? master.Name : $"キャラ{charaDf}";
+        var name = !string.IsNullOrEmpty(master?.Name) ? master.Name : LF("SRV_CHARA_FMT", "キャラ{0}", charaDf);
         var desc = master?.Desc ?? string.Empty;
         var grade = Math.Clamp(initGrade > 0 ? initGrade : g.DefaultHeroGrade, 2, 7);
         var expLv = StarterStateBuilder.BuildExpTable(100, snap);
@@ -1029,7 +1029,7 @@ public sealed partial class PlayerStateService
             {
                 return (
                     1,
-                    MakeEnhanceErrorPop("ガチャエラー", "通貨またはチケットが不足しています。"),
+                    MakeEnhanceErrorPop(L("SRV_TTL_GACHA_ERR", "ガチャエラー"), L("SRV_MSG_GACHA_NO_CUR", "通貨またはチケットが不足しています。")),
                     new ShopGachaLotData(),
                     null,
                     s.Wealth,
@@ -1281,7 +1281,7 @@ public sealed partial class PlayerStateService
         }
     }
 
-    private static ShopComItemInfoData ToShopItemData(ShopCatalogRow e, int used = 0)
+    private ShopComItemInfoData ToShopItemData(ShopCatalogRow e, int used = 0)
     {
         var icon = e.Icon > 0 ? e.Icon : (e.RewardKind == AoShopRewardKind.Wealth ? e.RewardWealthDf : e.ItemDf);
         var lmt = new ShopLimitInfoData { NUM = e.LimitNum, USD = used };
@@ -1291,9 +1291,9 @@ public sealed partial class PlayerStateService
             CATEG = e.CategNo,
             ICON = icon,
             IMG = string.Empty,
-            NAME = e.Name,
+            NAME = L($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", e.Name),
             KANA = e.Kana,
-            DESC = e.Desc,
+            DESC = L($"SRV_SHOP_ITEM_{e.ShopDf}_DESC", e.Desc),
             BNR = new ShopBannerData { ATTRS = [] },
             BNR_L = new ShopBannerData { ATTRS = [] },
             MRK = new ShopEventInfoData(),
@@ -1344,7 +1344,7 @@ public sealed partial class PlayerStateService
                     CTG = snap.ShopCategories.Select(c => new ShopComInfoData
                     {
                         NO = c.No,
-                        NAME = c.Name,
+                        NAME = L($"SRV_SHOP_TAB_{c.No}", c.Name),
                         LIST = enabled.Where(x => x.CategNo == c.No)
                             .Select(x => ToShopItemData(x, GetShopLimitUsedLocked(s, x, jstNow)))
                             .ToArray()
@@ -1358,7 +1358,7 @@ public sealed partial class PlayerStateService
             CTG = snap.ShopCategories.Select(c => new ShopComInfoData
             {
                 NO = c.No,
-                NAME = c.Name,
+                NAME = L($"SRV_SHOP_TAB_{c.No}", c.Name),
                 LIST = enabled.Where(x => x.CategNo == c.No).Select(x => ToShopItemData(x, 0)).ToArray()
             }).ToList()
         };
@@ -1394,7 +1394,7 @@ public sealed partial class PlayerStateService
             var s = GetOrLoadLocked(acc);
             if (entry is null)
             {
-                return (1, MakeEnhanceErrorPop("購入エラー", "対象の商品が見つかりません。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_BUY_ERR", "購入エラー"), L("SRV_MSG_SHOP_NOT_FOUND", "対象の商品が見つかりません。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
             }
 
             var jstNow = DateTime.UtcNow.AddHours(9);
@@ -1403,14 +1403,14 @@ public sealed partial class PlayerStateService
                 var used = GetShopLimitUsedLocked(s, entry, jstNow);
                 if (used >= entry.LimitNum)
                 {
-                    return (1, MakeEnhanceErrorPop("購入エラー", "購入上限に達しています。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                    return (1, MakeEnhanceErrorPop(L("SRV_TTL_BUY_ERR", "購入エラー"), L("SRV_MSG_SHOP_LIMIT", "購入上限に達しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
                 }
             }
 
             var priceWthDf = (int)entry.PriceWealthDf;
             if (entry.PriceAmount > 0 && GetWealthAmountLocked(s, priceWthDf) < entry.PriceAmount)
             {
-                return (1, MakeEnhanceErrorPop("購入エラー", "通貨が不足しています。"), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_BUY_ERR", "購入エラー"), L("SRV_MSG_NO_COLE", "通貨が不足しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
             }
 
             if (entry.PriceAmount > 0)

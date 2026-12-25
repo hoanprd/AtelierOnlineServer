@@ -18,7 +18,10 @@ public static class AuthAndHomeEndpoints
         app.MapGet("/health", () => Results.Ok(new
         {
             status = "ok",
-            server = "AOPrivateServer",
+            server = "AOOfflineServer",
+            language = ctx.Localization.ActiveLanguage,
+            locSource = ctx.Localization.SourceMode,
+            localizedBundleCount = assetStore.LocalizedBundleCount,
             jst = AoEndpointContext.NowJst(),
             assetCacheExists = assetStore.Exists,
             localCacheFileCount = assetStore.LocalCacheFileCount,
@@ -40,6 +43,7 @@ public static class AuthAndHomeEndpoints
         // Webview placeholder (News / Terms / Gacha Info)
         app.MapGet("/webview/{**path}", (string? path) =>
             Results.Content($"<html><body><h3>Atelier Online Local Server</h3><p>WebView: {path}</p></body></html>", "text/html"));
+        app.MapGet("/favicon.ico", () => Results.NoContent());
 
         // Generated JP Event Banner endpoint (consumed by native UIBanner.Regist(http://...))
         app.MapGet("/banners/{fileName}", (string fileName) =>
@@ -635,11 +639,13 @@ public static class AuthAndHomeEndpoints
         app.MapPost("/admin/reload-config", () =>
         {
             var cfgRes = ctx.ConfigStore.Reload();
+            ctx.Localization.Reload();
             assetStore.ReloadManifest();
-            ctx.Log($"\n[ADMIN] Reload config -> ok={cfgRes.Ok}, count={cfgRes.ReloadCount}, tables={cfgRes.TableCount}, manifest={assetStore.HeaderLastUpdate ?? "n/a"}, err={cfgRes.Error ?? "none"}");
+            ctx.Log($"\n[ADMIN] Reload config -> ok={cfgRes.Ok}, lang={ctx.Localization.ActiveLanguage}, count={cfgRes.ReloadCount}, tables={cfgRes.TableCount}, manifest={assetStore.HeaderLastUpdate ?? "n/a"}, err={cfgRes.Error ?? "none"}");
             return Results.Json(new
             {
                 ok = cfgRes.Ok,
+                language = ctx.Localization.ActiveLanguage,
                 reloadCount = cfgRes.ReloadCount,
                 loadedUtc = cfgRes.LoadedUtc,
                 tableCount = cfgRes.TableCount,
@@ -647,7 +653,8 @@ public static class AuthAndHomeEndpoints
                 warnings = cfgRes.Warnings,
                 error = cfgRes.Error,
                 manifestLastUpdate = assetStore.HeaderLastUpdate,
-                customBundleCount = assetStore.CustomBundleCount
+                customBundleCount = assetStore.CustomBundleCount,
+                localizedBundleCount = assetStore.LocalizedBundleCount
             });
         });
 

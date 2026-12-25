@@ -30,7 +30,7 @@ public sealed record LauncherAccountInfo(
             var shownLabel = string.IsNullOrWhiteSpace(Label)
                 ? (string.IsNullOrWhiteSpace(Name) ? $"Acc #{Id}" : Name)
                 : Label;
-            var stage = Gender == 0 ? "Chưa tạo NV" : $"Lv.{Level} | Ch.{MainChapter}";
+            var stage = Gender == 0 ? Loc.T("LNC_ACC_STAGE_NEW", "Chưa tạo NV") : $"Lv.{Level} | Ch.{MainChapter}";
             return $"{tag}[#{Id}] {shownLabel} ({stage})";
         }
     }
@@ -38,8 +38,13 @@ public sealed record LauncherAccountInfo(
 
 public sealed class LauncherSavePackage
 {
-    public const string CurrentFormat = "AOPrivateServer.AccountSave";
+    public const string CurrentFormat = "AOOfflineServer.AccountSave";
+    public const string LegacyFormat = "AOPrivateServer.AccountSave";
     public const int CurrentSchemaVersion = 1;
+
+    public static bool IsSupportedFormat(string? format) =>
+        string.Equals(format, CurrentFormat, StringComparison.Ordinal)
+        || string.Equals(format, LegacyFormat, StringComparison.Ordinal);
 
     public string Format { get; set; } = CurrentFormat;
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -276,27 +281,27 @@ public sealed class DatabaseManagerService
     {
         if (!File.Exists(dbPath))
         {
-            return new DatabaseSummary(false, 0, null, 0, "Chưa có tài khoản — Hãy tạo mới hoặc Import file save!", 0, 0);
+            return new DatabaseSummary(false, 0, null, 0, Loc.T("LNC_DB_EMPTY_FMT", "Chưa có tài khoản — Hãy tạo mới hoặc Import file save!"), 0, 0);
         }
 
         var fi = new FileInfo(dbPath);
         var (activeId, accounts) = ListAccounts(dbPath);
         if (accounts.Count == 0)
         {
-            return new DatabaseSummary(true, fi.Length, fi.LastWriteTime, 0, "DB chưa có tài khoản — Hãy tạo mới hoặc Import save!", 0, 0);
+            return new DatabaseSummary(true, fi.Length, fi.LastWriteTime, 0, Loc.T("LNC_DB_EMPTY_FMT", "DB chưa có tài khoản — Hãy tạo mới hoặc Import save!"), 0, 0);
         }
 
         var cur = accounts.FirstOrDefault(a => a.Id == activeId) ?? accounts.Last();
-        var displayName = string.IsNullOrWhiteSpace(cur.Name) ? "<Chưa đặt tên>" : cur.Name;
-        var stage = cur.Gender == 0 ? "Chưa tạo NV (GEN=0)" : $"Lv.{cur.Level} | Ch.{cur.MainChapter} | GEN={cur.Gender}";
-        var summary = $"[{cur.Label}] {displayName} ({cur.Code}) | {stage}\nTutorial: {cur.TutorialCount} flags | Quests: {cur.QuestCount} | Tổng: {accounts.Count} acc";
+        var displayName = string.IsNullOrWhiteSpace(cur.Name) ? Loc.T("LNC_ACC_UNNAMED", "<Chưa đặt tên>") : cur.Name;
+        var stage = cur.Gender == 0 ? Loc.T("LNC_ACC_STAGE_NEW_GEN0", "Chưa tạo NV (GEN=0)") : $"Lv.{cur.Level} | Ch.{cur.MainChapter} | GEN={cur.Gender}";
+        var summary = Loc.F("LNC_DB_SUMMARY_FMT", "[{0}] {1} ({2}) | {3}\nTutorial: {4} flags | Quests: {5} | Tổng: {6} acc", cur.Label, displayName, cur.Code, stage, cur.TutorialCount, cur.QuestCount, accounts.Count);
         return new DatabaseSummary(true, fi.Length, fi.LastWriteTime, accounts.Count, summary, cur.TutorialCount, cur.QuestCount);
     }
 
     public LauncherAccountInfo CreateAccount(string dbPath, string label, bool setActive = true)
     {
         EnsureSchema(dbPath);
-        var safeLabel = string.IsNullOrWhiteSpace(label) ? "Tài khoản mới" : label.Trim();
+        var safeLabel = string.IsNullOrWhiteSpace(label) ? Loc.T("LNC_ACC_DEFAULT_NEW", "Tài khoản mới") : label.Trim();
         var guid = $"ao-acc-{Guid.NewGuid():N}";
         var code = $"AO{Random.Shared.Next(100000, 999999)}";
         long newId;
@@ -623,7 +628,7 @@ public sealed class DatabaseManagerService
 
     private static void ValidatePackage(LauncherSavePackage pkg)
     {
-        if (!string.Equals(pkg.Format, LauncherSavePackage.CurrentFormat, StringComparison.Ordinal))
+        if (!LauncherSavePackage.IsSupportedFormat(pkg.Format))
             throw new InvalidOperationException($"Sai định dạng file save: '{pkg.Format}' (cần '{LauncherSavePackage.CurrentFormat}').");
         if (pkg.SchemaVersion != LauncherSavePackage.CurrentSchemaVersion)
             throw new InvalidOperationException($"Phiên bản schema không tương thích: {pkg.SchemaVersion}.");
@@ -720,7 +725,7 @@ public sealed class DatabaseManagerService
 
         var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         var suffix = string.IsNullOrWhiteSpace(label) ? string.Empty : $"_{label.Trim()}";
-        var destPath = Path.Combine(backupDir, $"ao_private_{stamp}{suffix}.db");
+        var destPath = Path.Combine(backupDir, $"ao_offline_{stamp}{suffix}.db");
 
         SqliteConnection.ClearAllPools();
         var srcStr = new SqliteConnectionStringBuilder { DataSource = dbPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();

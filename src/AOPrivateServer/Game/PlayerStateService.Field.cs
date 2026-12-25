@@ -676,13 +676,13 @@ public sealed partial class PlayerStateService
             return (
                 false,
                 1,
-                [new PopupInfoData { TYPE = 1, CAP = "エリア", MSG = "このエリアはまだ解放されていません（現在準備中）。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_AREA", "エリア"), MSG = L("SRV_MSG_AREA_LOCKED_SOON", "このエリアはまだ解放されていません（現在準備中）。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                 "Unlisted");
         }
         if (!rule.Enabled)
         {
-            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "エリア";
-            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? rule.LockedMessage : "このエリアはまだ解放されていません。";
+            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? L($"SRV_AREA_{rule.AreaId}_NAME", rule.Name) : L("SRV_TTL_AREA", "エリア");
+            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? L($"SRV_AREA_{rule.AreaId}_LOCK", rule.LockedMessage) : L("SRV_MSG_AREA_LOCKED", "このエリアはまだ解放されていません。");
             return (
                 false,
                 1,
@@ -702,8 +702,8 @@ public sealed partial class PlayerStateService
 
         if (!unlocked)
         {
-            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? rule.Name : "エリア";
-            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? rule.LockedMessage : "条件を満たしていないため進入できません。";
+            var cap = !string.IsNullOrWhiteSpace(rule.Name) ? L($"SRV_AREA_{rule.AreaId}_NAME", rule.Name) : L("SRV_TTL_AREA", "エリア");
+            var msg = !string.IsNullOrWhiteSpace(rule.LockedMessage) ? L($"SRV_AREA_{rule.AreaId}_LOCK", rule.LockedMessage) : L("SRV_MSG_AREA_COND", "条件を満たしていないため進入できません。");
             return (
                 false,
                 1,
@@ -1339,7 +1339,7 @@ public sealed partial class PlayerStateService
             var s = GetOrLoadLocked(acc);
             return new GateOpenInfoData
             {
-                GT = s.Gates,
+                GT = BuildLocalizedGates(s.Gates),
                 UNM = 0
             };
         }
@@ -1354,7 +1354,7 @@ public sealed partial class PlayerStateService
             return (
                 new GateOpenInfoData
                 {
-                    GT = s.Gates,
+                    GT = BuildLocalizedGates(s.Gates),
                     UNM = 0
                 },
                 s.Inventory);
@@ -1399,12 +1399,12 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var detail = BuildStorageExpandDetailLocked(s, kind);
-            var label = kind == AoStorageKind.Rucksack ? "リュック" : "コンテナ";
+            var label = kind == AoStorageKind.Rucksack ? L("SRV_MSG_BAG_RUCK", "リュック") : L("SRV_MSG_BAG_CONT", "コンテナ");
             if (detail.CNT >= detail.MAX)
             {
                 return (
                     1,
-                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = $"{label}の拡張上限に達しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = LF("SRV_MSG_BAG_MAX_FMT", "{0}の拡張上限に達しています。", label), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                     detail,
                     s.Wealth,
                     s.Inventory);
@@ -1414,7 +1414,7 @@ public sealed partial class PlayerStateService
             {
                 return (
                     1,
-                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = "コールが不足しています。", BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
+                    [new PopupInfoData { TYPE = 1, CAP = label, MSG = L("SRV_MSG_NO_COLE", "コールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
                     detail,
                     s.Wealth,
                     s.Inventory);
@@ -1450,12 +1450,12 @@ public sealed partial class PlayerStateService
             {
                 var gateName = GetGateNameLookup().TryGetValue(gateId, out var nm) && !string.IsNullOrEmpty(nm)
                     ? nm
-                    : $"ゲート {gateId}";
+                    : LF("SRV_GATE_FMT", "ゲート {0}", gateId);
                 list.Add(new UnlockGateData { DF = gateId, NA = gateName });
                 s.Gates.LIST = [.. list];
                 SaveLocked(acc.Id, s);
             }
-            return s.Gates;
+            return BuildLocalizedGates(s.Gates);
         }
     }
 

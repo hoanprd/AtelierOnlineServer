@@ -322,17 +322,17 @@ public sealed partial class PlayerStateService
     private (bool Allowed, string Reason) CheckLimitFloodEligibilityLocked(PlayerGameState s, InventoryInfoData item, GameConfigSnapshot snap)
     {
         var g = snap.Global;
-        if (!IsEquipCategory(item.CATEG)) return (false, "装備品のみ上限突破できます。");
+        if (!IsEquipCategory(item.CATEG)) return (false, L("SRV_MSG_LF_EQUIP_ONLY", "装備品のみ上限突破できます。"));
         var qtyLm = item.QTYLM > 0 ? item.QTYLM : g.DefaultQualityLimit;
-        if (qtyLm >= g.LimitFloodTargetQualityLimit) return (false, "品質上限はすでに最大です。");
-        if (item.QTY < g.LimitFloodMinQty) return (false, $"品質{g.LimitFloodMinQty}以上の装備が必要です。");
-        if ((item.STT?.LV ?? 1) < g.LimitFloodMinLv) return (false, $"装備Lv{g.LimitFloodMinLv}以上が必要です。");
+        if (qtyLm >= g.LimitFloodTargetQualityLimit) return (false, L("SRV_MSG_LF_MAX", "品質上限はすでに最大です。"));
+        if (item.QTY < g.LimitFloodMinQty) return (false, LF("SRV_MSG_LF_MIN_QTY_FMT", "品質{0}以上の装備が必要です。", g.LimitFloodMinQty));
+        if ((item.STT?.LV ?? 1) < g.LimitFloodMinLv) return (false, LF("SRV_MSG_LF_MIN_LV_FMT", "装備Lv{0}以上が必要です。", g.LimitFloodMinLv));
         if (item.EC > 0)
         {
             var owner = s.Party.MMB?.FirstOrDefault(m => m.DF == item.EC);
             if (owner is not null && owner.LV < g.LimitFloodMinEquipCharaLv)
             {
-                return (false, $"装備中のキャラがLv{g.LimitFloodMinEquipCharaLv}未満のため上限突破できません。");
+                return (false, LF("SRV_MSG_LF_MIN_CLV_FMT", "装備中のキャラがLv{0}未満のため上限突破できません。", g.LimitFloodMinEquipCharaLv));
             }
         }
         return (true, string.Empty);
@@ -432,7 +432,7 @@ public sealed partial class PlayerStateService
             var tar = FindItemById(s, tarId);
             if (tar is null || !IsEquipCategory(tar.CATEG))
             {
-                return (1, MakeEnhanceErrorPop("装備強化", "対象の装備が見つかりません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_EQUIP", "装備強化"), L("SRV_MSG_ENH_EQUIP_404", "対象の装備が見つかりません。")), null, s.Wealth, s.Inventory);
             }
 
             NormalizeEnhanceEquipLocked(tar, snap);
@@ -452,7 +452,7 @@ public sealed partial class PlayerStateService
             var etherCost = feeds.Sum(m => Math.Clamp(m.STT?.LV ?? 1, 1, 100) * g.ForgeEtherPerFeedLv);
             if (!TrySpendWealthLocked(s, (int)AoWealthType.Ether, etherCost))
             {
-                return (1, MakeEnhanceErrorPop("装備強化", "エーテルが不足しています。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_EQUIP", "装備強化"), L("SRV_MSG_NO_ETHER", "エーテルが不足しています。")), null, s.Wealth, s.Inventory);
             }
 
             if (feeds.Count > 0)
@@ -574,11 +574,11 @@ public sealed partial class PlayerStateService
             var tar = req is { BASE: > 0 } ? FindItemById(s, req.BASE) : null;
             if (tar is null || !IsRespireMaterialCategory(tar.CATEG))
             {
-                return (1, MakeEnhanceErrorPop("材料強化", "対象のアイテムが見つかりません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_MAT", "材料強化"), L("SRV_MSG_ENH_ITEM_404", "対象のアイテムが見つかりません。")), null, s.Wealth, s.Inventory);
             }
             if (tar.QTY >= g.DefaultQualityLimit)
             {
-                return (1, MakeEnhanceErrorPop("材料強化", "品質はすでに上限です。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_MAT", "材料強化"), L("SRV_MSG_ENH_QTY_MAX", "品質はすでに上限です。")), null, s.Wealth, s.Inventory);
             }
 
             tar.QTYLM = g.DefaultQualityLimit;
@@ -596,14 +596,14 @@ public sealed partial class PlayerStateService
             }
             if (feeds.Count == 0)
             {
-                return (1, MakeEnhanceErrorPop("材料強化", "強化素材が選択されていません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_MAT", "材料強化"), L("SRV_MSG_ENH_NO_MAT", "強化素材が選択されていません。")), null, s.Wealth, s.Inventory);
             }
 
             var addedQtExp = feeds.Sum(m => ResolveItemQtExp(m, snap));
             var etherCost = (addedQtExp / Math.Max(1, g.RespireEtherDivisor)) + g.RespireEtherBase;
             if (!TrySpendWealthLocked(s, (int)AoWealthType.Ether, etherCost))
             {
-                return (1, MakeEnhanceErrorPop("材料強化", "エーテルが不足しています。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_MAT", "材料強化"), L("SRV_MSG_NO_ETHER", "エーテルが不足しています。")), null, s.Wealth, s.Inventory);
             }
 
             var maxQtExp = ComputeQualityExp(g.DefaultQualityLimit, snap);
@@ -686,21 +686,21 @@ public sealed partial class PlayerStateService
             var matItem = req is { MAT: > 0 } ? FindItemById(s, req.MAT) : null;
             if (baseItem is null || !IsEquipCategory(baseItem.CATEG))
             {
-                return (1, MakeEnhanceErrorPop("特性変更", "対象の装備が見つかりません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_TRAIT", "特性変更"), L("SRV_MSG_ENH_EQUIP_404", "対象の装備が見つかりません。")), null, s.Wealth, s.Inventory);
             }
             if (matItem is null || matItem.ID == baseItem.ID || matItem.TRT <= 0 || matItem.EC != 0 || matItem.HLD != 0)
             {
-                return (1, MakeEnhanceErrorPop("特性変更", "使用できる素材が見つかりません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_TRAIT", "特性変更"), L("SRV_MSG_ENH_NO_USABLE_MAT", "使用できる素材が見つかりません。")), null, s.Wealth, s.Inventory);
             }
 
             var (etherCost, spoonCost) = ComputeOverwriteCost(matItem.TRT, snap);
             if (GetWealthAmountLocked(s, (int)AoWealthType.Ether) < etherCost)
             {
-                return (1, MakeEnhanceErrorPop("特性変更", "エーテルが不足しています。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_TRAIT", "特性変更"), L("SRV_MSG_NO_ETHER", "エーテルが不足しています。")), null, s.Wealth, s.Inventory);
             }
             if (GetWealthAmountLocked(s, (int)AoWealthType.FairySpoon) < spoonCost)
             {
-                return (1, MakeEnhanceErrorPop("特性変更", "妖精スプーンが不足しています。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_TRAIT", "特性変更"), L("SRV_MSG_NO_SPOON", "妖精スプーンが不足しています。")), null, s.Wealth, s.Inventory);
             }
 
             TrySpendWealthLocked(s, (int)AoWealthType.Ether, etherCost);
@@ -766,17 +766,17 @@ public sealed partial class PlayerStateService
             var tar = targetId > 0 ? FindItemById(s, targetId) : null;
             if (tar is null)
             {
-                return (1, MakeEnhanceErrorPop("品質上限突破", "対象の装備が見つかりません。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_LIMIT", "品質上限突破"), L("SRV_MSG_ENH_EQUIP_404", "対象の装備が見つかりません。")), null, s.Wealth, s.Inventory);
             }
 
             var (allowed, reason) = CheckLimitFloodEligibilityLocked(s, tar, snap);
             if (!allowed)
             {
-                return (1, MakeEnhanceErrorPop("品質上限突破", reason), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_LIMIT", "品質上限突破"), reason), null, s.Wealth, s.Inventory);
             }
             if (!TrySpendWealthLocked(s, (int)AoWealthType.LimitFlood, g.LimitFloodCost))
             {
-                return (1, MakeEnhanceErrorPop("品質上限突破", "リミットフラッドが不足しています。"), null, s.Wealth, s.Inventory);
+                return (1, MakeEnhanceErrorPop(L("SRV_TTL_ENH_LIMIT", "品質上限突破"), L("SRV_MSG_ENH_NO_LF", "リミットフラッドが不足しています。")), null, s.Wealth, s.Inventory);
             }
 
             NormalizeEnhanceEquipLocked(tar, snap);

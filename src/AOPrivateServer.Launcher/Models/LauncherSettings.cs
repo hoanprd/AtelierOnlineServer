@@ -24,6 +24,7 @@ public sealed class LauncherSettings
     public string ServerBuildConfig { get; set; } = "Debug";
     public string ConnectionMode { get; set; } = "PatchedApk"; // "PatchedApk" | "LegacyFrida"
     public string LanServerIp { get; set; } = string.Empty;
+    public string Language { get; set; } = "vi-jp"; // "vi-jp" | "vi-en" | "en" | "jp"
 
     private static string AutoDetectMuMuFile(string[] relativeCandidates, string exeFallback)
     {
@@ -41,8 +42,10 @@ public sealed class LauncherSettings
     public static string FindRepoRoot()
     {
         var baseDir = Path.GetFullPath(AppContext.BaseDirectory);
-        if (File.Exists(Path.Combine(baseDir, "server", "AOPrivateServer.exe"))
-            || (File.Exists(Path.Combine(baseDir, "AOPrivateServer.exe")) && !File.Exists(Path.Combine(baseDir, "AOPrivateServer.sln"))))
+        if (File.Exists(Path.Combine(baseDir, "server", "AOOfflineServer.exe"))
+            || File.Exists(Path.Combine(baseDir, "server", "AOPrivateServer.exe"))
+            || ((File.Exists(Path.Combine(baseDir, "AOOfflineServer.exe")) || File.Exists(Path.Combine(baseDir, "AOPrivateServer.exe")))
+                && !File.Exists(Path.Combine(baseDir, "AOPrivateServer.sln"))))
         {
             return baseDir;
         }
@@ -93,6 +96,7 @@ public sealed class LauncherSettings
 
         if (string.IsNullOrWhiteSpace(s.ConnectionMode))
             s.ConnectionMode = "PatchedApk";
+        s.Language = Services.Loc.NormalizeMode(s.Language);
         if (s.IsReleaseMode(appRoot))
             s.ConnectionMode = "PatchedApk";
         return s;
@@ -155,12 +159,36 @@ public sealed class LauncherSettings
         return "adb.exe";
     }
 
-    public string GetBundledApkPath(string appRoot)
+    public string GetBundledApkPath(string appRoot, string? gameLang = null)
     {
-        var releaseApk = Path.Combine(appRoot, "client", "AO_JP_v3.15.3_Offline.apk");
+        var gl = string.IsNullOrWhiteSpace(gameLang) ? Services.Loc.ParseMode(Language).GameLang : gameLang.Trim().ToLowerInvariant();
+        var fileName = gl == "en" ? "AO_EN_v3.15.3_Offline.apk" : "AO_JP_v3.15.3_Offline.apk";
+        var releaseApk = Path.Combine(appRoot, "client", fileName);
         if (File.Exists(releaseApk)) return releaseApk;
-        var distApk = Path.Combine(appRoot, "dist", "AOPrivateServer_Release", "client", "AO_JP_v3.15.3_Offline.apk");
-        return distApk;
+        var distApk = Path.Combine(appRoot, "dist", "AOOfflineServer_Release", "client", fileName);
+        if (File.Exists(distApk)) return distApk;
+        if (gl == "en")
+        {
+            var jpFallback = Path.Combine(appRoot, "client", "AO_JP_v3.15.3_Offline.apk");
+            if (File.Exists(jpFallback)) return jpFallback;
+        }
+        return Path.Combine(appRoot, "dist", "AOPrivateServer_Release", "client", fileName);
+    }
+
+    public void WriteServerLanguage(string appRoot, string gameLang)
+    {
+        var norm = string.Equals(gameLang?.Trim(), "en", StringComparison.OrdinalIgnoreCase) ? "en" : "jp";
+        var path = GetServerAppsettingsPath(appRoot);
+        if (!File.Exists(path)) return;
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(path))?.AsObject() ?? new JsonObject();
+            var ao = root["AOServer"]?.AsObject() ?? new JsonObject();
+            ao["Language"] = norm;
+            root["AOServer"] = ao;
+            File.WriteAllText(path, root.ToJsonString(JsonOptions));
+        }
+        catch { }
     }
 
     public string GetServerProjectDir(string appRoot) =>
@@ -182,8 +210,14 @@ public sealed class LauncherSettings
         return Path.Combine(GetServerProjectDir(appRoot), "bin", config, "net9.0");
     }
 
-    public string GetServerExePath(string appRoot) =>
-        Path.Combine(GetServerOutputDir(appRoot), "AOPrivateServer.exe");
+    public string GetServerExePath(string appRoot)
+    {
+        var dir = GetServerOutputDir(appRoot);
+        var newExe = Path.Combine(dir, "AOOfflineServer.exe");
+        if (File.Exists(newExe)) return newExe;
+        var legacyExe = Path.Combine(dir, "AOPrivateServer.exe");
+        return File.Exists(legacyExe) ? legacyExe : newExe;
+    }
 
     public string GetServerWorkDir(string appRoot) =>
         IsReleaseMode(appRoot) ? GetServerOutputDir(appRoot) : GetServerProjectDir(appRoot);
@@ -314,12 +348,22 @@ public sealed class LauncherSettings
 
     private string ResolveDatabasePath(string appRoot, string configuredPath)
     {
+        string resolved;
         if (Path.IsPathRooted(configuredPath))
-            return Path.GetFullPath(configuredPath);
+            resolved = Path.GetFullPath(configuredPath);
+        else
+            resolved = IsReleaseMode(appRoot)
+                ? Path.GetFullPath(Path.Combine(appRoot, configuredPath))
+                : Path.GetFullPath(Path.Combine(GetServerOutputDir(appRoot), configuredPath));
 
-        return IsReleaseMode(appRoot)
-            ? Path.GetFullPath(Path.Combine(appRoot, configuredPath))
-            : Path.GetFullPath(Path.Combine(GetServerOutputDir(appRoot), configuredPath));
+        if (!File.Exists(resolved)
+            && Path.GetFileName(resolved).Equals("ao_offline.db", StringComparison.OrdinalIgnoreCase))
+        {
+            var legacyDb = Path.Combine(Path.GetDirectoryName(resolved) ?? string.Empty, "ao_private.db");
+            if (File.Exists(legacyDb))
+                return legacyDb;
+        }
+        return resolved;
     }
 
     private static string ResolveAssetPath(string appRoot, string configuredPath)
@@ -335,7 +379,7 @@ public sealed class ServerAppConfig
 {
     public int ListenPort { get; set; } = 18180;
     public bool SkipForceTutorial { get; set; }
-    public string DatabasePath { get; set; } = "data/ao_private.db";
+    public string DatabasePath { get; set; } = "data/ao_offline.db";
     public string DatabaseFullPath { get; set; } = string.Empty;
     public string AssetCacheDir { get; set; } = "data/Caches";
     public string CustomBundlesDir { get; set; } = "CustomBundles";

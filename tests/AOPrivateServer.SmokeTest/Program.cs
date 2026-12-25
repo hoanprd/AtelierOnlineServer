@@ -53,6 +53,7 @@ internal static class Program
         await RunPhase3BattleAndDropAuditSuiteAsync();
         await RunPhase4EventAndRankingSuiteAsync();
         await RunPhase5PackagingAndAccountSuiteAsync();
+        await RunPhase6LocalizationSuiteAsync();
 
         sw.Stop();
         Console.WriteLine("------------------------------------------------------------");
@@ -6869,6 +6870,120 @@ internal static class Program
             SqliteConnection.ClearAllPools();
             try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
             try { if (Directory.Exists(tempReleaseRoot)) Directory.Delete(tempReleaseRoot, true); } catch { }
+        }
+    }
+
+    private static async Task RunPhase6LocalizationSuiteAsync()
+    {
+        Console.WriteLine("\n--- Suite 17: Multi-Language Localization (JP / EN / VI) ---");
+        var repoRoot = AoPathResolver.FindRepoRoot();
+        var locDir = Path.Combine(repoRoot, "localization");
+
+        // 17A: LocalizationStore loads CSV in both jp and en, with safe fallback to JP when EN is empty
+        var storeJp = new LocalizationStore(locDir, "jp");
+        var storeEn = new LocalizationStore(locDir, "en");
+        var tab1Jp = storeJp.T("SRV_SHOP_TAB_1", "装備");
+        var tab1En = storeEn.T("SRV_SHOP_TAB_1", "装備");
+        var missingFallback = storeEn.T("SRV_NONEXISTENT_KEY", "フォールバック");
+        Check("17A LocalizationStore CSV load & JP/EN/fallback",
+            storeJp.SourceMode == "CSV" && storeJp.EntryCount >= 200
+            && tab1Jp == "装備" && tab1En == "Equipment"
+            && missingFallback == "フォールバック",
+            $"mode={storeJp.SourceMode}, count={storeJp.EntryCount}, jp={tab1Jp}, en={tab1En}");
+
+        // 17B: AoAssetStore EN Tier-0 overlay changes lastupdate & bundle hash vs JP, and reverts cleanly
+        var cacheDir = AoPathResolver.ResolveRepoOrEnvPath(null, "AO_ASSET_CACHE_DIR", Path.Combine("data", "Caches"), repoRoot);
+        var cfgLocal = Path.Combine(repoRoot, "src", "AOPrivateServer", "appsettings.Local.json");
+        if (File.Exists(cfgLocal))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(cfgLocal));
+            if (doc.RootElement.TryGetProperty("AOServer", out var ao) && ao.TryGetProperty("AssetCacheDir", out var cd))
+                cacheDir = cd.GetString() ?? cacheDir;
+        }
+        var customDir = Path.Combine(repoRoot, "CustomBundles");
+        var locBundlesDir = Path.Combine(locDir, "compiled", "bundles");
+        if (Directory.Exists(cacheDir) && File.Exists(Path.Combine(locBundlesDir, "en", "loc_manifest.json")))
+        {
+            var asJp = new AoAssetStore(cacheDir, customDir, null, null, locBundlesDir, "jp");
+            var asEn = new AoAssetStore(cacheDir, customDir, null, null, locBundlesDir, "en");
+            var resJp = asJp.Resolve("Master/Item/item.dat");
+            var resEn = asEn.Resolve("Master/Item/item.dat");
+            var resAdvEn = asEn.Resolve("ADV/mq_01_020.dat");
+            Check("17B AoAssetStore EN Tier-0 overlay shadows Master & ADV & bumps lastupdate",
+                asJp.LocalizedBundleCount == 0 && asEn.LocalizedBundleCount > 100
+                && asJp.HeaderLastUpdate != asEn.HeaderLastUpdate
+                && resEn is not null && resEn.MatchMode.StartsWith("loc:en:")
+                && (resJp is null || !resJp.MatchMode.StartsWith("loc:en:"))
+                && resAdvEn is not null && resAdvEn.MatchMode.StartsWith("loc:en:"),
+                $"jpLU={asJp.HeaderLastUpdate}, enLU={asEn.HeaderLastUpdate}, enCnt={asEn.LocalizedBundleCount}, itemMode={resEn?.MatchMode}");
+        }
+        else
+        {
+            Check("17B AoAssetStore EN overlay skipped (loc_manifest not compiled yet)", true, "pre-compile");
+        }
+
+        // 17C: In-process HTTP Server with AOServer:Language="en" serves EN /health, Shop, Gacha, and Error POP
+        var tempDb = Path.Combine(Path.GetTempPath(), $"ao_loc_en_{Guid.NewGuid():N}.db");
+        var overrides = new Dictionary<string, string?>
+        {
+            ["AOServer:DatabasePath"] = tempDb,
+            ["AOServer:AutoReloadConfig"] = "false",
+            ["AOServer:VerboseLogging"] = "false",
+            ["AOServer:Language"] = "en",
+            ["AOServer:LocalizationDir"] = locDir,
+            ["Logging:LogLevel:Default"] = "Error"
+        };
+        var (app, ctx) = AoServerApp.Build([], overrides, "http://127.0.0.1:0", skipAssetStoreInit: true);
+        await app.StartAsync();
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var baseUrl = app.Urls.First().TrimEnd('/');
+            var health = await http.GetStringAsync($"{baseUrl}/health");
+            var shopInfo = ctx.StateSvc.GetShopComInfo();
+            var gachaInfo = ctx.StateSvc.GetGachaInfo();
+            var firstTab = shopInfo.CTG.FirstOrDefault()?.NAME ?? "";
+            var firstGacha = gachaInfo.CTG.SelectMany(c => c.LIST).FirstOrDefault()?.NAME ?? "";
+
+            // Create fresh account and verify New Game/Tutorial invariants intact under EN
+            var acc = ctx.Db.GetOrCreateByGuid("loc-en-test-guid", "LocTest", 2);
+            var (_, buyPop, _, _, _, _, _) = ctx.StateSvc.BuyShopComItem(acc, 999999, 999999);
+            var buyMsg = buyPop?.FirstOrDefault()?.MSG ?? "";
+            var recipes = ctx.StateSvc.GetRecipes(acc);
+            var party = ctx.StateSvc.GetParty(acc);
+            var favResp = await http.GetAsync($"{baseUrl}/favicon.ico");
+            var daily = ctx.StateSvc.BuildDailyMission(acc);
+            var dailyHasCjk = daily.LST?.Any(d =>
+                (d.NAME?.Any(c => c >= '\u3040' && c <= '\u9fff') ?? false)
+                || (d.DESC?.Any(c => c >= '\u3040' && c <= '\u9fff') ?? false)) == true;
+            var stamped = ctx.StateSvc.StampGate(acc, 1);
+            var gate1Na = stamped.LIST?.FirstOrDefault(g => g.DF == 1)?.NA ?? "";
+            var gateInfo = ctx.StateSvc.GetGateInfo(acc);
+            var gateInfo1Na = gateInfo.GT?.LIST?.FirstOrDefault(g => g.DF == 1)?.NA ?? "";
+            var (gateInfoInv, _) = ctx.StateSvc.GetGateInfoWithInventory(acc);
+            var gateInfoInv1Na = gateInfoInv.GT?.LIST?.FirstOrDefault(g => g.DF == 1)?.NA ?? "";
+
+            Check("17C HTTP /health server=AOOfflineServer language=en + favicon 204 + EN Shop/Gacha/Daily/Gate/Tutorial intact",
+                health.Contains("\"server\":\"AOOfflineServer\"")
+                && health.Contains("\"language\":\"en\"")
+                && favResp.StatusCode == System.Net.HttpStatusCode.NoContent
+                && firstTab == "Equipment"
+                && !string.IsNullOrEmpty(firstGacha) && !firstGacha.Any(c => c >= '\u3040' && c <= '\u9fff')
+                && buyMsg == "Selected product was not found."
+                && (daily.LST?.Count ?? 0) > 0 && !dailyHasCjk
+                && gate1Na == "Entrance of Ruhuna"
+                && gateInfo1Na == "Entrance of Ruhuna"
+                && gateInfoInv1Na == "Entrance of Ruhuna"
+                && recipes.RCP.Count >= 3
+                && party.MMB is { Count: > 0 }
+                && ctx.CatchAllCount == 0,
+                $"tab={firstTab}, gacha={firstGacha}, buyErr={buyMsg}, fav={(int)favResp.StatusCode}, dailyCjk={dailyHasCjk}, gate1={gate1Na}, gi={gateInfo1Na}/{gateInfoInv1Na}");
+        }
+        finally
+        {
+            await app.StopAsync();
+            SqliteConnection.ClearAllPools();
+            try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
         }
     }
 
