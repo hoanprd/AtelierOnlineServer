@@ -13,7 +13,8 @@ public sealed record BundlePackManifest(
     int CustomFiles,
     int EnObbFiles,
     int MasterFiles,
-    int SpawnListFiles);
+    int SpawnListFiles,
+    int LocEnFiles = 0);
 
 public sealed record BundleStatus(
     bool IsReady,
@@ -23,7 +24,8 @@ public sealed record BundleStatus(
     int MasterFiles,
     int SpawnListFiles,
     int ExpectedTotal,
-    string Summary);
+    string Summary,
+    int CurrentTotal = 0);
 
 public sealed record BundleImportProgress(
     int FilesDone,
@@ -73,7 +75,11 @@ public sealed class BundlePackService
             catch { }
         }
 
-        int currentTotal = cacheCount + customCount + enObbCount + masterCount + spawnCount;
+        int locEnBundles = CountFilesSafe(Path.Combine(appRoot, "localization", "compiled", "bundles", "en"));
+        int locEnBanners = CountFilesSafe(Path.Combine(appRoot, "localization", "compiled", "banners", "en"));
+        int locEnCount = locEnBundles + locEnBanners;
+
+        int currentTotal = cacheCount + customCount + enObbCount + masterCount + spawnCount + locEnCount;
         bool ready = hasHeader && hasCustomManifest && masterCount >= 35 && spawnCount >= 70 && customCount >= 8000;
         if (expectedTotal > 0)
             ready = ready && currentTotal >= expectedTotal - 10;
@@ -97,7 +103,7 @@ public sealed class BundlePackService
                 currentTotal.ToString("N0"), hasHeader, customCount.ToString("N0"), masterCount);
         }
 
-        return new BundleStatus(ready, cacheCount, customCount, enObbCount, masterCount, spawnCount, expectedTotal, summary);
+        return new BundleStatus(ready, cacheCount, customCount, enObbCount, masterCount, spawnCount, expectedTotal, summary, currentTotal);
     }
 
     public List<string> FindNearbyPacks(string appRoot)

@@ -796,6 +796,11 @@ def cmd_extract(args: argparse.Namespace) -> None:
             if r.get("Desc"):
                 add_srv(f"SRV_DAILY_{day_df}_{mno}_DESC", r["Desc"], "")
 
+    for r in read_csv_2header(table_dir / "TreasureHuntCatalog.csv"):
+        hid = (r.get("HuntID") or "").strip()
+        if hid and r.get("Name"):
+            add_srv(f"SRV_HUNT_{hid}_NAME", r["Name"], "")
+
     # 6. ADV scripts (1,496 files)
     adv_hits = 0
     adv_miss_speakers: list[str] = []
@@ -1232,10 +1237,15 @@ def cmd_compile(args: argparse.Namespace) -> None:
     loc_by_id: dict[str, tuple[str, str, str]] = {id_t: (jp, en, vi) for id_t, jp, en, vi in rows}
     print(f"[COMPILE] Loaded {len(rows):,} entries from {CSV_PATH}")
 
-    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName)
+    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName + MST_chara_* + MST_quest_*_{NAME,DESC} + MST_wealth_*_NAME + MST_item_*_NAME)
     runtime_entries: dict[str, list[str]] = {}
     for id_t, jp, en, vi in rows:
-        if id_t.startswith(("LNC_", "SRV_", "UI_")) or (id_t.startswith("MST_gateInfo_") and id_t.endswith("_strName")):
+        if (
+            id_t.startswith(("LNC_", "SRV_", "UI_", "MST_chara_"))
+            or (id_t.startswith("MST_gateInfo_") and id_t.endswith("_strName"))
+            or (id_t.startswith("MST_quest_") and id_t.endswith(("_NAME", "_DESC")))
+            or (id_t.startswith(("MST_wealth_", "MST_item_")) and id_t.endswith("_NAME"))
+        ):
             runtime_entries[id_t] = [jp, en, vi]
     payload = json.dumps(
         {
@@ -1297,8 +1307,8 @@ def cmd_compile(args: argparse.Namespace) -> None:
                 break
         if matched_tbl is None:
             continue
-        # Split idToken and fieldPath (idToken is digits optionally followed by _r<digits>)
-        mm = re.match(r"^(\d+(?:_r\d+)?)_(.+)$", rem)
+        # Split idToken and fieldPath (idToken is optional '-' + digits optionally followed by _r<digits>)
+        mm = re.match(r"^(-?\d+(?:_r\d+)?)_(.+)$", rem)
         if not mm:
             continue
         mst_by_tbl.setdefault(matched_tbl, []).append((mm.group(1), mm.group(2), en))
@@ -1583,6 +1593,99 @@ def cmd_compile(args: argparse.Namespace) -> None:
                 bn_built += 1
     print(f"  [BANNER DAT OK] Copied {bn_built} official EN Banner bundles")
 
+    # 2f. Re-key & bundle 42/42 EN LESSON images (EN OBB Tutorial/Texture -> JP Tutorial/_Texture) per 2A
+    tutex_built = 0
+    if en_obb and (en_obb / "Tutorial" / "Texture").exists():
+        for p in sorted((en_obb / "Tutorial" / "Texture").glob("*.dat")):
+            rel = f"Tutorial/_Texture/{p.stem}"
+            if rel.lower() not in vlist_meta:
+                continue
+            env = UnityPy.load(p.read_bytes())
+            for o in env.objects:
+                if o.type.name == "AssetBundle":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict):
+                        ab_name = str(tt.get("m_Name", ""))
+                        if "tutorial/texture/" in ab_name.lower():
+                            tt["m_Name"] = re.sub(r"tutorial/texture/", "tutorial/_texture/", ab_name, flags=re.IGNORECASE)
+                        cont = tt.get("m_Container", [])
+                        if isinstance(cont, list):
+                            new_cont = []
+                            for pair in cont:
+                                if isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str):
+                                    k_new = re.sub(
+                                        r"assets/assetbundles/tutorial/texture/",
+                                        "assets/assetbundles/tutorial/_texture/",
+                                        pair[0],
+                                        flags=re.IGNORECASE,
+                                    )
+                                    new_cont.append((k_new, pair[1]))
+                                else:
+                                    new_cont.append(pair)
+                            tt["m_Container"] = new_cont
+                        o.save_typetree(tt)
+            write_bundle(rel, env.file.save(packer="lz4"))
+            tutex_built += 1
+    print(f"  [TUTEX OK] Built {tutex_built}/42 EN Tutorial/_Texture bundles")
+
+    # 2g. Patch 23 JP SpawnList_*.dat type=5 signpost text using SPL_<stem>_<posId> rows
+    # Source priority: PC Caches for spawnlist_01_001 (keeps Dungeonenter_10002), CustomBundles > Caches for others
+    spl_by_stem: dict[str, dict[str, str]] = {}
+    for id_t, _, en_val, _ in rows:
+        if not id_t.startswith("SPL_") or not en_val:
+            continue
+        # Format: SPL_<stem>_<posId> e.g. SPL_SpawnList_01_001_10004
+        mm = re.match(r"^SPL_(SpawnList_.+)_(\d+)$", id_t)
+        if not mm:
+            continue
+        stem_lower = mm.group(1).lower()
+        pos_id = mm.group(2)
+        clean_en = en_val.replace("\r\n", "\r").replace("\n", "\r")
+        spl_by_stem.setdefault(stem_lower, {})[pos_id] = clean_en
+
+    sp_built = 0
+    sp_patched_total = 0
+    for stem_lower, pos_map in sorted(spl_by_stem.items()):
+        rel = f"Game/Field/MapArea/Data/{stem_lower}"
+        if stem_lower == "spawnlist_01_001":
+            src_bytes = None
+            if cache_dir:
+                cand = cache_dir / md5_hex(rel + ".dat")
+                if cand.exists():
+                    src_bytes = cand.read_bytes()
+            if src_bytes is None:
+                src_bytes = load_source_bundle_bytes(rel, cache_dir, custom_dir)
+        else:
+            src_bytes = load_source_bundle_bytes(rel, cache_dir, custom_dir)
+        if src_bytes is None:
+            print(f"  [WARN] Source SpawnList bundle missing for {rel}")
+            continue
+        env = UnityPy.load(src_bytes)
+        patched_here = 0
+        for o in env.objects:
+            if o.type.name == "TextAsset":
+                tt = o.read_typetree()
+                raw_script = tt.get("m_Script", "")
+                text = raw_script if isinstance(raw_script, str) else bytes(raw_script).decode("utf-8", errors="replace")
+                # Split strictly on '\n' to preserve internal bare '\r' inside signpost text!
+                lines = text.split("\n")
+                new_lines: list[str] = []
+                for ln in lines:
+                    cols = ln.split(",")
+                    if len(cols) >= 10 and cols[1] == "5" and cols[0] in pos_map:
+                        new_lines.append(",".join(cols[:9] + [pos_map[cols[0]]]))
+                        patched_here += 1
+                    else:
+                        new_lines.append(ln)
+                tt["m_Script"] = "\n".join(new_lines)
+                o.save_typetree(tt)
+                break
+        if patched_here > 0:
+            write_bundle(rel, env.file.save(packer="lz4"))
+            sp_built += 1
+            sp_patched_total += patched_here
+    print(f"  [SPAWN OK] Built {sp_built}/23 EN SpawnList bundles (signposts patched={sp_patched_total})")
+
     # Write loc_manifest.json
     manifest_obj = {
         "generatedUtc": datetime.now(timezone.utc).isoformat(),
@@ -1627,7 +1730,9 @@ def cmd_verify(args: argparse.Namespace) -> None:
         errors.append(f"Duplicate IDText count: {len(ids) - len(set(ids))}")
     empty_en = [
         r[0] for r in rows
-        if has_cjk(r[1]) and not r[2].strip() and not (r[0].startswith("UI_FTITLE_") and r[0].endswith("_FURI"))
+        if has_cjk(r[1]) and not r[2].strip()
+        and not (r[0].startswith("UI_FTITLE_") and r[0].endswith("_FURI"))
+        and r[0] != "APK_SL_7366"
     ]
     print(f"[VERIFY] CSV rows={len(rows):,}, unique_ids={len(set(ids)):,}, empty_EN={len(empty_en):,}")
     if empty_en:
@@ -1710,6 +1815,91 @@ def cmd_verify(args: argparse.Namespace) -> None:
                         by_id = {int(x["DF"]): x for x in tt["m_vList"] if "DF" in x}
                         print(f"[VERIFY] Item count={len(tt['m_vList'])}, 10010001='{by_id.get(10010001,{}).get('NAME')}'")
                         break
+
+        # Invariant 5: Master/Gate/gateinfo negative IDs (-1 Academy, -2 Entrance of the Academy)
+        gi_entry = man["entries"].get("Master/Gate/gateinfo")
+        if gi_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / gi_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict) and isinstance(tt.get("List"), list):
+                        by_id = {int(x["iUnlockGateId"]): x for x in tt["List"] if "iUnlockGateId" in x}
+                        g_m1 = by_id.get(-1, {}).get("strName")
+                        g_m2 = by_id.get(-2, {}).get("strName")
+                        if g_m1 != "Academy":
+                            errors.append(f"gateinfo -1 strName expected 'Academy', got {g_m1!r}")
+                        if g_m2 != "Entrance of the Academy":
+                            errors.append(f"gateinfo -2 strName expected 'Entrance of the Academy', got {g_m2!r}")
+                        print(f"[VERIFY] GateInfo -1='{g_m1}', -2='{g_m2}'")
+                        break
+        else:
+            errors.append("loc_manifest missing Master/Gate/gateinfo")
+
+        # Invariant 6: Menu_Title.m_sUserName.vList has exactly 12 UILabels (max 7-char name + suffix <= 5)
+        sl9609 = next((en for id_t, _, en, _ in rows if id_t == "APK_SL_9609"), "")
+        if not (1 <= len(sl9609) <= 5):
+            errors.append(f"APK_SL_9609 must be 1..5 chars for Title ribbon (12 slots), got {sl9609!r} (len={len(sl9609)})")
+        else:
+            print(f"[VERIFY] APK_SL_9609={sl9609!r} (len={len(sl9609)} <= 5 OK)")
+
+        # Invariant 7: 42/42 EN Tutorial/_Texture/* bundles re-keyed to tutorial/_texture/
+        tutex_keys = [k for k in man["entries"] if k.lower().startswith("tutorial/_texture/")]
+        if len(tutex_keys) != 42:
+            errors.append(f"Expected 42 Tutorial/_Texture EN bundles, got {len(tutex_keys)}")
+        t01_entry = man["entries"].get("Tutorial/_Texture/tutorial_tex_t01_01")
+        if t01_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / t01_entry["md5File"]).read_bytes())
+            c_keys: list[str] = []
+            for o in env.objects:
+                if o.type.name == "AssetBundle":
+                    tt = o.read_typetree()
+                    c_keys = [str(x[0]).lower() for x in tt.get("m_Container", []) if isinstance(x, (list, tuple)) and x]
+                    break
+            if "assets/assetbundles/tutorial/_texture/tutorial_tex_t01_01.png" not in c_keys:
+                errors.append(f"tutorial_tex_t01_01 m_Container not re-keyed: {c_keys}")
+            else:
+                print(f"[VERIFY] Tutorial/_Texture={len(tutex_keys)}/42, t01_01 re-keyed OK")
+        else:
+            errors.append("loc_manifest missing Tutorial/_Texture/tutorial_tex_t01_01")
+
+        # Invariant 8: 23 EN SpawnList bundles + spawnlist_01_001 signpost & Dungeonenter_10002 & 0 broken '\n' rows
+        sp_keys = [k for k in man["entries"] if k.lower().startswith("game/field/maparea/data/spawnlist_")]
+        if len(sp_keys) != 23:
+            errors.append(f"Expected 23 EN SpawnList bundles, got {len(sp_keys)}")
+        sp01_entry = man["entries"].get("Game/Field/MapArea/Data/spawnlist_01_001")
+        if sp01_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / sp01_entry["md5File"]).read_bytes())
+            txt01 = ""
+            for o in env.objects:
+                if o.type.name == "TextAsset":
+                    raw_s = o.read_typetree().get("m_Script", "")
+                    txt01 = raw_s if isinstance(raw_s, str) else bytes(raw_s).decode("utf-8", errors="replace")
+                    break
+            bad_lines = [ln[:40] for ln in txt01.split("\n") if ln.strip() and not re.match(r"^\d+,\d+,", ln)]
+            if "Lost Woods" not in txt01 or "Ruhuna" not in txt01:
+                errors.append("spawnlist_01_001 EN missing 'Lost Woods' or 'Ruhuna'")
+            if "Dungeonenter_10002" not in txt01:
+                errors.append("spawnlist_01_001 EN lost Dungeonenter_10002 anchor!")
+            if bad_lines:
+                errors.append(f"spawnlist_01_001 EN has {len(bad_lines)} broken record lines: {bad_lines[:3]}")
+            if not bad_lines and "Lost Woods" in txt01 and "Ruhuna" in txt01 and "Dungeonenter_10002" in txt01:
+                print(f"[VERIFY] SpawnList={len(sp_keys)}/23, 01_001 Lost Woods/Ruhuna/Dungeonenter_10002 OK, bad_lines=0")
+        else:
+            errors.append("loc_manifest missing Game/Field/MapArea/Data/spawnlist_01_001")
+
+        # Invariant 9: Regression guards for newly fixed APK/Shop/Date labels
+        row_en = {id_t: en for id_t, _, en, _ in rows}
+        for gk, expected in [
+            ("APK_SL_1527", "Boy"),
+            ("APK_SL_6619", "Clear Cache"),
+            ("APK_LBL_level1_481", "Notice"),
+            ("MST_shop_9_sName", "Tickets"),
+            ("APK_SL_7364", "/"),
+        ]:
+            if row_en.get(gk) != expected:
+                errors.append(f"Regression guard failed: {gk}={row_en.get(gk)!r} (expected {expected!r})")
+        print("[VERIFY] Regression guards OK (Boy/Clear Cache/Notice/Tickets//)")
 
     if errors:
         print("[VERIFY FAILED]")

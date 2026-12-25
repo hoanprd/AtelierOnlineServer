@@ -133,7 +133,7 @@ public sealed partial class PlayerStateService
             s.NextItemId = nextId;
 
             var title = itemLookup.TryGetValue(x.Df, out var itemMeta) && !string.IsNullOrWhiteSpace(itemMeta.Name)
-                ? itemMeta.Name
+                ? L($"MST_item_{x.Df}_NAME", itemMeta.Name)
                 : L("SRV_TTL_DAILY_REWARD", "デイリーミッション報酬");
 
             s.Presents.Add(new PresentInfoData
@@ -167,7 +167,7 @@ public sealed partial class PlayerStateService
             s.NextItemId = nextId;
 
             var title = wealthNames.TryGetValue(x.Df, out var wName) && !string.IsNullOrWhiteSpace(wName)
-                ? wName
+                ? L($"MST_wealth_{x.Df}_NAME", wName)
                 : L("SRV_TTL_DAILY_REWARD", "デイリーミッション報酬");
 
             s.Presents.Add(new PresentInfoData

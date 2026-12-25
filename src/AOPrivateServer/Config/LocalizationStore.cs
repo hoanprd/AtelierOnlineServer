@@ -175,10 +175,18 @@ public sealed class LocalizationStore
                 && !line.StartsWith("LNC_", StringComparison.Ordinal)
                 && !line.StartsWith("UI_", StringComparison.Ordinal)
                 && !line.StartsWith("MST_gateInfo_", StringComparison.Ordinal)
+                && !line.StartsWith("MST_chara_", StringComparison.Ordinal)
+                && !line.StartsWith("MST_quest_", StringComparison.Ordinal)
+                && !line.StartsWith("MST_wealth_", StringComparison.Ordinal)
+                && !line.StartsWith("MST_item_", StringComparison.Ordinal)
                 && !line.StartsWith("\"SRV_", StringComparison.Ordinal)
                 && !line.StartsWith("\"LNC_", StringComparison.Ordinal)
                 && !line.StartsWith("\"UI_", StringComparison.Ordinal)
-                && !line.StartsWith("\"MST_gateInfo_", StringComparison.Ordinal))
+                && !line.StartsWith("\"MST_gateInfo_", StringComparison.Ordinal)
+                && !line.StartsWith("\"MST_chara_", StringComparison.Ordinal)
+                && !line.StartsWith("\"MST_quest_", StringComparison.Ordinal)
+                && !line.StartsWith("\"MST_wealth_", StringComparison.Ordinal)
+                && !line.StartsWith("\"MST_item_", StringComparison.Ordinal))
             {
                 continue;
             }

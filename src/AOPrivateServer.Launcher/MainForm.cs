@@ -60,7 +60,7 @@ public sealed class MainForm : Form
     private Button _btnStartAll = null!;
     private Button _btnStopAll = null!;
 
-    private static readonly string[] LanguageModes = ["vi-jp", "vi-en", "en", "jp"];
+    private static readonly string[] LanguageModes = ["en", "jp"];
 
     // Card 1: Server & Bundle Pack
     private Label _lblBundleSummary = null!;
@@ -210,8 +210,8 @@ public sealed class MainForm : Form
     private void InitializeLayout()
     {
         Text = _isReleaseMode
-            ? Loc.T("LNC_APP_TITLE_RELEASE", "Atelier Online Offline — Launcher (JP v3.15.3)")
-            : Loc.T("LNC_APP_TITLE_DEV", "AO Offline Server Launcher — Dev Mode (JP v3.15.3)");
+            ? Loc.T("LNC_APP_TITLE_RELEASE", "Atelier Online Offline — Launcher (v3.15.3)")
+            : Loc.T("LNC_APP_TITLE_DEV", "AO Offline Server Launcher — Dev Mode (v3.15.3)");
         AutoScaleMode = AutoScaleMode.None;
         Icon = AppIconHelper.GetAppIcon();
         var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -281,7 +281,7 @@ public sealed class MainForm : Form
         titleStack.Controls.Add(new Label
         {
             Text = _isReleaseMode
-                ? Loc.T("LNC_HEADER_TITLE_RELEASE", "Atelier Online Offline (JP v3.15.3) — Control Center")
+                ? Loc.T("LNC_HEADER_TITLE_RELEASE", "Atelier Online Offline (v3.15.3) — Control Center")
                 : Loc.T("LNC_HEADER_TITLE_DEV", "Atelier Online Offline Server — Dev Control Center"),
             Font = new Font("Segoe UI", 13f, FontStyle.Bold),
             ForeColor = FgPrimary,
@@ -307,7 +307,7 @@ public sealed class MainForm : Form
         };
         var lblLang = new Label
         {
-            Text = Loc.T("LNC_LANG_LABEL", "Ngôn ngữ:"),
+            Text = Loc.T("LNC_LANG_LABEL", "Game Lang:"),
             AutoSize = true,
             ForeColor = FgMuted,
             Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
@@ -324,10 +324,8 @@ public sealed class MainForm : Form
             Margin = new Padding(0, S(6), S(10), 0)
         };
         _cmbLanguage.Items.AddRange([
-            Loc.T("LNC_LANG_OPT_VI_JP", "Tiếng Việt (Game: JP)"),
-            Loc.T("LNC_LANG_OPT_VI_EN", "Tiếng Việt (Game: EN)"),
-            Loc.T("LNC_LANG_OPT_EN", "English (EN Full)"),
-            Loc.T("LNC_LANG_OPT_JP", "日本語 (JP Original)")
+            Loc.T("LNC_LANG_OPT_EN", "English"),
+            Loc.T("LNC_LANG_OPT_JP", "日本語 (Japanese)")
         ]);
         _cmbLanguage.SelectionChangeCommitted += async (_, _) => await OnLanguageSelectionChangedAsync();
 
@@ -987,8 +985,8 @@ public sealed class MainForm : Form
         _lblBundleSummary.Text = st.Summary;
         _lblBundleSummary.ForeColor = st.IsReady ? Color.LightGreen : Color.Gold;
         _lblBundleBadge.Text = st.IsReady
-            ? Loc.F("LNC_BADGE_BUNDLE_OK", "Bundle: Sẵn sàng ({0})", (st.CustomFiles + st.CacheFiles + st.EnObbFiles).ToString("N0"))
-            : Loc.T("LNC_BADGE_BUNDLE_MISS", "Bundle: Chưa bơm");
+            ? Loc.F("LNC_BADGE_BUNDLE_OK", "Bundle: Ready ({0})", st.CurrentTotal.ToString("N0"))
+            : Loc.T("LNC_BADGE_BUNDLE_MISS", "Bundle: Missing");
         _lblBundleBadge.BackColor = st.IsReady ? AccentGreen : AccentAmber;
     }
 

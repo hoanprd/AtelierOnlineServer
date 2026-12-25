@@ -38,7 +38,7 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var itm = EnsurePartyItemInfoLocked(s);
-            return (itm, s.Party, s.Inventory);
+            return (itm, BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -69,7 +69,7 @@ public sealed partial class PlayerStateService
             }
 
             SaveLocked(acc.Id, s);
-            return (itm, s.Party);
+            return (itm, BuildLocalizedParty(s.Party));
         }
     }
 
@@ -87,7 +87,7 @@ public sealed partial class PlayerStateService
                     .ToList();
                 SaveLocked(acc.Id, s);
             }
-            return (s.Party, s.Inventory);
+            return (BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -105,7 +105,7 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var df = charaDf > 0 ? charaDf : 1;
-            return (BuildEquipFavListLocked(s, df), s.Party, s.Inventory);
+            return (BuildEquipFavListLocked(s, df), BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -165,7 +165,7 @@ public sealed partial class PlayerStateService
             }
 
             SaveLocked(acc.Id, s);
-            return (BuildEquipFavListLocked(s, df), s.Party, s.Inventory);
+            return (BuildEquipFavListLocked(s, df), BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -186,7 +186,7 @@ public sealed partial class PlayerStateService
                 s.EquipFavs.RemoveAll(f => f.CHARA_DF == df && f.NO == no);
 
             SaveLocked(acc.Id, s);
-            return (BuildEquipFavListLocked(s, df), s.Party, s.Inventory);
+            return (BuildEquipFavListLocked(s, df), BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -352,7 +352,7 @@ public sealed partial class PlayerStateService
             var charaDf = req?.DF > 0 ? req.DF : 1;
             var ct = req?.CT ?? 0;
             var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == charaDf);
-            return (s.Party, BuildFilteredEquipInventoryLocked(s, mmb, charaDf, ct));
+            return (BuildLocalizedParty(s.Party), BuildFilteredEquipInventoryLocked(s, mmb, charaDf, ct));
         }
     }
 
@@ -488,7 +488,7 @@ public sealed partial class PlayerStateService
                 }
                 SaveLocked(acc.Id, s);
             }
-            return (s.Party, s.Inventory);
+            return (BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -502,7 +502,7 @@ public sealed partial class PlayerStateService
             var list = s.SubEquips.TryGetValue(df, out var subs)
                 ? subs.Where(x => x.ID > 0).OrderBy(x => x.NO).ToArray()
                 : [];
-            return (new SubEquipInfoData { SUB = list }, s.Party, BuildFilteredEquipInventoryLocked(s, mmb, df, categFilter: 0));
+            return (new SubEquipInfoData { SUB = list }, BuildLocalizedParty(s.Party), BuildFilteredEquipInventoryLocked(s, mmb, df, categFilter: 0));
         }
     }
 
@@ -550,7 +550,7 @@ public sealed partial class PlayerStateService
                 SyncEquipOwnershipLocked(s);
                 SaveLocked(acc.Id, s);
             }
-            return (s.Party, s.Inventory);
+            return (BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -587,9 +587,9 @@ public sealed partial class PlayerStateService
                 new ElementInfoData { DF = 5, ATK = 10, DEF = 10 },
                 new ElementInfoData { DF = 6, ATK = 10, DEF = 10 }
             ],
-            MK = mmb.MK ?? new AppearanceInfoData
+            MK = BuildLocalizedAppearance(mmb.DF, mmb.MK) ?? new AppearanceInfoData
             {
-                NAME = string.IsNullOrEmpty(mmb.NA) ? L("SRV_DEF_HERO_NAME", "主人公") : mmb.NA,
+                NAME = string.IsNullOrEmpty(mmb.NA) ? L("SRV_DEF_HERO_NAME", "主人公") : (mmb.DF == 1 ? mmb.NA : L($"MST_chara_{mmb.DF}_NAME", mmb.NA)),
                 GEN = mmb.GEN > 0 ? mmb.GEN : 2,
                 HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 2
             },
@@ -606,7 +606,7 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var mmb = s.Party.MMB?.FirstOrDefault(m => m.DF == (charaDf > 0 ? charaDf : 1)) ?? s.Party.MMB![0];
-            return (new PartyMemberShowData { CH = ToCharaDetailExact(s, mmb) }, s.Party, s.Inventory);
+            return (new PartyMemberShowData { CH = ToCharaDetailExact(s, mmb) }, BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 
@@ -759,7 +759,7 @@ public sealed partial class PlayerStateService
 
             SyncEquipOwnershipLocked(s);
             SaveLocked(acc.Id, s);
-            return (new PartyEquipRecommendData { CH = ToCharaDetailExact(s, mmb) }, s.Party, s.Inventory);
+            return (new PartyEquipRecommendData { CH = ToCharaDetailExact(s, mmb) }, BuildLocalizedParty(s.Party), s.Inventory);
         }
     }
 }

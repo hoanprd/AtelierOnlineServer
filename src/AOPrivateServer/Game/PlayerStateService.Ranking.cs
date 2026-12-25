@@ -52,7 +52,7 @@ public sealed partial class PlayerStateService
         {
             TYPE = effectiveType,
             CYC = effectiveCyc,
-            NA = season.Name,
+            NA = L($"SRV_ADVENT_{season.EventId}_NAME", season.Name),
             STATE = (int)AoRankingState.Active,
             START_DT = start,
             END_DT = end,
@@ -75,7 +75,7 @@ public sealed partial class PlayerStateService
             return new MiniRankingInfoData
             {
                 df = season.FactorId,
-                NA = season.Name,
+                NA = L($"SRV_ADVENT_{season.EventId}_NAME", season.Name),
                 type = (int)AoRankingType.Advent,
                 wealth_df = (int)AoWealthType.AdventMedal,
                 eneo = start,

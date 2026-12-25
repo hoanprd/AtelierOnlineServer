@@ -292,7 +292,7 @@ public sealed partial class PlayerStateService
             AREADF = row.AreaDf,
             HUNTID = row.HuntId,
             DTY = row.Difficulty,
-            NAME = row.Name,
+            NAME = L($"SRV_HUNT_{row.HuntId}_NAME", row.Name),
             ICON = string.IsNullOrEmpty(row.Icon) ? "none" : row.Icon,
             TM = durSec,
             DEPWTH = new DfCntInfoData { DF = row.DepWealthDf, CNT = row.DepWealthCnt },
@@ -555,7 +555,7 @@ public sealed partial class PlayerStateService
                 return (
                     new HuntStartData { HUNT = postInfo, RSLT = result },
                     s.Wealth,
-                    s.Party,
+                    BuildLocalizedParty(s.Party),
                     MakeInvAdd([.. addedItems]),
                     0
                 );
@@ -641,7 +641,7 @@ public sealed partial class PlayerStateService
             return (
                 new HuntResultInfoData { RSLT = result },
                 s.Wealth,
-                s.Party,
+                BuildLocalizedParty(s.Party),
                 MakeInvAdd([.. addedItems]),
                 0
             );

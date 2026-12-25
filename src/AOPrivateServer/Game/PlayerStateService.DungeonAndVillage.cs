@@ -68,11 +68,11 @@ public sealed partial class PlayerStateService
             };
             return (
                 info,
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null,
                 invAdded.Count > 0 ? MakeInvAdd([.. invAdded]) : null,
                 s.Wealth,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null,
-                anyPartyChanged ? s.Party : null);
+                anyPartyChanged ? BuildLocalizedParty(s.Party) : null);
         }
     }
 
@@ -89,7 +89,7 @@ public sealed partial class PlayerStateService
                 return (
                     1,
                     [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_INN", "宿屋"), MSG = L("SRV_MSG_NO_COLE", "コールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }],
-                    s.Party,
+                    BuildLocalizedParty(s.Party),
                     s.Wealth,
                     new VillageHealData { HEAL = 0 });
             }
@@ -101,7 +101,7 @@ public sealed partial class PlayerStateService
 
             // PartyMemberData does not store runtime HP; client restores party HP/status on HEAL == 1.
             SaveLocked(acc.Id, s);
-            return (0, null, s.Party, s.Wealth, new VillageHealData { HEAL = 1 });
+            return (0, null, BuildLocalizedParty(s.Party), s.Wealth, new VillageHealData { HEAL = 1 });
         }
     }
 
@@ -200,7 +200,17 @@ public sealed partial class PlayerStateService
             resultTiers.Add(new DungeonDifficultyData
             {
                 NO = grp.Key,
-                NAME = string.IsNullOrWhiteSpace(first.DifficultyName) ? $"Tier{grp.Key}" : first.DifficultyName,
+                NAME = string.IsNullOrWhiteSpace(first.DifficultyName)
+                    ? $"Tier{grp.Key}"
+                    : first.DifficultyName switch
+                    {
+                        "初級" => L("SRV_DIFF_EASY", first.DifficultyName),
+                        "中級" => L("SRV_DIFF_NORMAL", first.DifficultyName),
+                        "上級" => L("SRV_DIFF_HARD", first.DifficultyName),
+                        "超級" => L("SRV_DIFF_EXPERT", first.DifficultyName),
+                        "鏡界" => L("SRV_DIFF_MIRROR", first.DifficultyName),
+                        _ => first.DifficultyName
+                    },
                 ULK = unlocked ? 1 : 0,
                 QST = reqQsts
             });
@@ -559,7 +569,7 @@ public sealed partial class PlayerStateService
             {
                 var nextLocked = tiers.FirstOrDefault(t => t.ULK == 0);
                 var qName = nextLocked?.QST is { Length: > 0 } && GetMasterQuestCatalog().QuestsByDf.TryGetValue(nextLocked.QST[0].DF, out var mq)
-                    ? mq.Name
+                    ? L($"MST_quest_{nextLocked.QST[0].DF}_NAME", mq.Name)
                     : L("SRV_TTL_TRIAL", "試練クエスト");
                 return (
                     1,
@@ -746,7 +756,7 @@ public sealed partial class PlayerStateService
             {
                 var nextLocked = tiers.FirstOrDefault(t => t.ULK == 0);
                 var qName = nextLocked?.QST is { Length: > 0 } && GetMasterQuestCatalog().QuestsByDf.TryGetValue(nextLocked.QST[0].DF, out var mq)
-                    ? mq.Name
+                    ? L($"MST_quest_{nextLocked.QST[0].DF}_NAME", mq.Name)
                     : L("SRV_TTL_TRIAL", "試練クエスト");
                 return (
                     null, null, null, 1,
@@ -823,7 +833,7 @@ public sealed partial class PlayerStateService
             };
             return (
                 data,
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null,
                 invAdded.Count > 0 ? MakeInvAdd([.. invAdded]) : null,
                 0,
                 null,
@@ -899,7 +909,7 @@ public sealed partial class PlayerStateService
                 data,
                 MakeInvAdd([.. dropped]),
                 s.Inventory,
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null,
                 s.Wealth);
         }
@@ -1000,7 +1010,7 @@ public sealed partial class PlayerStateService
             return (
                 new GimmickActivateData { ACT = true },
                 MakeInvAdd([.. dropped]),
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null,
                 s.Wealth);
         }

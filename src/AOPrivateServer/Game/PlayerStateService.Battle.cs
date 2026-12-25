@@ -708,7 +708,7 @@ public sealed partial class PlayerStateService
             UnlockRecipesForObtainedItemsLocked(s, addedItems.Concat(questRewardAdded).Select(i => i.DF));
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
-                ? new QuestSummaryData { LIST = [.. changedQuests] }
+                ? BuildLocalizedQuestSummary(changedQuests)
                 : null;
 
             var data = new BattleFinishData
@@ -722,7 +722,7 @@ public sealed partial class PlayerStateService
                 SKL = sklEffects,
                 MRS = mrs
             };
-            return (data, MakeInvAdd([.. addedItems]), (anyPartyChanged || questRewardAdded.Count > 0) ? s.Inventory : null, s.Party, questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
+            return (data, MakeInvAdd([.. addedItems]), (anyPartyChanged || questRewardAdded.Count > 0) ? s.Inventory : null, BuildLocalizedParty(s.Party), questDelta, s.Wealth, s.Recipes.Count != recipesBefore ? s.Alchemy : null);
         }
     }
 

@@ -759,7 +759,7 @@ public sealed partial class PlayerStateService
                 s.Alchemy,
                 MakeInvAdd([.. invAdded]),
                 s.Inventory,
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null,
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null,
                 s.Wealth
             );
         }
@@ -1163,9 +1163,9 @@ public sealed partial class PlayerStateService
                 added.Count > 0 ? MakeInvAdd([.. added]) : MakeInvAdd(),
                 s.Wealth,
                 s.Inventory,
-                partyChanged ? s.Party : null,
+                partyChanged ? BuildLocalizedParty(s.Party) : null,
                 alcUnlocked ? s.Alchemy : null,
-                questChanges.Count > 0 ? new QuestSummaryData { LIST = [.. questChanges] } : null);
+                questChanges.Count > 0 ? BuildLocalizedQuestSummary(questChanges) : null);
         }
     }
 
@@ -1292,7 +1292,7 @@ public sealed partial class PlayerStateService
             ICON = icon,
             IMG = string.Empty,
             NAME = L($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", e.Name),
-            KANA = e.Kana,
+            KANA = _loc.IsEnglish ? L($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", e.Name) : e.Kana,
             DESC = L($"SRV_SHOP_ITEM_{e.ShopDf}_DESC", e.Desc),
             BNR = new ShopBannerData { ATTRS = [] },
             BNR_L = new ShopBannerData { ATTRS = [] },

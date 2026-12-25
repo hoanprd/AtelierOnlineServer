@@ -807,7 +807,7 @@ public sealed partial class PlayerStateService
 
             SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
-                ? new QuestSummaryData { LIST = [.. changedQuests] }
+                ? BuildLocalizedQuestSummary(changedQuests)
                 : null;
             return (BuildFieldData(targetArea, acc.Id), questDelta, s.Areas);
         }
@@ -1124,7 +1124,7 @@ public sealed partial class PlayerStateService
             SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
             var qstDelta = changedQuests.Count > 0
-                ? new QuestSummaryData { LIST = [.. changedQuests] }
+                ? BuildLocalizedQuestSummary(changedQuests)
                 : null;
 
             var data = new SpotPickData
@@ -1201,7 +1201,7 @@ public sealed partial class PlayerStateService
             SyncInventoryCounts(s.Inventory);
             SaveLocked(acc.Id, s);
             var qstDelta = changedQuests.Count > 0
-                ? new QuestSummaryData { LIST = [.. changedQuests] }
+                ? BuildLocalizedQuestSummary(changedQuests)
                 : null;
             return (new GimmickActivateData { ACT = true }, MakeInvAdd([.. dropped]), qstDelta, s.Recipes.Count != recipesBefore ? s.Alchemy : null, s.Wealth);
         }
@@ -1319,14 +1319,14 @@ public sealed partial class PlayerStateService
             return (
                 new QuestTalkData
                 {
-                    QST = q,
+                    QST = BuildLocalizedQuest(q),
                     PNT = new PresentListData { CNT = s.Presents.Count, LIST = s.Presents }
                 },
-                changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                changed.Count > 0 ? BuildLocalizedQuestSummary(changed) : null,
                 partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAdded]),
                 s.Wealth,
-                partyChanged ? s.Party : null,
+                partyChanged ? BuildLocalizedParty(s.Party) : null,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }

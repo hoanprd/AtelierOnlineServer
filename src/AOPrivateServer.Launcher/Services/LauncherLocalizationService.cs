@@ -17,9 +17,9 @@ public static class Loc
     private const int CryptoIterations = 327;
 
     private static Dictionary<string, (string Jp, string En, string Vi)> _entries = new(StringComparer.Ordinal);
-    private static string _uiLang = "vi";
+    private static string _uiLang = "en";
     private static string _gameLang = "jp";
-    private static string _mode = "vi-jp";
+    private static string _mode = "jp";
 
     public static string CurrentMode => _mode;
     public static string UiLanguage => _uiLang;
@@ -27,32 +27,22 @@ public static class Loc
 
     public static (string UiLang, string GameLang) ParseMode(string? raw)
     {
-        return (raw?.Trim().ToLowerInvariant()) switch
-        {
-            "vi-en" => ("vi", "en"),
-            "en" => ("en", "en"),
-            "jp" => ("jp", "jp"),
-            _ => ("vi", "jp")
-        };
+        return ("en", NormalizeMode(raw));
     }
 
     public static string NormalizeMode(string? raw)
     {
         return (raw?.Trim().ToLowerInvariant()) switch
         {
-            "vi-en" => "vi-en",
-            "en" => "en",
-            "jp" => "jp",
-            _ => "vi-jp"
+            "en" or "vi-en" => "en",
+            _ => "jp"
         };
     }
 
     public static string ModeDisplayName(string mode) => NormalizeMode(mode) switch
     {
-        "vi-en" => "Tiếng Việt (Game: EN)",
-        "en" => "English (EN Full)",
-        "jp" => "日本語 (JP Original)",
-        _ => "Tiếng Việt (Game: JP)"
+        "en" => "English",
+        _ => "日本語 (Japanese)"
     };
 
     public static void Initialize(string appRoot, string? languageMode)
@@ -89,15 +79,8 @@ public static class Loc
         if (!_entries.TryGetValue(idText, out var row))
             return fallback;
 
-        var chosen = _uiLang switch
-        {
-            "jp" => row.Jp,
-            "en" => row.En,
-            _ => row.Vi
-        };
+        var chosen = !string.IsNullOrEmpty(row.En) ? row.En : row.Jp;
         if (!string.IsNullOrEmpty(chosen)) return chosen;
-        if (!string.IsNullOrEmpty(row.En)) return row.En;
-        if (!string.IsNullOrEmpty(row.Jp)) return row.Jp;
         return fallback;
     }
 

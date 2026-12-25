@@ -746,13 +746,13 @@ public sealed partial class PlayerStateService
                 QST = new QuestInfoData
                 {
                     DF = q.DF,
-                    NAME = q.NAME,
-                    DESC = q.DESC,
+                    NAME = L($"MST_quest_{q.DF}_NAME", q.NAME),
+                    DESC = L($"MST_quest_{q.DF}_DESC", q.DESC),
                     ST = NowJstString(),
                     LT = string.Empty
                 }
             };
-            QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
+            QuestSummaryData? questDelta = changed.Count > 0 ? BuildLocalizedQuestSummary(changed) : null;
             var invAddPayload = invAdded.Count > 0 ? MakeInvAdd([.. invAdded]) : null;
             return (startData, questDelta, s.Wealth, invAddPayload, 0);
         }
@@ -834,16 +834,16 @@ public sealed partial class PlayerStateService
 
             var data = new QuestDeliverData
             {
-                QST = new QuestInfoData { DF = q.DF, NAME = q.NAME, DESC = q.DESC, ST = NowJstString(), LT = string.Empty },
+                QST = new QuestInfoData { DF = q.DF, NAME = L($"MST_quest_{q.DF}_NAME", q.NAME), DESC = L($"MST_quest_{q.DF}_DESC", q.DESC), ST = NowJstString(), LT = string.Empty },
                 PNT = new QuestDeliverPresentData { CNT = s.Presents.Count }
             };
             return (
                 data,
-                new QuestSummaryData { LIST = [.. changed] },
+                BuildLocalizedQuestSummary(changed),
                 s.Wealth,
                 s.Inventory,
                 MakeInvAdd([.. invAddItems]),
-                partyChanged ? s.Party : null,
+                partyChanged ? BuildLocalizedParty(s.Party) : null,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null,
                 0
@@ -869,14 +869,14 @@ public sealed partial class PlayerStateService
             }
 
             SaveLocked(acc.Id, s);
-            QuestSummaryData? questDelta = changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null;
+            QuestSummaryData? questDelta = changed.Count > 0 ? BuildLocalizedQuestSummary(changed) : null;
             return (
                 questDelta,
                 partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
-                partyChanged ? s.Party : null,
+                partyChanged ? BuildLocalizedParty(s.Party) : null,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }
@@ -908,11 +908,11 @@ public sealed partial class PlayerStateService
 
             SaveLocked(acc.Id, s);
             return (
-                changed.Count > 0 ? new QuestSummaryData { LIST = [.. changed] } : null,
+                changed.Count > 0 ? BuildLocalizedQuestSummary(changed) : null,
                 partyChanged ? s.Inventory : null,
                 MakeInvAdd([.. invAddItems]),
                 s.Wealth,
-                partyChanged ? s.Party : null,
+                partyChanged ? BuildLocalizedParty(s.Party) : null,
                 s.Recipes.Count != recipesBefore ? s.Alchemy : null
             );
         }
@@ -980,7 +980,7 @@ public sealed partial class PlayerStateService
                 MasterQuestCatalog.ResetQuestConditionsNow(q);
             }
             SaveLocked(acc.Id, s);
-            QuestSummaryData? questDelta = q is not null ? new QuestSummaryData { LIST = [q] } : null;
+            QuestSummaryData? questDelta = q is not null ? BuildLocalizedQuestSummary([q]) : null;
             return (new QuestGiveupData { GV = 1 }, questDelta);
         }
     }
@@ -1045,7 +1045,7 @@ public sealed partial class PlayerStateService
         lock (_lock)
         {
             var s = GetOrLoadLocked(acc);
-            return (s.Party, s.Wealth);
+            return (BuildLocalizedParty(s.Party), s.Wealth);
         }
     }
 

@@ -447,7 +447,8 @@ public sealed partial class PlayerStateService
         {
             file = "banner_ev_default.png";
         }
-        return $"{baseOrigin}/banners/{file}";
+        var langTag = _loc.IsEnglish ? "en" : "jp";
+        return $"{baseOrigin}/banners/{file}?lang={langTag}";
     }
 
     public List<ShopBannerData> BuildHomeBanners(string baseOrigin)

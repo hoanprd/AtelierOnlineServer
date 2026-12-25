@@ -1126,3 +1126,86 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   9. Cảnh báo `CS8604` ở `SmokeTest/Program.cs:6956` (`daily.LST?.Any(...)`) → đã sửa, đạt `0 Warning(s), 0 Error(s)`.
 - **Ghi chú nhỏ không chặn:** `banner_ev_14.png` có thể giữ cache HTTP cũ trên thiết bị khi đổi nóng `EN → JP` (tùy chọn thêm `?lang=` vào `HomeEnter.BNRS` sau), biển gỗ chỉ đường trong `maparea_01_001` là texture/text baked của prefab gốc, ~55 dòng log nội bộ `AppendLauncherLog` còn tiếng Việt.
 - **Git:** Nhánh `Develop`, `HEAD = 3f96abd`, **chưa `git commit` / `git push`**.
+
+
+---
+
+## §36. Kiểm Thử Tiền Phát Hành (`1A/2A/3A`): Chơi Mới Tutorial → Ch.5 (Chế Độ EN) & Vá 14 Lỗi (Gồm P0 Crash Relaunch)
+
+> **Ngày:** 2026-12-25 | **Nhánh:** `Develop` (`HEAD = 287c4a0`, chưa commit/push) | **Verdict:** **GO cho phát hành cộng đồng**
+
+### 1. Mục Tiêu & Phạm Vi
+- Chạy tài khoản mới hoàn toàn từ **Tutorial → Main Quest Ch.5** ở chế độ **EN** (bao gồm Shop, Gacha, Party/Equip, Growth, Fairy Powder, Revive, Village, Dungeon, Container Flag 57, Boundary Ch.6/Area 2) theo phương án **`1A` (tự vá mọi lỗi P0/P1)**, **`2A` (kiểm tra Release Launcher ở cả `en` và `vi-en`)**, **`3A` (tổng quan Live trên MuMu VM #2 Zero-Root cô lập)**.
+- Bảo toàn tuyệt đối VM #0/#1, PC `Caches`, `EN OBB`, và Dev DB baseline (`SHA-256 = 317E3C207A6FBC14A9D4F5B705E2AC4C761E173FBF4714E447350D537D157898`).
+
+### 2. Tổng Hợp 14 Lỗi Đã Phát Hiện & Vá Triệt Để
+1. **#1–#10 (P1 — 10 lỗi rò JP phía Server/CSV):**
+   - Bổ sung `BuildLocalizedParty`, `BuildLocalizedAppearance`, `BuildLocalizedQuest`, `BuildLocalizedQuestSummary` không làm bẩn DB (giữ tên gốc JP trong SQLite để đổi `EN ↔ JP` an toàn) và fallback Gate 14 (`MST_gateInfo_14_r19_strName`) trong [PlayerStateService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.cs), áp dụng đồng bộ trên `AlchemyAndShop.cs`, `Battle.cs`, `DailyMission.cs`, `DungeonAndVillage.cs`, `Economy.cs`, `Equipment.cs`, `Field.cs`, `Grow.cs`, `Quest.cs`, `Ranking.cs`, `Treasure.cs`.
+   - Sửa `ShopComItemData.KANA` (`SRV_SHOP_ITEM_*_NAME` khi `IsEnglish`), `DailyMission` Present Box `TTL` (`MST_item_*_NAME` / `MST_wealth_*_NAME` thay vì `"エーテル"/"コール"`), `SRV_DIFF_*` + tên quest khóa khảo thí, `SRV_LOGIN_*_DESC`, `SRV_ADVENT_*_NAME`, `SRV_HUNT_*_NAME` (`+29`), `SRV_VIL_1_NAME` (`Rufuna` → `Ruhuna`), và mở rộng bộ lọc `loc_table.bin` trong [LocalizationStore.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Config/LocalizationStore.cs) & [build_localization.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_localization.py) (`245,296 B`, `7,901` keys).
+2. **#11 (P1 — Launcher báo vàng `Incomplete / Bundle: Missing`):** [BundlePackService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/BundlePackService.cs) quên cộng `locEnFiles` (`1,627` file `bundles/en` + `banners/en`) vào `currentTotal` (`19,310` vs `expectedTotal=20,937`). Đã thêm `LocEnFiles` để hiển thị badge xanh **`Bundle: Ready` / `EN=OK`**.
+3. **#12 (P1 — Ghim Học viện `アカデミー`/`アカデミー正門前` sót JP trên WorldMap):** Regex `build_localization.py:1311` (`^(\d+(?:_r\d+)?)_(.+)$`) bỏ qua `6` ID âm `MST_gateInfo_-1..-6`. Đã đổi sang `^(-?\d+(?:_r\d+)?)_(.+)$` (`gateInfo` patched `52 → 58` fields) và thêm **Invariant 5** trong `cmd_verify`.
+4. **#13 (P1 — `75` dòng `APK_SL_*`/`APK_LBL_*` bị lệch PathID):** Vá hàng loạt nhãn sai nghiêm trọng trong [Localization.csv](file:///e:/PostGitHub/AOPrivateServer/localization/Localization.csv) (`1234567890` tại Container → `Container\r`, `Add` → `Friend`, `Music`/`ON`/`OFF` ở Settings → đúng nghĩa, `8000` → `Academy Pt`, `1000` → `No items.`, `[b]E` → `Ascending↑`/`Delivery`/`In Party`/`Great Success`/`No items for sale.`, `Return to Academy` → `To Academy`), chuẩn hóa CSV về đúng `86,353` dòng (`1` header + `86,352` rows, `UTF-8 BOM`, `\n`).
+5. **#14 (P0 — Crash lặp mỗi frame khi mở lại APK EN lần 2):** Xác minh từ `exportAOJP.c`, `Title.unity`, và `dump.cs`: `Menu_Title.m_sUserName.vList` chỉ có đúng **`12` ô `UILabel`** (`7` ký tự tên tối đa + `5` ký tự `"のアトリエ"`). Do `APK_SL_9609` bị dịch thành `"'s Atelier"` (`10` ký tự), mọi tên ≥`3` ký tự (như `"Aria"` hay `"Pretzel"`) gây `ArgumentException: index and count exceed length of list` mỗi frame ở `Menu_Title+UserName.Init`. Đã đổi `APK_SL_9609` thành **`"'s AO"`** (`5` ký tự) và thêm **Invariant 6** trong `build_localization.py --verify`.
+
+### 3. Kết Quả Kiểm Chứng 3 Lớp
+- **Lớp 1 (`build_localization.py --compile --verify` + `verify_bundle.py`):**
+  - `CSV rows=86,352, unique_ids=86,352, empty_EN=0`, `loc_table.bin = 245,296 B` (`7,901` keys), `loc_manifest = 1,536` EN bundles (`0` miss/bad_size/bad_hash), `Skill 318..321 icon_skill_07121` preserved, `Enemy bOnlyOnline==1 = 0`, `TownMap 01=['Leave']`, `Item 10010001='Heavy Ore'`, **`GateInfo -1='Academy', -2='Entrance of the Academy'`**, **`APK_SL_9609="'s AO" (len=5 <= 5 OK)`**.
+  - `verify_bundle.py --manifest --check-known`: `8,226` entries PASS.
+- **Lớp 2 (`dotnet build` + `SmokeTest Suite 18A–18F`):**
+  - `dotnet build AOPrivateServer.sln --no-restore`: `0 Warning(s), 0 Error(s)`.
+  - `AOPrivateServer.SmokeTest`: **`PASS=194, FAIL=0 (77.06s)`**, `CatchAllCount=0` (`18A–18F` xuất `prepublic_ch5_en.ao-save.json` với `53` quest clear, `7` party canonical JP, `Flag 57`, `0` JP leaks).
+- **Lớp 3 (Release Sandbox Launcher `2A` + Live MuMu VM #2 Zero-Root):**
+  - **Launcher `en` & `vi-en`:** `qa_lnc_en.png` (`Bundle: Ready (19,199)`, `Ready (20,937 files | Custom=8,228, Cache=3,929, EnObb=7,042, Master=38, EN=OK)`), `qa_lnc_vien.png` (`Bundle: Sẵn sàng (19,199)`, `EN=OK`).
+  - **Live Stage A & B:** Title/Terms/CharaCreate (`Pretzel`), Academy/Classroom (`Peppermint` + JP voice), Home Ch.5 (`Aria Lv5`, `EV=14` duy nhất, `0` Advent Vol.1), Gift Box, Party (`Aria/Erika/Amaryllis/Natsume` EN), Shop + ADV Skip, Gacha + EN Banner, Quest Board (`Ch.6` khóa 3 ĐK EN), WorldMap (`Friend` sau vá), Albus field (`Lv3 Puni Puni`/`Gray Ooze`), `bombadv_010` + `LESSON: Field Gimmick`, Village 1 **`Ruhuna`** (`Leave` + `Menu`), Attendance Book Day 2, `Container` (tiêu đề `Container` sau vá), **Relaunch lần 2 không `.reset_prefs` (`Aria's AO` căn giữa dải băng Title, `0` lỗi `ArgumentException`)**.
+  - **Audit cuối:** `srv_lines=743, catch_all=0, asset_miss=0, http_5xx=0, srv_ex=0, ao_patch=10`, `0` lỗi Unity/AO sau bản vá `APK_SL_9609`.
+  - **Dọn dẹp:** Đã xóa hẳn VM #2 (chỉ còn `0, 1`), xóa `E:\ao_prepublic_qa_sandbox`, xác nhận Dev DB SHA-256 khớp baseline.
+
+### 4. Artifacts Cuối & SHA-256 (`Cleanliness PASS`)
+- `dist/AOOfflineServer_Win64_v1.0.zip`: `293,762,638 B` | `SHA256 = BD7F5D689B44C6BD2DB8DF463392AB1F3BB53C77A9CCABB5A9BB1A8BE38A19B5`
+- `dist/AO_BundlePack.zip.001`: `1,992,294,400 B` | `SHA256 = AF797AFEBE2C86D3727338861AF72EDE2AAE259BC6D45913D976BAF8FE063DDA`
+- `dist/AO_BundlePack.zip.002`: `1,104,459,482 B` | `SHA256 = 7D0CED91ED0E960EB58D45AD8929392446DFA7829601AB05FA74277073D1351F`
+- `dist/AOOfflineServer_Release/client/AO_JP_v3.15.3_Offline.apk`: `95,314,237 B` | `SHA256 = D6DD5E025BB17CF345F0288D4DAD37D1D4249D2360071CB9D9FC92FE8FD897DF`
+- `dist/AOOfflineServer_Release/client/AO_EN_v3.15.3_Offline.apk`: `95,387,965 B` | `SHA256 = B00647DCCFFB9940F49425867EE8FB37A07EFC8859C53A97B1EF867CEB90E46F`
+- `localization/compiled/loc_table.bin`: `245,296 B` | `SHA256 = 65D14F430ABBF46AB3794CAFA5F804B6FDD453B4780EB659716D1EDFC7EB3ACE`
+
+### 5. Xác Minh Không Phải Lỗi & Ghi Chú Nhỏ Không Chặn
+- **Không phải lỗi:** `icon_item01_00011` (`icon_00011.png`) là icon vé gacha kim loại màu bạc có sẵn trong OG JP `Caches`.
+- **Không chặn phát hành:** Biển gỗ `↑：迷いの森 / →：ルフナ` baked trong field prefab; `tutorial_0203` custom stub; bảng xanh `LESSON` trống (`31` `Tutorial/_Texture` vắng mặt trong `version.dat`/EN OBB); nút thùng rác trong Title Menu popup ghi `Notice` (thay `Clear Cache`); `Gift Box` hiển thị `2026Year12Month25Day`; một số nút EN hơi sát lề (`Featured Event!`, `Select All`, `Switch`); thanh dưới Container ghi `Rucksack From Container Move to`; `「Entrance of Ruhuna"?`; badge Launcher ghi `19,199` (JP base) còn dòng chi tiết ghi đủ `20,937 ... EN=OK`.
+
+
+---
+
+## §37. Polish Cuối Tiền Phát Hành (`1A/2A/3A/4A`) + Launcher EN-Only + Đóng Gói & Push GitHub
+
+> **Ngày:** 2026-12-25 | **Nhánh:** `Develop` | **Lựa chọn:** `1A, 2A, 3A, 4A` + Launcher EN-Only (chỉ đổi ngôn ngữ ingame)
+
+### 1. Thay Đổi Đã Triển Khai
+- **Launcher EN-Only & Badge Đồng Bộ (`3A`):**
+  - [LauncherLocalizationService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/LauncherLocalizationService.cs): khóa UI Launcher cố định tiếng Anh (`_uiLang = "en"`), tự chuẩn hóa mã cũ `vi-en -> en` / `vi-jp -> jp`, `ModeDisplayName` trả `English` / `日本語 (Japanese)`.
+  - [LauncherSettings.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Models/LauncherSettings.cs): mặc định `Language = "jp"`.
+  - [MainForm.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/MainForm.cs): dropdown `["en", "jp"]`, tiêu đề **`(v3.15.3)`**, nhãn `Game Lang:`, và badge xanh dùng **`st.CurrentTotal.ToString("N0")`** (thêm `CurrentTotal` vào `BundleStatus` ở [BundlePackService.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer.Launcher/Services/BundlePackService.cs)).
+- **[Localization.csv](file:///e:/PostGitHub/AOPrivateServer/localization/Localization.csv) (`86,418` entries, `empty_EN=0`, `UTF-8 BOM`, `\n`):**
+  - Vá `53` dòng: `'男性' -> 'Boy'`, `'お知らせ' -> 'Notice'` (gỡ rò `User ID: c9f9...`), `'キャッシュクリア' -> 'Clear Cache'`, `'未連動' -> 'Unlinked'`, `End of Service Notice`, `About Refunds`, `Tallying...`, `Next update: Dec 12`, `Item Name (12 Chars)`, `Up to ¥20,000/mo`, `Up to ¥5,000/mo`, `8` dòng `[b]A`; Gift Box **`1A`** (`/`/`/`/` `); Shop tabs (`Packs`, `Fairy Shop`, `Limited Ether`, `Events`, `Tickets`, `Featured`, `Advent`); Container (`Swap`, `All`, `→`, `Transfer`); popup `」?\nTravel here?`; chuỗi `LNC_*` `(v3.15.3)` & `Game Lang:`.
+  - Bổ sung **`66` dòng `SPL_<stem>_<posId>`** cho toàn bộ biển chỉ đường Field (`56` bản dịch EN OBB + `10` dịch EN Season 2, giữ nguyên bare `\r`, `0` CJK/empty).
+- **[scripts/build_localization.py](file:///e:/PostGitHub/AOPrivateServer/scripts/build_localization.py):**
+  - Bước `2f` (`2A`): re-key & đóng gói **`42/42` `Tutorial/_Texture/*.dat` EN-only** từ `EN_OBB/Tutorial/Texture/`.
+  - Bước `2g`: vá **`23/23` `SpawnList_*.dat` EN** (`66` biển chỉ đường, riêng `spawnlist_01_001` nạp từ `PC Caches` giữ nguyên `Dungeonenter_10002`, tách `'\n'` thuần).
+  - Thêm **Invariant 7** (`42/42` `Tutorial/_Texture`), **Invariant 8** (`23/23` `SpawnList` + `Dungeonenter_10002` + `bad_lines=0`), **Invariant 9** (guard `Boy`/`Clear Cache`/`Notice`/`Tickets`/`/`), và miễn trừ `APK_SL_7366` (`' '`) khỏi `empty_en`.
+- **Cache-bust banner & SmokeTest:**
+  - [PlayerStateService.Event.cs](file:///e:/PostGitHub/AOPrivateServer/src/AOPrivateServer/Game/PlayerStateService.Event.cs): gắn `?lang=en|jp` vào `BuildBannerUrl`.
+  - [tests/AOPrivateServer.SmokeTest/Program.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOPrivateServer.SmokeTest/Program.cs): cập nhật `15A-2` (`?lang=jp`) và `17B` (`asEn.LocalizedBundleCount >= 1600`, verify `Tutorial/_Texture/tutorial_tex_t01_01` & `spawnlist_01_001` đều `loc:en:`).
+
+### 2. Kiểm Chứng 2 Tầng & Artifacts Cuối
+- **Tầng 1:** `build_localization.py --compile --verify` **PASS** (`1,601` EN bundles, `9/9` Invariants), `dotnet build` **`0 Warning(s), 0 Error(s)`**, `verify_bundle.py --manifest --check-known` **PASS (`8,226`)**, `SmokeTest` **`PASS=194, FAIL=0 (68.03s)`**, `CatchAll=0`.
+- **Full Release (`build_release.py --apk ...`, `[AUDIT] Cleanliness PASS`, `21,002` files, `locEn=1,692`):**
+  - `dist/AOOfflineServer_Win64_v1.0.zip`: `293,764,863 B` | `SHA256 = 873445242F0490BBD0A55E5CDD1C11A47A8A5AC91F4E2DF8BABA9245013D7849`
+  - `dist/AO_BundlePack.zip.001`: `1,992,294,400 B` | `SHA256 = FCD40EC72EA7936F60AD914774B91C666EE757C042AA0F9728FAC3791EA7AE3F`
+  - `dist/AO_BundlePack.zip.002`: `1,108,197,284 B` | `SHA256 = 6888B6080060817E5E84B57D72A69E14526F9A1850D81FC0F3CC598B532A8579`
+  - `dist/AOOfflineServer_Release/client/AO_JP_v3.15.3_Offline.apk`: `95,314,237 B` | `SHA256 = 49B72C620BBD3EAF41A9BB7FD8959B6671BC15528598B4FDA55E9AC3BF106541`
+  - `dist/AOOfflineServer_Release/client/AO_EN_v3.15.3_Offline.apk`: `95,387,965 B` | `SHA256 = C6C839BE5DA1B6C4A86E7CD2B1E66D7A900404FD56ED4477A33BB8BB9219B466`
+  - `localization/compiled/loc_table.bin`: `245,104 B` | `SHA256 = B7C76F5FA87E9C93B1DC89ABD1D5E08ACE73C516BBBDE8D015A92273DC498B21`
+- **Tầng 2 (Release Sandbox + Live MuMu VM #2 Zero-Root):**
+  - Launcher `qa_final_lnc_en.png` / `qa_final_lnc_jp.png` / `qa_final_lnc_legacy_vien.png`: UI cố định EN, `Game Lang:` chỉ còn `English` / `日本語 (Japanese)` (legacy `vi-en` tự về `English`), badge **`Bundle: Ready (21,002)`**.
+  - Live game: `qa_final_01_characreate.png` (`Boy — proceed?`), `qa_final_02_title_menu.png` (`Notice`, `Clear Cache`, `Aria's AO`), `qa_final_03_shop.png` (`Featured | Tickets | Packs | Limit Candy | Gear`), `qa_final_04_giftbox.png` (`2026/12/25`), `qa_final_05_lesson_img.png` (`LESSON: Enhance Gear①` với ảnh EN sắc nét), `qa_final_06_container.png` (`Container`, `Rucksack → Container Transfer`, `Swap`), `qa_final_07_worldmap.png` (`Academy`, `Entrance of the Academy`, `Friend`), `qa_final_07b_travel_confirm.png` (`「Entrance of Ruhuna」?`), `qa_final_08_albus_signpost.png` (`↑：Lost Woods / →：Ruhuna`, `Lv3 Puni Puni`/`Gray Ooze`).
+  - Audit: `srv_lines=537, catch_all=0, asset_miss=0, http_5xx=0, srv_ex=0, ao_patch=7`, `0` Unity/AO error.
+- **Lỗi gặp & cách xử lý:** (1) `load_source_bundle_bytes` không nhận `custom_dir=None` khi đọc `spawnlist_01_001` từ PC Caches → đọc trực tiếp `cache_dir / md5`; (2) `empty_en` bắt nhầm `APK_SL_7366` (`' '`) → thêm miễn trừ; (3) `BundleStatus` thiếu trường `CurrentTotal` → thêm optional field; (4) `adb.exe` cũ khóa thư mục Release khi rebuild → tắt `adb.exe` trước khi chạy `build_release.py`.

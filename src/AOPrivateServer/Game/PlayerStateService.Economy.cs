@@ -98,7 +98,7 @@ public sealed partial class PlayerStateService
                                 TRT = r.RewardTrt,
                                 LV = 1,
                                 PRC = 0,
-                                DESC = r.Desc
+                                DESC = L($"SRV_LOGIN_{r.BonusId}_{r.DayCnt}_DESC", r.Desc)
                             }).ToList()
                         };
                     }).ToList()
@@ -252,7 +252,7 @@ public sealed partial class PlayerStateService
                 s.Inventory,
                 s.Wealth,
                 alcUnlocked ? s.Alchemy : null,
-                changedQuests.Count > 0 ? new QuestSummaryData { LIST = [.. changedQuests] } : null);
+                changedQuests.Count > 0 ? BuildLocalizedQuestSummary(changedQuests) : null);
         }
     }
 

@@ -1137,15 +1137,115 @@ public sealed partial class PlayerStateService
         if (!_loc.IsEnglish) return src;
         return new UnlockGateListData
         {
-            LIST = list.Select(g => g is null
-                ? g!
-                : new UnlockGateData
-                {
-                    DF = g.DF,
-                    NA = L($"MST_gateInfo_{g.DF}_strName", g.NA)
-                }).ToArray()
+            LIST = list.Select(g =>
+            {
+                if (g is null) return g!;
+                var key = $"MST_gateInfo_{g.DF}_strName";
+                var na = L(key, g.NA);
+                if (g.DF == 14 && na == g.NA) na = L("MST_gateInfo_14_r19_strName", g.NA);
+                return new UnlockGateData { DF = g.DF, NA = na };
+            }).ToArray()
         };
     }
+
+    private AppearanceInfoData? BuildLocalizedAppearance(int charaDf, AppearanceInfoData? mk)
+    {
+        if (mk is null || !_loc.IsEnglish || charaDf == 1) return mk;
+        return new AppearanceInfoData
+        {
+            NAME = L($"MST_chara_{charaDf}_NAME", mk.NAME),
+            GEN = mk.GEN,
+            HAI = mk.HAI,
+            HAI_C = mk.HAI_C,
+            SKI = mk.SKI,
+            FAC = mk.FAC,
+            EYE = mk.EYE
+        };
+    }
+
+    private PartyInfoData BuildLocalizedParty(PartyInfoData src)
+    {
+        if (!_loc.IsEnglish || src.MMB is not { Count: > 0 }) return src;
+        return new PartyInfoData
+        {
+            ITM = src.ITM,
+            FRM = src.FRM,
+            BA_USG_CNT = src.BA_USG_CNT,
+            MMB = src.MMB.Select(m =>
+            {
+                if (m is null) return m!;
+                var descDf = m.DF == 1 && m.GEN == 2 ? 2 : m.DF;
+                return new PartyMemberData
+                {
+                    DF = m.DF,
+                    GEN = m.GEN,
+                    NA = m.DF == 1 ? m.NA : L($"MST_chara_{m.DF}_NAME", m.NA),
+                    ICON = m.ICON,
+                    DESC = L($"MST_chara_{descDf}_DESC", m.DESC),
+                    CTG = m.CTG,
+                    LV = m.LV,
+                    EXP = m.EXP,
+                    EQU = m.EQU,
+                    FAV = m.FAV,
+                    MK = BuildLocalizedAppearance(m.DF, m.MK),
+                    GRD = m.GRD,
+                    FDM = m.FDM,
+                    LVCAP = m.LVCAP,
+                    CD_EQU = m.CD_EQU,
+                    CD_V = m.CD_V,
+                    EXP_LV = m.EXP_LV,
+                    ROLE = m.ROLE,
+                    BAL = m.BAL
+                };
+            }).ToList()
+        };
+    }
+
+    private QuestDetailData BuildLocalizedQuest(QuestDetailData q)
+    {
+        if (!_loc.IsEnglish || q.DF <= 0) return q;
+        return new QuestDetailData
+        {
+            DF = q.DF,
+            NAME = L($"MST_quest_{q.DF}_NAME", q.NAME),
+            DESC = L($"MST_quest_{q.DF}_DESC", q.DESC),
+            STT = q.STT,
+            TL = q.TL,
+            CHA_ICON = q.CHA_ICON,
+            QUEST_NO = q.QUEST_NO,
+            CATEG = q.CATEG,
+            TYPE = q.TYPE,
+            INT_VAL = q.INT_VAL,
+            LAST_ON = q.LAST_ON,
+            CST = q.CST,
+            ENM = q.ENM,
+            BTL = q.BTL,
+            MIX = q.MIX,
+            SKL = q.SKL,
+            ACTSKL = q.ACTSKL,
+            DLV = q.DLV,
+            GET = q.GET,
+            PIC = q.PIC,
+            REG = q.REG,
+            DUN = q.DUN,
+            ARR = q.ARR,
+            SPE = q.SPE,
+            VIL = q.VIL,
+            TALK = q.TALK,
+            ARA = q.ARA,
+            CLR = q.CLR,
+            ALT = q.ALT,
+            STP = q.STP,
+            UL = q.UL,
+            CT = q.CT,
+            CC = q.CC,
+            LT = q.LT,
+            LC = q.LC
+        };
+    }
+
+    private QuestSummaryData BuildLocalizedQuestSummary(IEnumerable<QuestDetailData> quests) =>
+        new() { LIST = quests.Select(BuildLocalizedQuest).ToArray() };
 
     private PlayerGameState GetOrLoadLocked(PlayerAccount acc)
     {
@@ -1445,14 +1545,14 @@ public sealed partial class PlayerStateService
             var presentFixed = NormalizePresentsLocked(s);
             if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore || presentFixed) SaveLocked(acc.Id, s);
             return (
-                s.Party,
+                BuildLocalizedParty(s.Party),
                 s.Inventory,
                 s.Wealth,
                 BuildLocalizedGates(s.Gates),
                 s.Areas,
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
-                new QuestSummaryData { LIST = [.. s.Quests] }
+                BuildLocalizedQuestSummary(s.Quests)
             );
         }
     }
@@ -1514,14 +1614,14 @@ public sealed partial class PlayerStateService
 
             if (changed) SaveLocked(acc.Id, s);
             return (
-                s.Party,
+                BuildLocalizedParty(s.Party),
                 s.Inventory,
                 s.Wealth,
                 BuildLocalizedGates(s.Gates),
                 s.Areas,
                 s.Alchemy,
                 new PresentListData { CNT = s.Presents.Count, LIST = s.Presents },
-                new QuestSummaryData { LIST = [.. s.Quests] },
+                BuildLocalizedQuestSummary(s.Quests),
                 movedCount,
                 loginBonus,
                 s.EquippedTitle ?? new DegreeInfoData { DF = 1, STP = 1 }
@@ -1531,7 +1631,7 @@ public sealed partial class PlayerStateService
 
     public PartyInfoData GetParty(PlayerAccount acc)
     {
-        lock (_lock) return GetOrLoadLocked(acc).Party;
+        lock (_lock) return BuildLocalizedParty(GetOrLoadLocked(acc).Party);
     }
 
     public CharaDetailExactData GetCharaDetail(PlayerAccount acc, int charaDf)
@@ -1572,7 +1672,7 @@ public sealed partial class PlayerStateService
             var s = GetOrLoadLocked(acc);
             var countBefore = s.Quests.Count;
             if (ReconcileQuestsAndDegreesLocked(s).Count > 0 || s.Quests.Count != countBefore) SaveLocked(acc.Id, s);
-            return new QuestSummaryData { LIST = [.. s.Quests] };
+            return BuildLocalizedQuestSummary(s.Quests);
         }
     }
 
@@ -1582,11 +1682,11 @@ public sealed partial class PlayerStateService
         {
             var s = GetOrLoadLocked(acc);
             var existing = s.Quests.FirstOrDefault(q => q.DF == df);
-            if (existing is not null) return existing;
+            if (existing is not null) return BuildLocalizedQuest(existing);
             var catalog = GetMasterQuestCatalog();
             if (catalog.QuestsByDf.TryGetValue(df, out var m))
             {
-                return MasterQuestCatalog.BuildQuestDetail(m, (int)AoQuestState.Impossible, (int)AoQuestStep.BeforeOrder);
+                return BuildLocalizedQuest(MasterQuestCatalog.BuildQuestDetail(m, (int)AoQuestState.Impossible, (int)AoQuestStep.BeforeOrder));
             }
             return new QuestDetailData { DF = df, STT = (int)AoQuestState.Impossible, STP = (int)AoQuestStep.BeforeOrder };
         }

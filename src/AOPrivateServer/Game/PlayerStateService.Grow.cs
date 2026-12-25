@@ -141,7 +141,7 @@ public sealed partial class PlayerStateService
             {
                 SaveLocked(acc.Id, s);
             }
-            return (s.Party, s.Wealth, s.Inventory);
+            return (BuildLocalizedParty(s.Party), s.Wealth, s.Inventory);
         }
     }
 
@@ -152,7 +152,7 @@ public sealed partial class PlayerStateService
             var s = GetOrLoadLocked(acc);
             var mmb = ResolveMemberLocked(s, charaDf);
             SyncInventoryCounts(s.Inventory);
-            return (BuildGrowCharaDataLocked(s, mmb), s.Party, s.Wealth, s.Inventory);
+            return (BuildGrowCharaDataLocked(s, mmb), BuildLocalizedParty(s.Party), s.Wealth, s.Inventory);
         }
     }
 
@@ -199,7 +199,7 @@ public sealed partial class PlayerStateService
             var targetSet = useIds.Where(id => id > 0).ToHashSet();
             if (targetSet.Count == 0)
             {
-                return (null, s.Party, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Inventory, 1);
             }
 
             var lookup = GetCharaMasterLookup();
@@ -210,7 +210,7 @@ public sealed partial class PlayerStateService
 
             if (usedItems.Count == 0)
             {
-                return (null, s.Party, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Inventory, 1);
             }
 
             var totalExp = 0;
@@ -252,7 +252,7 @@ public sealed partial class PlayerStateService
                 INFO = new GrowPotionResultInfo { EXP = totalExp, BF = bf, AF = af },
                 CH = ToCharaDetailExact(s, mmb)
             };
-            return (data, s.Party, BuildGrowFilteredInventoryLocked(s, it => it.CATEG == (int)AOPrivateServer.Config.AoItemCategory.ExpPotion), 0);
+            return (data, BuildLocalizedParty(s.Party), BuildGrowFilteredInventoryLocked(s, it => it.CATEG == (int)AOPrivateServer.Config.AoItemCategory.ExpPotion), 0);
         }
     }
 
@@ -278,14 +278,14 @@ public sealed partial class PlayerStateService
             var mmb = ResolveMemberLocked(s, charaDf);
             if (!GetCharaMasterLookup().CharasByDf.TryGetValue(mmb.DF, out var master))
             {
-                return (null, s.Party, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Inventory, 1);
             }
 
             var nextNo = mmb.FDM + 1;
             var step = master.FoodSteps.FirstOrDefault(f => f.No == nextNo);
             if (step is null || step.Reqs.Length == 0 || mmb.GRD < step.Grade)
             {
-                return (null, s.Party, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Inventory, 1);
             }
 
             var idSet = foodIds.Where(id => id > 0).ToHashSet();
@@ -304,7 +304,7 @@ public sealed partial class PlayerStateService
                     && (req.MinQty <= 0 || it.QTY >= req.MinQty));
                 if (matched is null)
                 {
-                    return (null, s.Party, s.Inventory, 1);
+                    return (null, BuildLocalizedParty(s.Party), s.Inventory, 1);
                 }
                 toConsume.Add(matched.ID);
             }
@@ -321,7 +321,7 @@ public sealed partial class PlayerStateService
                 INFO = new GrowFoodResultInner { SUC = 1 },
                 CH = ToCharaDetailExact(s, mmb)
             };
-            return (data, s.Party, BuildGrowFoodFilteredInventoryLocked(s, info), 0);
+            return (data, BuildLocalizedParty(s.Party), BuildGrowFoodFilteredInventoryLocked(s, info), 0);
         }
     }
 
@@ -354,7 +354,7 @@ public sealed partial class PlayerStateService
             var maxGrd = master?.MaxGrade ?? 8;
             if (mmb.GRD >= maxGrd)
             {
-                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_MAX", "これ以上限界突破できません。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
+                return (null, BuildLocalizedParty(s.Party), s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_MAX", "これ以上限界突破できません。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
             }
 
             var excDf = master?.ExcWealthDf ?? 6;
@@ -364,7 +364,7 @@ public sealed partial class PlayerStateService
 
             if (GetWealthAmountLocked(s, excDf) < needStones || (needCole > 0 && GetWealthAmountLocked(s, 1) < needCole))
             {
-                return (null, s.Party, s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_NO_MAT", "必要なアイテムまたはコールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
+                return (null, BuildLocalizedParty(s.Party), s.Wealth, [new PopupInfoData { TYPE = 1, CAP = L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = L("SRV_MSG_LB_NO_MAT", "必要なアイテムまたはコールが不足しています。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
             }
 
             TrySpendWealthLocked(s, excDf, needStones);
@@ -382,7 +382,7 @@ public sealed partial class PlayerStateService
                 LV_LIMIT = BuildGrowLevelLimit(mmb.DF),
                 SUC = 1
             };
-            return (data, s.Party, s.Wealth, null, 0);
+            return (data, BuildLocalizedParty(s.Party), s.Wealth, null, 0);
         }
     }
 
@@ -422,14 +422,14 @@ public sealed partial class PlayerStateService
             EnsureBlazeArtsInitializedLocked(mmb);
             if (mmb.BAL is null || mmb.BAL.Count == 0)
             {
-                return (null, s.Party, s.Wealth, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Wealth, s.Inventory, 1);
             }
 
             var targetBa = (blazeArtsDf > 0 ? mmb.BAL.FirstOrDefault(b => b.DF == blazeArtsDf) : null) ?? mmb.BAL[0];
             var idSet = useIds.Where(id => id > 0).ToHashSet();
             if (idSet.Count == 0)
             {
-                return (null, s.Party, s.Wealth, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Wealth, s.Inventory, 1);
             }
 
             var lookup = GetCharaMasterLookup();
@@ -439,7 +439,7 @@ public sealed partial class PlayerStateService
                 .ToList();
             if (usedItems.Count == 0)
             {
-                return (null, s.Party, s.Wealth, s.Inventory, 1);
+                return (null, BuildLocalizedParty(s.Party), s.Wealth, s.Inventory, 1);
             }
 
             var addedExp = 0;
@@ -483,7 +483,7 @@ public sealed partial class PlayerStateService
                     BA = mmb.BAL
                 }
             };
-            return (data, s.Party, s.Wealth, BuildGrowFilteredInventoryLocked(s, it => it.CATEG == (int)AOPrivateServer.Config.AoItemCategory.BlazeMateria), 0);
+            return (data, BuildLocalizedParty(s.Party), s.Wealth, BuildGrowFilteredInventoryLocked(s, it => it.CATEG == (int)AOPrivateServer.Config.AoItemCategory.BlazeMateria), 0);
         }
     }
 
