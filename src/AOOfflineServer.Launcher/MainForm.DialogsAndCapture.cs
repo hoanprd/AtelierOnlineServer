@@ -221,13 +221,15 @@ public sealed partial class MainForm
         Activate();
         BringToFront();
 
-        // 1. Main clean hero view
+        // 1. Main clean hero view (collect ~20 live frames of PaintHeroScene perf!)
+        _hero.State.ForceActive = true;
         _hero.State.BundlesReady = true;
         _hero.State.StatusText = "Ready  •  MuMu Player 12 (127.0.0.1:16416)  •  Game: EN";
         _hero.State.StatusDotColor = AtelierPalette.EmeraldBright;
         _hero.Invalidate();
-        await Task.Delay(350);
+        await Task.Delay(750);
         SaveShot("ui_new_01_main.png");
+        string heroPerf = _hero.GetHeroFramePerfSummary();
 
         // 2. Account popover open (wait for 135ms fade-in snapshot animation)
         ToggleAccountPopover();
@@ -267,7 +269,8 @@ public sealed partial class MainForm
         CloseOverlays();
         await Task.Delay(260);
 
-        File.WriteAllText(Path.Combine(outDir, "_anim_perf.txt"), _hero.GetLastAnimPerfSummary());
+        _hero.State.ForceActive = false;
+        File.WriteAllText(Path.Combine(outDir, "_anim_perf.txt"), heroPerf + Environment.NewLine + _hero.GetLastAnimPerfSummary());
         TopMost = false;
     }
 

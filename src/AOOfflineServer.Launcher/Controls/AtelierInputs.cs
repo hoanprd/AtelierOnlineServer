@@ -439,7 +439,7 @@ public sealed class AtelierCheckBox : Control
 
         if (_checked)
         {
-            using var fill = new LinearGradientBrush(boxRect, AtelierPalette.GoldLight, AtelierPalette.GoldDark, LinearGradientMode.Vertical);
+            using var fill = AtelierPalette.CreateVerticalGradient(boxRect, AtelierPalette.GoldLight, AtelierPalette.GoldDark);
             g.FillPath(fill, boxPath);
             using var pen = new Pen(Color.FromArgb(230, 255, 245, 212), 1.0f);
             g.DrawPath(pen, boxPath);

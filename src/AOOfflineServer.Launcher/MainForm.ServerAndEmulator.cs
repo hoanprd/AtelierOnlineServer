@@ -23,7 +23,7 @@ public sealed partial class MainForm
         // If Release bundles are missing, Hero CTA guides user straight to importing AO_BundlePack.zip!
         if (_isReleaseMode && !_hero.State.BundlesReady)
         {
-            await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(_bundleSvc.FindNearbyPacks(_appRoot).FirstOrDefault()));
+            await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(_bundleSvc.FindNearbyPacks(_appRoot).FirstOrDefault()), "Importing...");
             return;
         }
 
@@ -48,8 +48,24 @@ public sealed partial class MainForm
                 return;
             }
 
+            // Await any in-flight startup scan cleanly so pressing PLAY right after launch works in 1 click!
+            if (_activeScanTask is { IsCompleted: false } pendingScan)
+            {
+                _hero.State.BusyLabel = "Scanning...";
+                _hero.Invalidate();
+                await pendingScan;
+                _hero.State.BusyLabel = "Launching...";
+                _hero.Invalidate();
+            }
+
             if (_devices.Count == 0)
-                await ScanDevicesAsync();
+            {
+                _hero.State.BusyLabel = "Scanning...";
+                _hero.Invalidate();
+                await RunBackgroundScanAsync();
+                _hero.State.BusyLabel = "Launching...";
+                _hero.Invalidate();
+            }
 
             var serial = _txtAdbSerial.Text.Trim();
             if (string.IsNullOrWhiteSpace(serial))
@@ -140,7 +156,7 @@ public sealed partial class MainForm
                 AppendLauncherLog($"[Game ERR] {launch.Message}", AtelierPalette.CrimsonBright);
             }
             UpdateUiState();
-        });
+        }, "Launching...");
     }
 
     private async Task StopAllProcessesAsync(bool stopGameOnAdb)
@@ -210,7 +226,7 @@ public sealed partial class MainForm
         {
             _prgBundle.Visible = false;
             _hero.State.ShowProgress = false;
-            RefreshBundleStatus();
+            await RefreshBundleStatusAsync();
         }
     }
 
@@ -345,46 +361,67 @@ public sealed partial class MainForm
     #endregion
     #region Universal Emulator & Legacy Frida
 
-    private async Task ScanDevicesAsync()
+    private Task RunBackgroundScanAsync()
     {
-        var adb = _settings.ResolveAdbExePath(_appRoot);
-        AppendLauncherLog($"[ADB] Scanning devices via {adb} ...", Color.LightSkyBlue);
-        var found = await _emu.DiscoverDevicesAsync(adb, _settings.MuMuManagerPath, _settings.PackageName, m => AppendLauncherLog(m, AtelierPalette.Mist));
-        _devices = found;
+        if (!_scanLock.Wait(0))
+            return _activeScanTask ?? Task.CompletedTask;
 
-        _suppressSettingEvents = true;
+        var task = ScanDevicesCoreAsync();
+        _activeScanTask = task;
+        return task;
+    }
+
+    private async Task ScanDevicesCoreAsync()
+    {
         try
         {
-            _cmbDevices.Items.Clear();
-            foreach (var d in found) _cmbDevices.Items.Add(d.DisplayName);
-            if (found.Count > 0)
+            var adb = _settings.ResolveAdbExePath(_appRoot);
+            AppendLauncherLog($"[ADB] Scanning devices via {adb} ...", Color.LightSkyBlue);
+            var found = await _emu.DiscoverDevicesAsync(adb, _settings.MuMuManagerPath, _settings.PackageName, m => AppendLauncherLog(m, AtelierPalette.Mist));
+            _devices = found;
+
+            _suppressSettingEvents = true;
+            try
             {
-                var prefIdx = found.FindIndex(d => string.Equals(d.Serial, _txtAdbSerial.Text.Trim(), StringComparison.OrdinalIgnoreCase));
-                int selIdx = prefIdx >= 0 ? prefIdx : 0;
-                _cmbDevices.SelectedIndex = selIdx;
-                _txtAdbSerial.Text = found[selIdx].Serial;
-                _bridgeReady = true;
-                _bridgeInfo = $"{found[selIdx].EmulatorGuess} ({found[selIdx].Serial})";
-                AppendLauncherLog($"[ADB] Found {found.Count} device(s): {found[selIdx].DisplayName}", AtelierPalette.EmeraldBright);
+                _cmbDevices.Items.Clear();
+                foreach (var d in found) _cmbDevices.Items.Add(d.DisplayName);
+                if (found.Count > 0)
+                {
+                    var prefIdx = found.FindIndex(d => string.Equals(d.Serial, _txtAdbSerial.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+                    int selIdx = prefIdx >= 0 ? prefIdx : 0;
+                    _cmbDevices.SelectedIndex = selIdx;
+                    _txtAdbSerial.Text = found[selIdx].Serial;
+                    _bridgeReady = true;
+                    _bridgeInfo = $"{found[selIdx].EmulatorGuess} ({found[selIdx].Serial})";
+                    AppendLauncherLog($"[ADB] Found {found.Count} device(s): {found[selIdx].DisplayName}", AtelierPalette.EmeraldBright);
+                }
+                else
+                {
+                    _bridgeReady = false;
+                    _bridgeInfo = "No emulator";
+                    AppendLauncherLog("[ADB] No running emulator found (enable ADB Debugging).", Color.Gold);
+                }
             }
-            else
+            finally { _suppressSettingEvents = false; }
+
+            _settings.AdbSerial = _txtAdbSerial.Text.Trim();
+            _settings.Save(_appRoot);
+
+            if (!string.IsNullOrWhiteSpace(_activeGameSerial))
             {
-                _bridgeReady = false;
-                _bridgeInfo = "No emulator";
-                AppendLauncherLog("[ADB] No running emulator found (enable ADB Debugging).", Color.Gold);
+                var (stillRunning, _) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName);
+                if (!stillRunning) _activeGameSerial = null;
             }
+            UpdateUiState();
         }
-        finally { _suppressSettingEvents = false; }
-
-        _settings.AdbSerial = _txtAdbSerial.Text.Trim();
-        _settings.Save(_appRoot);
-
-        if (!string.IsNullOrWhiteSpace(_activeGameSerial))
+        catch (Exception ex)
         {
-            var (stillRunning, _) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName);
-            if (!stillRunning) _activeGameSerial = null;
+            AppendLauncherLog($"[ADB ERR] Scan failed: {ex.Message}", AtelierPalette.CrimsonBright);
         }
-        UpdateUiState();
+        finally
+        {
+            _scanLock.Release();
+        }
     }
 
     private async Task<(bool Allowed, string? BlockReason)> EnsureSingleEmulatorGameGuardAsync(string adb, string targetSerial)
@@ -427,7 +464,11 @@ public sealed partial class MainForm
         if (string.IsNullOrWhiteSpace(serial)) return;
         var res = await _emu.ConnectManualSerialAsync(_settings.ResolveAdbExePath(_appRoot), serial);
         AppendLauncherLog($"[ADB] connect {serial}: {res.Message}", res.Ok ? AtelierPalette.EmeraldBright : AtelierPalette.CrimsonBright);
-        if (res.Ok) await ScanDevicesAsync();
+        if (res.Ok)
+        {
+            if (_activeScanTask is { IsCompleted: false } t) await t;
+            await RunBackgroundScanAsync();
+        }
     }
 
     private async Task InstallBundledApkAsync()
@@ -447,7 +488,8 @@ public sealed partial class MainForm
             _settings.PendingApkLangSync = string.Empty;
             _settings.Save(_appRoot);
         }
-        await ScanDevicesAsync();
+        if (_activeScanTask is { IsCompleted: false } t) await t;
+        await RunBackgroundScanAsync();
     }
 
     private async Task<bool> InstallApkCoreAsync(string adb, string serial, string apkPath, string? gameLang = null)

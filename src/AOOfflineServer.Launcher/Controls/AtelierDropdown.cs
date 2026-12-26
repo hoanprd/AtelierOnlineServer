@@ -309,7 +309,7 @@ public sealed class AtelierDropdown : Control
         bool active = _isOpen || _focused;
         Color cTop = (_hovered || active) && Enabled ? Color.FromArgb(44, 54, 80) : Color.FromArgb(36, 44, 66);
         Color cBot = (_hovered || active) && Enabled ? Color.FromArgb(34, 42, 64) : Color.FromArgb(27, 33, 52);
-        using (var br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+        using (var br = AtelierPalette.CreateVerticalGradient(rect, cTop, cBot))
         {
             g.FillPath(br, path);
         }

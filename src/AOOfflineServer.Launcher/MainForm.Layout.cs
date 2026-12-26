@@ -94,10 +94,10 @@ public sealed partial class MainForm
         stack.Controls.Add(MakeMutedLabel("Launcher UI stays in English. Changing game language swaps the matching APK (keeps save/cache) and restarts."));
         _cmbLanguage = new AtelierDropdown
         {
-            Size = new Size(S(380), S(36)),
+            Size = new Size(S(380), S(35)),
             ScalePx = S,
             Font = new Font(AtelierPalette.UiFamily, 9.4f),
-            Margin = new Padding(0, S(4), 0, S(8))
+            Margin = new Padding(0, S(3), 0, S(2))
         };
         _cmbLanguage.Items.AddRange([
             Loc.T("LNC_LANG_OPT_EN", "English"),
@@ -109,11 +109,11 @@ public sealed partial class MainForm
         stack.Controls.Add(MakeSectionHeader("Emulator / Android Device"));
         _cmbDevices = new AtelierDropdown
         {
-            Size = new Size(S(380), S(36)),
+            Size = new Size(S(380), S(35)),
             ScalePx = S,
             PlaceholderText = "No emulator detected — click Scan",
             Font = new Font(AtelierPalette.UiFamily, 8.9f),
-            Margin = new Padding(0, S(2), 0, S(8))
+            Margin = new Padding(0, S(1), 0, S(4))
         };
         _cmbDevices.SelectedIndexChanged += (_, _) =>
         {
@@ -141,19 +141,19 @@ public sealed partial class MainForm
         };
 
         _btnScanDevices = MakeGridBtn("Scan", AtelierButtonStyle.Emerald, AtelierButtonIcon.Refresh);
-        _btnScanDevices.Click += async (_, _) => await RunExclusiveAsync(ScanDevicesAsync);
+        _btnScanDevices.Click += async (_, _) => await RunSafeAsync(RunBackgroundScanAsync, "ScanDevices");
         _btnLanMode = MakeGridBtn("LAN / Phone", AtelierButtonStyle.Blue, AtelierButtonIcon.None);
         _btnLanMode.Click += async (_, _) => await RunExclusiveAsync(ConfigureLanModeDialogAsync);
         _btnEditPaths = MakeGridBtn("Paths & Feed", AtelierButtonStyle.Glass, AtelierButtonIcon.Settings);
         _btnEditPaths.Click += (_, _) => ShowPathsDialog();
         var devBtns = MakeUniformButtonGrid(3, _btnScanDevices, _btnLanMode, _btnEditPaths);
 
-        var adbRow = MakeFixedRowTable(S(380), S(36));
+        var adbRow = MakeFixedRowTable(S(380), S(35));
         adbRow.ColumnCount = 3;
         adbRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         adbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         adbRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(112)));
-        adbRow.Margin = new Padding(0, S(4), 0, S(6));
+        adbRow.Margin = new Padding(0, S(2), 0, S(2));
 
         var lblAdb = MakeInlineLabel("ADB:");
         lblAdb.Dock = DockStyle.Fill;
@@ -179,12 +179,12 @@ public sealed partial class MainForm
         stack.Controls.AddRange([_cmbDevices, devBtns, adbRow]);
 
         stack.Controls.Add(MakeSectionHeader("Offline Server Controls"));
-        var portRow = MakeFixedRowTable(S(380), S(36));
+        var portRow = MakeFixedRowTable(S(380), S(35));
         portRow.ColumnCount = 3;
         portRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(132)));
         portRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        portRow.Margin = new Padding(0, S(2), 0, S(6));
+        portRow.Margin = new Padding(0, S(1), 0, S(2));
 
         var lblPort = MakeInlineLabel("Port:");
         lblPort.Dock = DockStyle.Fill;
@@ -207,12 +207,29 @@ public sealed partial class MainForm
         _chkSkipTutorial = new AtelierCheckBox
         {
             Text = "SkipForceTutorial (skip opening)",
-            Size = new Size(S(380), S(28)),
+            Size = new Size(S(380), S(24)),
             ScalePx = S,
             ForeColor = AtelierPalette.Parchment,
-            Margin = new Padding(0, S(4), 0, S(8))
+            Margin = new Padding(0, S(2), 0, S(1))
         };
         _chkSkipTutorial.CheckedChanged += (_, _) => SaveAppSettingsFromUi();
+
+        _chkLowCpuBg = new AtelierCheckBox
+        {
+            Text = "Low-CPU static background (best for low-end PCs)",
+            Size = new Size(S(380), S(24)),
+            ScalePx = S,
+            ForeColor = AtelierPalette.Parchment,
+            Margin = new Padding(0, 0, 0, S(5))
+        };
+        _chkLowCpuBg.CheckedChanged += (_, _) =>
+        {
+            if (_suppressSettingEvents) return;
+            _settings.LowCpuStaticBackground = _chkLowCpuBg.Checked;
+            _settings.Save(_appRoot);
+            _hero.State.LowCpuStaticMode = _chkLowCpuBg.Checked;
+            _hero.InvalidateLayerCache();
+        };
 
         _btnRestartServer = MakeGridBtn("Restart Srv", AtelierButtonStyle.Amber, AtelierButtonIcon.Refresh);
         _btnReloadCsv = MakeGridBtn("Reload CSV", AtelierButtonStyle.Emerald, AtelierButtonIcon.Refresh);
@@ -227,7 +244,7 @@ public sealed partial class MainForm
         _btnCheckHealth.Click += async (_, _) => await RunSafeAsync(CheckHealthAsync, "CheckHealth");
         _btnForceStopGame.Click += async (_, _) => await RunExclusiveAsync(ForceStopGameAsync);
         var srvBtns = MakeUniformButtonGrid(2, _btnRestartServer, _btnReloadCsv, _btnCheckHealth, _btnForceStopGame);
-        stack.Controls.AddRange([portRow, _chkSkipTutorial, srvBtns]);
+        stack.Controls.AddRange([portRow, _chkSkipTutorial, _chkLowCpuBg, srvBtns]);
 
         page.Controls.Add(stack);
         return page;

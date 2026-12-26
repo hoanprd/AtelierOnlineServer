@@ -27,6 +27,7 @@ public sealed class LauncherSettings
     public string LanServerIp { get; set; } = string.Empty;
     public string Language { get; set; } = "jp"; // In-game language: "jp" | "en" (Launcher UI is always EN)
     public string PendingApkLangSync { get; set; } = string.Empty; // Deferred APK language swap when switched without an emulator attached
+    public bool LowCpuStaticBackground { get; set; } = false; // Option P-A: optional static background for ultra-low-end PCs
     public string UpdateFeedUrl { get; set; } = string.Empty; // Optional override for online update feed JSON
 
     private static string AutoDetectMuMuFile(string[] relativeCandidates, string exeFallback)

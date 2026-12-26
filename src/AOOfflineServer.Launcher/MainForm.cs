@@ -32,6 +32,8 @@ public sealed partial class MainForm : Form
     private readonly string? _postUpdateVersion;
     private readonly string? _captureUiDir;
     private readonly SemaphoreSlim _opLock = new(1, 1);
+    private readonly SemaphoreSlim _scanLock = new(1, 1);
+    private Task? _activeScanTask;
 
     private ManagedProcess? _serverProcess;
     private ManagedProcess? _fridaProcess;
@@ -79,6 +81,7 @@ public sealed partial class MainForm : Form
     private AtelierButton _btnEditPaths = null!;
     private AtelierNumericBox _numServerPort = null!;
     private AtelierCheckBox _chkSkipTutorial = null!;
+    private AtelierCheckBox _chkLowCpuBg = null!;
     private AtelierButton _btnRestartServer = null!;
     private AtelierButton _btnReloadCsv = null!;
     private AtelierButton _btnCheckHealth = null!;
@@ -122,7 +125,7 @@ public sealed partial class MainForm : Form
 
         InitializeLayout();
         LoadSettingsIntoUi();
-        RefreshBundleStatus();
+        _hero.State.BundlesReady = !_isReleaseMode;
         RefreshVersionBadge();
         RefreshAccountsUi();
         UpdateUiState();
@@ -186,8 +189,9 @@ public sealed partial class MainForm : Form
             _patchSvc.CleanupStaging(_appRoot);
             AppendLauncherLog(Loc.F("LNC_UPD_POST_OK_LOG", "[Update OK] Successfully updated to v{0}!", _postUpdateVersion), AtelierPalette.EmeraldBright);
             RefreshVersionBadge();
-            RefreshBundleStatus();
         }
+
+        await RefreshBundleStatusAsync();
 
         // Automated UI capture mode for verification scripts (skips blocking dialogs)
         if (!string.IsNullOrWhiteSpace(_captureUiDir))
@@ -226,8 +230,7 @@ public sealed partial class MainForm : Form
         // Friendly reminder in Release mode if bundle pack has not been imported yet
         if (_isReleaseMode)
         {
-            var status = _bundleSvc.Inspect(_appRoot, cfg.CacheFullPath, cfg.CustomBundlesFullPath, cfg.EnObbFullPath, cfg.MasterFullPath, cfg.SpawnListFullPath);
-            if (!status.IsReady)
+            if (!_hero.State.BundlesReady)
             {
                 var nearby = _bundleSvc.FindNearbyPacks(_appRoot);
                 var hint = nearby.Count > 0
@@ -241,13 +244,13 @@ public sealed partial class MainForm : Form
                     MessageBoxIcon.Information);
                 if (ans == DialogResult.Yes)
                 {
-                    await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(nearby.FirstOrDefault()));
+                    await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(nearby.FirstOrDefault()), "Importing...");
                 }
             }
         }
 
-        // Silent background emulator scan so status strip & device list are ready immediately
-        _ = RunExclusiveAsync(ScanDevicesAsync);
+        // Silent background emulator scan on its own _scanLock so Server / BUNDLES respond on click #1!
+        _activeScanTask = RunBackgroundScanAsync();
         }
         catch (Exception ex)
         {
@@ -335,6 +338,7 @@ public sealed partial class MainForm : Form
         Controls.Add(_hero);
         _hero.SendToBack();
 
+        Activated += (_, _) => _hero?.Invalidate();
         KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Escape)
@@ -477,13 +481,14 @@ public sealed partial class MainForm : Form
                 break;
             case HeroHotspot.ServerButton:
                 // A2: Separate Server start/stop button right on main dock!
+                bool stoppingSrv = _serverProcess?.IsRunning == true;
                 await RunExclusiveAsync(async () =>
                 {
                     if (_serverProcess?.IsRunning == true)
                         await StopServerCoreAsync();
                     else
                         await StartServerCoreAsync((int)_numServerPort.Value);
-                });
+                }, stoppingSrv ? "Stopping..." : "Starting...");
                 break;
             case HeroHotspot.PlayHeroButton:
                 await OnPlayHeroClickedAsync();

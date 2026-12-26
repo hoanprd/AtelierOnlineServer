@@ -109,7 +109,7 @@ public sealed partial class MainForm
 
         _availableUpdateVersion = null;
         RefreshVersionBadge();
-        RefreshBundleStatus();
+        _ = RefreshBundleStatusAsync();
 
         if (res.RequiresApkUpdate)
         {

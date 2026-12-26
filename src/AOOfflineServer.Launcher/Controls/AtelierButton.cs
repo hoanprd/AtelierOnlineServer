@@ -158,7 +158,7 @@ public sealed class AtelierButton : Control, IButtonControl
             cBot = Lighten(cBot, 0.08f);
         }
 
-        using (var br = new LinearGradientBrush(rect, cTop, cBot, LinearGradientMode.Vertical))
+        using (var br = AtelierPalette.CreateVerticalGradient(rect, cTop, cBot))
         {
             g.FillPath(br, path);
         }

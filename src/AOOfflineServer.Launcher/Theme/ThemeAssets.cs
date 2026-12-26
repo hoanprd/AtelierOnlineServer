@@ -70,6 +70,28 @@ public static class AtelierPalette
         path.CloseFigure();
         return path;
     }
+
+    public static LinearGradientBrush CreateVerticalGradient(RectangleF rect, Color top, Color bottom)
+    {
+        float y0 = rect.Top - 0.5f;
+        float y1 = Math.Max(y0 + 1f, rect.Bottom + 0.5f);
+        var br = new LinearGradientBrush(new PointF(rect.X, y0), new PointF(rect.X, y1), top, bottom)
+        {
+            WrapMode = WrapMode.TileFlipXY
+        };
+        return br;
+    }
+
+    public static LinearGradientBrush CreateHorizontalGradient(RectangleF rect, Color left, Color right)
+    {
+        float x0 = rect.Left - 0.5f;
+        float x1 = Math.Max(x0 + 1f, rect.Right + 0.5f);
+        var br = new LinearGradientBrush(new PointF(x0, rect.Y), new PointF(x1, rect.Y), left, right)
+        {
+            WrapMode = WrapMode.TileFlipXY
+        };
+        return br;
+    }
 }
 
 /// <summary>

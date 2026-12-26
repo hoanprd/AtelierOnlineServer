@@ -1449,3 +1449,29 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - `python scripts/test_hybrid_updater.py` → **exit `0`, ALL CASES PASS**; smoke-check `build_patch.py --version 1.0.1 --skip-launcher` → **`0` file thay đổi, `1` entry `patch_manifest.json` (`358 B`), `junks=[]`** (đã xóa thư mục tạm `dist/patches/v1.0.1`).
 - Release Launcher `--capture-ui` (`ui_showcase_v100_final/`): `5/5` PNG sạch đẹp, `avgPaintMs=3.54–5.10`, giữ nguyên `日本語 (Japanese)` mặc định và ẩn `Dev Tools`.
 - Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*
+
+## 45. Khắc Phục 3 Lỗi Launcher Trên Máy Test Thực Tế (Option `P-A`, Giữ `v1.0.0`, 2026-12-26)
+
+### 1. Nguyên nhân gốc & Thay đổi đã triển khai
+- **2 đường kẻ đen ngang trên/dưới (`topScrim` / `botScrim`):**
+  - Đo pixel ảnh test user (`1436×798`): sụt sáng `37.07` @ `y=94` và `57.14` @ `y=555` do GDI+ `LinearGradientBrush` mặc định `WrapMode.Tile` bị tràn float tại biên.
+  - Vá tại `ThemeAssets.cs` (`AtelierPalette.CreateVerticalGradient` / `CreateHorizontalGradient` với `WrapMode.TileFlipXY` + đệm `±0.5f`), áp dụng cho toàn bộ `AtelierButton.cs`, `AtelierDropdown.cs`, `AtelierInputs.cs`, `AtelierHeroCanvas.cs`.
+- **Phải bấm `Server` / `BUNDLES` / `PLAY` 2 lần mới ăn:**
+  - `OnShown()` cũ gọi `RunExclusiveAsync(ScanDevicesAsync)` khóa cứng `_opLock` 3–8s lúc ADB khởi động lạnh làm nuốt cú click đầu; `RefreshBundleStatus()` đếm `21,002` file đồng bộ trên UI thread; `_uiTimer` mở SQLite mỗi `2.5s`.
+  - Tách `_scanLock` + `RunBackgroundScanAsync()` (`MainForm.cs`, `MainForm.ServerAndEmulator.cs`), `PLAY` tự chờ `_activeScanTask` trong 1 cú click; chuyển `RefreshBundleStatusAsync()` sang `Task.Run` (bỏ khỏi `finally` của `RunExclusiveAsync`); thêm cache `(DbWriteUtc, DbLen, WalWriteUtc, WalLen)` trong `MainForm.StateSync.cs`; vẽ trực quan `State.Busy` / `BusyLabel` và hủy nhanh overlay đang đóng khi bấm Dock.
+- **Lag / giựt anim (nút `BUNDLES`/`PLAY`):**
+  - `AtelierHeroCanvas.cs`: pre-bake `_bgBaked` (`SourceCopy`, bỏ zoom phân số), `_staticChromeLayer` (rasterize scrim, logo soft glow, subtitle pill, divider, credit, outer border 1 lần), `_flaskGlowSprite` + tái sử dụng `ImageAttributes`/`Font`/`StringFormat`/`SolidBrush`; chuyển sprite sang `DrawImageUnscaled`; `Stopwatch` real `dt` + `Interval = 32ms` (~31 FPS đồng bộ `15.625ms`); pause khi minimize/mất focus; thêm `LowCpuStaticBackground` trong `LauncherSettings.cs` & checkbox tại `MainForm.Layout.cs` (thu gọn khoảng đệm tab `Settings` → `0` scrollbar).
+
+### 2. Kiểm chứng & Artifacts Release `v1.0.0`
+- `dotnet build AOOfflineServer.sln --no-restore` → **`0 Warning(s), 0 Error(s)`**.
+- `AOOfflineServer.SmokeTest` → **`PASS=204, FAIL=0 (64.82s)`**.
+- `python scripts/build_release.py --version 1.0.0 --skip-apk --skip-bundles` → **`[AUDIT] Cleanliness PASS`** (`489` files, `0` `.idsig`, `0` junk):
+  - `dist/AOOfflineServer_Win64_v1.0.zip`: `293,868,882 B` (`280.26 MB`), `SHA-256 = D4C0D40EEBA4F36D1C9FD85A87C55B309AADD08B01E5A06795B6E6928FAC8C79`.
+  - `release_baselines/base_snapshot_v1.0.0.json.gz`: `627,659 B` (`10,513` files), `SHA-256 = 18AFF0012323B754E63CF70B0854C3722A90485D55C4820BBFBAB7082AA3E107`.
+  - *(Không đổi)* `AO_EN_v3.15.3_Offline.apk` (`87E3CC61...`), `AO_JP_v3.15.3_Offline.apk` (`048FDC25...`), `dist/AOBundle.zip` (`2,929,398,373 B`, `1C8F5BCE...`).
+- `python scripts/test_hybrid_updater.py` → **exit `0`, ALL CASES PASS**.
+- Release `--capture-ui` (`ui_showcase_v100_perf/` & `ui_showcase_v100_perf2/`):
+  - Seam pixel check: `TOP_SCRIM` & `BOT_SCRIM` sạch **`0` vạch đen** (`mid_max_drop` giảm từ `57.14` → `5.18` chỉ còn nét chữ nền giấy cũ).
+  - Perf: `hero-idle avgPaintMs=10.46–11.74` (ổn định dưới budget `32ms`), `drawer-open=4.30 ms/f`, `popover-close=4.68 ms/f`.
+  - Visual check `ui_new_04/05`: `Settings` vừa khít **`0` scrollbar**, mặc định `日本語 (Japanese)` giữ nguyên.
+- Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*

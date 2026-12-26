@@ -11,6 +11,8 @@ public sealed partial class MainForm
 {
     #region Settings & UI State Sync
 
+    private (string Path, DateTime DbWriteUtc, long DbLen, DateTime WalWriteUtc, long WalLen) _lastDbMeta;
+
     private void LoadSettingsIntoUi()
     {
         _suppressSettingEvents = true;
@@ -19,6 +21,8 @@ public sealed partial class MainForm
             var appCfg = _settings.ReadServerAppConfig(_appRoot);
             _numServerPort.Value = Math.Clamp(appCfg.ListenPort, (int)_numServerPort.Minimum, (int)_numServerPort.Maximum);
             _chkSkipTutorial.Checked = appCfg.SkipForceTutorial;
+            _chkLowCpuBg.Checked = _settings.LowCpuStaticBackground;
+            _hero.State.LowCpuStaticMode = _settings.LowCpuStaticBackground;
             if (_cmbBuildConfig is not null)
             {
                 _cmbBuildConfig.SelectedItem = string.Equals(_settings.ServerBuildConfig, "Release", StringComparison.OrdinalIgnoreCase)
@@ -80,15 +84,25 @@ public sealed partial class MainForm
         }
     }
 
-    private void RefreshBundleStatus()
+    private async Task RefreshBundleStatusAsync()
     {
         if (IsDisposed) return;
         var cfg = _settings.ReadServerAppConfig(_appRoot);
-        var st = _bundleSvc.Inspect(_appRoot, cfg.CacheFullPath, cfg.CustomBundlesFullPath, cfg.EnObbFullPath, cfg.MasterFullPath, cfg.SpawnListFullPath);
-        _lblBundleSummary.Text = st.Summary;
-        _lblBundleSummary.ForeColor = st.IsReady ? AtelierPalette.EmeraldBright : AtelierPalette.GoldMid;
-        _hero.State.BundlesReady = st.IsReady;
-        UpdateUiState();
+        var st = await Task.Run(() => _bundleSvc.Inspect(
+            _appRoot,
+            cfg.CacheFullPath,
+            cfg.CustomBundlesFullPath,
+            cfg.EnObbFullPath,
+            cfg.MasterFullPath,
+            cfg.SpawnListFullPath)).ConfigureAwait(false);
+        SafeUi(() =>
+        {
+            if (IsDisposed) return;
+            _lblBundleSummary.Text = st.Summary;
+            _lblBundleSummary.ForeColor = st.IsReady ? AtelierPalette.EmeraldBright : AtelierPalette.GoldMid;
+            _hero.State.BundlesReady = st.IsReady;
+            UpdateUiState();
+        });
     }
 
     private void RefreshVersionBadge(string? availableVersion = null)
@@ -113,10 +127,41 @@ public sealed partial class MainForm
         _hero.Invalidate();
     }
 
+    private static (string Path, DateTime DbWriteUtc, long DbLen, DateTime WalWriteUtc, long WalLen) ReadDbMeta(string dbPath)
+    {
+        var dbWrite = DateTime.MinValue;
+        long dbLen = -1;
+        var walWrite = DateTime.MinValue;
+        long walLen = -1;
+        try
+        {
+            if (File.Exists(dbPath))
+            {
+                var fi = new FileInfo(dbPath);
+                dbWrite = fi.LastWriteTimeUtc;
+                dbLen = fi.Length;
+            }
+            var walPath = dbPath + "-wal";
+            if (File.Exists(walPath))
+            {
+                var wi = new FileInfo(walPath);
+                walWrite = wi.LastWriteTimeUtc;
+                walLen = wi.Length;
+            }
+        }
+        catch (Exception ex) { Debug.WriteLine("[MainForm.DbMeta] " + ex.Message); }
+        return (dbPath, dbWrite, dbLen, walWrite, walLen);
+    }
+
     private void RefreshAccountsUi(bool silent = false)
     {
         if (IsDisposed) return;
         var dbPath = _settings.ReadServerAppConfig(_appRoot).DatabaseFullPath;
+        var curMeta = ReadDbMeta(dbPath);
+        if (silent && _lastDbMeta == curMeta)
+            return;
+        _lastDbMeta = curMeta;
+
         var (activeId, accounts, info) = _dbMgr.InspectWithAccounts(dbPath);
         _accounts = accounts;
         _activeAccountId = activeId;
@@ -230,15 +275,20 @@ public sealed partial class MainForm
         }
     }
 
-    private async Task RunExclusiveAsync(Func<Task> action)
+    private async Task RunExclusiveAsync(Func<Task> action, string? busyLabel = null)
     {
         if (!await _opLock.WaitAsync(0))
         {
             AppendLauncherLog("[Launcher] Another operation is running — please wait.", Color.Gold);
+            _hero.State.StatusText = "Working — please wait...";
+            _hero.State.StatusDotColor = AtelierPalette.Amber;
+            _hero.Invalidate();
             return;
         }
         _hero.State.Busy = true;
+        _hero.State.BusyLabel = string.IsNullOrWhiteSpace(busyLabel) ? "Working..." : busyLabel;
         SetActionButtonsEnabled(false);
+        _hero.Invalidate();
         try
         {
             await action();
@@ -250,11 +300,11 @@ public sealed partial class MainForm
         finally
         {
             _hero.State.Busy = false;
+            _hero.State.BusyLabel = string.Empty;
             _opLock.Release();
             if (!IsDisposed)
             {
                 SetActionButtonsEnabled(true);
-                RefreshBundleStatus();
                 RefreshAccountsUi(silent: true);
                 UpdateUiState();
             }

@@ -39,17 +39,19 @@ public sealed class HeroSceneState
     public bool BundlesReady { get; set; } = true;
     public bool IsReleaseMode { get; set; }
     public bool Busy { get; set; }
+    public string BusyLabel { get; set; } = string.Empty;
     public int ProgressPercent { get; set; }
     public bool ShowProgress { get; set; }
     public bool OverlayDimActive { get; set; }
     public bool AnimationsPaused { get; set; }
+    public bool LowCpuStaticMode { get; set; }
+    public bool ForceActive { get; set; }
 }
 
 /// <summary>
 /// Full-bleed single double-buffered 2.5D animated canvas for the frameless AOOfflineServer WinForms Launcher.
-/// Reconstructs the official Season 2 Title screen in ultra-HD using layered embedded sprites with
-/// mouse parallax, breathing zoom, glowing alchemy flask, floating butterflies, rising gold dust motes,
-/// a bobbing Blue Puni mascot perched on the Account Pill, champagne-gold Hero PLAY shimmer, and zero flicker!
+/// Uses pre-baked 32bppPArgb layers, integer DrawImageUnscaled blits, TileFlipXY gradients (zero GDI+ seam wrap),
+/// cached fonts/brushes/formats, and a wall-clock Stopwatch ~30 FPS timer for low CPU & stutter-free motion.
 /// </summary>
 public sealed class AtelierHeroCanvas : Control
 {
@@ -61,11 +63,13 @@ public sealed class AtelierHeroCanvas : Control
 
     private const int WmNclButtonDown = 0xA1;
     private const int HtCaption = 0x2;
+    private const int BgOverscanX = 24;
+    private const int BgOverscanY = 16;
 
     private struct DustMote
     {
         public float X, Y, SpeedY, Radius, Phase, SwayAmp, MaxAlpha;
-        public Color Tint;
+        public int TintIndex;
     }
 
     private enum OverlayAnimMode
@@ -79,10 +83,19 @@ public sealed class AtelierHeroCanvas : Control
         PopoverClosing
     }
 
+    private static readonly Color[] MoteTints =
+    [
+        Color.FromArgb(255, 240, 190),
+        Color.FromArgb(255, 255, 242),
+        Color.FromArgb(182, 240, 255),
+        Color.FromArgb(255, 214, 152)
+    ];
+
     private readonly ThemeAssets _assets;
     private readonly System.Windows.Forms.Timer _animTimer;
     private readonly System.Windows.Forms.Timer _transitionTimer;
     private readonly Stopwatch _overlaySw = new();
+    private readonly Stopwatch _frameSw = Stopwatch.StartNew();
     private readonly Random _rng = new(42);
     private readonly DustMote[] _motes = new DustMote[34];
 
@@ -96,6 +109,7 @@ public sealed class AtelierHeroCanvas : Control
     private string _lastAnimLabel = "none";
     private readonly List<double> _lastAnimPaintMs = [];
     private readonly List<string> _animPerfHistory = [];
+    private readonly List<double> _heroPaintMs = [];
 
     private float _elapsed;
     private float _targetPx, _targetPy;
@@ -104,10 +118,15 @@ public sealed class AtelierHeroCanvas : Control
     private float _playHoverT;
     private HeroHotspot _hover = HeroHotspot.None;
     private HeroHotspot _pressed = HeroHotspot.None;
-    private Size _cachedSize;
 
-    // Cached pre-scaled layers so each 20ms frame blits in <3ms CPU
-    private Bitmap? _bgScaled;
+    private Size _cachedSize;
+    private bool _cachedReleaseMode;
+    private bool _cachedLowCpuMode;
+
+    // Pre-baked & pre-scaled 32bppPArgb layers (zero runtime bilinear resampling!)
+    private Bitmap? _bgBaked;
+    private Bitmap? _staticChromeLayer;
+    private Bitmap? _flaskGlowSprite;
     private Bitmap? _logoScaled;
     private Bitmap? _goddessScaled;
     private Bitmap? _roseScaled;
@@ -118,6 +137,34 @@ public sealed class AtelierHeroCanvas : Control
     private Bitmap? _butterfliesScaled;
     private Bitmap? _fairiesFrontScaled;
     private Bitmap? _puniScaled;
+
+    // Cached GDI+ resources (eliminates ~55+ per-frame allocations)
+    private readonly Font _navFont;
+    private readonly Font _verFontRegular;
+    private readonly Font _verFontBold;
+    private readonly Font _subFont;
+    private readonly Font _footFont;
+    private readonly Font _avFont;
+    private readonly Font _microFont;
+    private readonly Font _nameFont;
+    private readonly Font _newFontRegular;
+    private readonly Font _newFontBold;
+    private readonly Font _stFontRegular;
+    private readonly Font _stFontBold;
+    private readonly Font _srvFont;
+    private readonly Font _playFont;
+    private readonly Font _playFontBundles;
+    private readonly StringFormat _sfCenter;
+    private readonly StringFormat _sfNear;
+    private readonly StringFormat _sfNearEllipsis;
+    private readonly StringFormat _sfFar;
+    private readonly SolidBrush _reusableBrush = new(Color.White);
+    private readonly SolidBrush _dimBrush = new(Color.FromArgb(115, 8, 10, 18));
+    private readonly Pen _framePen = new(Color.FromArgb(90, 216, 168, 90), 1.2f);
+    private readonly ColorMatrix _flaskCm = new();
+    private readonly ImageAttributes _flaskIa = new();
+    private readonly PointF[] _sheenBand = new PointF[4];
+    private readonly PointF[] _chevPts = new PointF[3];
 
     // Logical hit rectangles (updated in LayoutRegions)
     private RectangleF _rcMin, _rcClose, _rcUpdates, _rcLogs, _rcVersion;
@@ -146,24 +193,46 @@ public sealed class AtelierHeroCanvas : Control
         BackColor = AtelierPalette.DeepIndigo;
         DoubleBuffered = true;
 
+        _navFont = new Font(AtelierPalette.UiFamily, 9.1f, FontStyle.Regular);
+        _verFontRegular = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Regular);
+        _verFontBold = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold);
+        _subFont = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold);
+        _footFont = new Font(AtelierPalette.UiFamily, 7.8f, FontStyle.Regular);
+        _avFont = new Font(AtelierPalette.SerifFamily, 12.5f, FontStyle.Bold);
+        _microFont = new Font(AtelierPalette.UiFamily, 7.1f, FontStyle.Bold);
+        _nameFont = new Font(AtelierPalette.UiFamily, 10.2f, FontStyle.Bold | FontStyle.Underline);
+        _newFontRegular = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Underline);
+        _newFontBold = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold | FontStyle.Underline);
+        _stFontRegular = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Regular);
+        _stFontBold = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Bold);
+        _srvFont = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold);
+        _playFont = new Font(AtelierPalette.SerifFamily, 15f, FontStyle.Bold);
+        _playFontBundles = new Font(AtelierPalette.SerifFamily, 12.2f, FontStyle.Bold);
+
+        _sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        _sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
+        _sfNearEllipsis = new StringFormat
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Center,
+            Trimming = StringTrimming.EllipsisCharacter,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        _sfFar = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
+
         InitMotes();
 
-        _animTimer = new System.Windows.Forms.Timer { Interval = 25 }; // ~40 FPS silky smooth, <1% CPU
+        // 32ms aligns cleanly with 2x Windows 15.625ms WM_TIMER resolution (~31 FPS steady, zero cadence stutter)
+        _animTimer = new System.Windows.Forms.Timer { Interval = 32 };
         _animTimer.Tick += OnAnimTick;
         _animTimer.Start();
 
-        _transitionTimer = new System.Windows.Forms.Timer { Interval = 10 }; // ~60+ FPS pure-bitmap blit transitions
+        _transitionTimer = new System.Windows.Forms.Timer { Interval = 10 };
         _transitionTimer.Tick += OnTransitionTick;
     }
 
     private void InitMotes()
     {
-        Color[] tints = [
-            Color.FromArgb(255, 240, 190),
-            Color.FromArgb(255, 255, 242),
-            Color.FromArgb(182, 240, 255),
-            Color.FromArgb(255, 214, 152)
-        ];
         for (int i = 0; i < _motes.Length; i++)
         {
             _motes[i] = new DustMote
@@ -175,37 +244,54 @@ public sealed class AtelierHeroCanvas : Control
                 Phase = (float)(_rng.NextDouble() * Math.PI * 2),
                 SwayAmp = 0.008f + (float)_rng.NextDouble() * 0.016f,
                 MaxAlpha = 0.25f + (float)_rng.NextDouble() * 0.55f,
-                Tint = tints[i % tints.Length]
+                TintIndex = i % MoteTints.Length
             };
         }
     }
 
     private void OnAnimTick(object? sender, EventArgs e)
     {
-        if (IsDisposed || !Visible || _overlayMode != OverlayAnimMode.None) return;
+        if (IsDisposed || !Visible || _overlayMode != OverlayAnimMode.None)
+        {
+            _frameSw.Restart();
+            return;
+        }
+
         var form = FindForm();
-        if (form is not null && form.WindowState == FormWindowState.Minimized) return;
+        if (form is null || form.WindowState == FormWindowState.Minimized)
+        {
+            _frameSw.Restart();
+            return;
+        }
 
-        float dt = State.AnimationsPaused ? 0.008f : 0.025f;
-        _elapsed += dt;
+        if (!form.ContainsFocus && !State.ForceActive && _hover == HeroHotspot.None && !State.ShowProgress && !State.Busy)
+        {
+            _frameSw.Restart();
+            return;
+        }
 
-        // Smooth parallax lerp
-        _curPx += (_targetPx - _curPx) * 0.09f;
-        _curPy += (_targetPy - _curPy) * 0.09f;
+        float dt = Math.Clamp((float)_frameSw.Elapsed.TotalSeconds, 0.001f, 0.08f);
+        _frameSw.Restart();
 
-        // Smooth gear hover spin
+        float effectiveDt = State.AnimationsPaused ? dt * 0.25f : dt;
+        _elapsed += effectiveDt;
+
+        // Frame-rate-independent exponential smoothing
+        float pFactor = 1f - MathF.Exp(-5.5f * dt);
+        _curPx += (_targetPx - _curPx) * pFactor;
+        _curPy += (_targetPy - _curPy) * pFactor;
+
         float targetGear = _hover == HeroHotspot.SettingsButton ? 45f : 0f;
-        _gearAngle += (targetGear - _gearAngle) * 0.16f;
+        _gearAngle += (targetGear - _gearAngle) * (1f - MathF.Exp(-10f * dt));
 
-        // Smooth play hover glow
-        float targetPlay = _hover == HeroHotspot.PlayHeroButton ? 1f : 0f;
-        _playHoverT += (targetPlay - _playHoverT) * 0.18f;
+        float targetPlay = _hover == HeroHotspot.PlayHeroButton && !State.Busy ? 1f : 0f;
+        _playHoverT += (targetPlay - _playHoverT) * (1f - MathF.Exp(-14f * dt));
 
-        if (!State.AnimationsPaused && !State.OverlayDimActive)
+        if (!State.LowCpuStaticMode && !State.AnimationsPaused && !State.OverlayDimActive)
         {
             for (int i = 0; i < _motes.Length; i++)
             {
-                _motes[i].Y -= _motes[i].SpeedY * dt;
+                _motes[i].Y -= _motes[i].SpeedY * effectiveDt;
                 if (_motes[i].Y < -0.05f)
                 {
                     _motes[i].Y = 1.04f;
@@ -219,18 +305,31 @@ public sealed class AtelierHeroCanvas : Control
 
     private int S(int px) => ScalePx(px);
 
+    public void InvalidateLayerCache()
+    {
+        DisposeLayerCache();
+        _frozenScene?.Dispose();
+        _frozenScene = null;
+        _frameSw.Restart();
+        Invalidate();
+    }
+
     private void EnsureLayerCache()
     {
-        if (_cachedSize == ClientSize && _bgScaled is not null) return;
+        if (_cachedSize == ClientSize
+            && _cachedReleaseMode == State.IsReleaseMode
+            && _cachedLowCpuMode == State.LowCpuStaticMode
+            && _bgBaked is not null)
+        {
+            return;
+        }
         if (Width <= 10 || Height <= 10) return;
+
+        LayoutRegions();
         DisposeLayerCache();
         _cachedSize = ClientSize;
-
-        // Aspect-fill background with 6% overscan for breathing zoom & parallax
-        int overscanW = (int)(Width * 1.06f);
-        int overscanH = (int)(Height * 1.06f);
-        float bgScale = Math.Max(overscanW / (float)_assets.TitleBg.Width, overscanH / (float)_assets.TitleBg.Height);
-        _bgScaled = ThemeAssets.ScaleToPArgb(_assets.TitleBg, (int)(_assets.TitleBg.Width * bgScale), (int)(_assets.TitleBg.Height * bgScale));
+        _cachedReleaseMode = State.IsReleaseMode;
+        _cachedLowCpuMode = State.LowCpuStaticMode;
 
         float hUnit = Height / 660f;
         _logoScaled = ScaleByHeight(_assets.TitleLogo, (int)(205 * hUnit));
@@ -243,6 +342,177 @@ public sealed class AtelierHeroCanvas : Control
         _butterfliesScaled = ScaleByHeight(_assets.FxButterflies, (int)(135 * hUnit));
         _fairiesFrontScaled = ScaleByHeight(_assets.FxFairiesFront, (int)(440 * hUnit));
         _puniScaled = ScaleByHeight(_assets.PuniMascot, S(42));
+
+        // Pre-render flask glow radial sprite once (eliminates per-frame PathGradientBrush CPU rasterization)
+        int glowDiam = Math.Max(24, (int)Math.Round(Height * 0.27f));
+        _flaskGlowSprite = new Bitmap(glowDiam, glowDiam, PixelFormat.Format32bppPArgb);
+        using (var gg = Graphics.FromImage(_flaskGlowSprite))
+        {
+            gg.Clear(Color.Transparent);
+            DrawSoftGlow(gg, glowDiam * 0.5f, glowDiam * 0.5f, glowDiam * 0.5f, Color.FromArgb(145, 130, 232, 255));
+        }
+
+        // Pre-bake static chrome overlay (topScrim, botScrim with TileFlipXY, logo soft glow, capsule, divider, credit, outer border)
+        _staticChromeLayer = BuildStaticChromeLayer();
+
+        if (State.LowCpuStaticMode)
+        {
+            // Bake entire background + characters + logo + static chrome into ONE opaque 32bppPArgb bitmap!
+            var baked = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(baked))
+            {
+                g.CompositingQuality = CompositingQuality.HighSpeed;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+                using (var bgFull = BuildOverscanBackground(Width, Height))
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(bgFull, 0, 0);
+                }
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                DrawCenteredBitmap(g, _fairiesBackScaled, Width * 0.72f, Height * 0.44f);
+                DrawCenteredBitmap(g, _fairiesFrontScaled, Width * 0.60f, Height * 0.54f);
+                DrawCenteredBitmap(g, _goddessScaled, Width * 0.56f, Height * 0.305f);
+                DrawCenteredBitmap(g, _roseScaled, Width * 0.875f, Height * 0.295f);
+                DrawCenteredBitmap(g, _maleScaled, Width * 0.625f, Height * 0.455f);
+                DrawCenteredBitmap(g, _femaleScaled, Width * 0.788f, Height * 0.545f);
+                if (_flaskGlowSprite is not null)
+                {
+                    SetFlaskAlpha(0.75f);
+                    int fx = (int)Math.Round(Width * 0.688f - _flaskGlowSprite.Width * 0.5f);
+                    int fy = (int)Math.Round(Height * 0.515f - _flaskGlowSprite.Height * 0.5f);
+                    g.DrawImage(_flaskGlowSprite, new Rectangle(fx, fy, _flaskGlowSprite.Width, _flaskGlowSprite.Height),
+                        0, 0, _flaskGlowSprite.Width, _flaskGlowSprite.Height, GraphicsUnit.Pixel, _flaskIa);
+                }
+                DrawCenteredBitmap(g, _butterfliesScaled, Width * 0.72f, Height * 0.22f);
+                DrawCenteredBitmap(g, _duoScaled, Width * 0.695f, Height * 0.755f);
+                g.DrawImageUnscaled(_staticChromeLayer, 0, 0);
+                if (_logoScaled is not null)
+                    g.DrawImageUnscaled(_logoScaled, S(34), S(42));
+            }
+            _bgBaked = baked;
+        }
+        else
+        {
+            _bgBaked = BuildOverscanBackground(Width + BgOverscanX, Height + BgOverscanY);
+        }
+    }
+
+    private Bitmap BuildOverscanBackground(int targetW, int targetH)
+    {
+        float bgScale = Math.Max(targetW / (float)_assets.TitleBg.Width, targetH / (float)_assets.TitleBg.Height);
+        int scaledW = Math.Max(targetW, (int)Math.Ceiling(_assets.TitleBg.Width * bgScale));
+        int scaledH = Math.Max(targetH, (int)Math.Ceiling(_assets.TitleBg.Height * bgScale));
+        int srcX = (targetW - scaledW) / 2;
+        int srcY = (targetH - scaledH) / 2;
+
+        var baked = new Bitmap(targetW, targetH, PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(baked);
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.DrawImage(_assets.TitleBg, srcX, srcY, scaledW, scaledH);
+
+        g.CompositingMode = CompositingMode.SourceOver;
+        using var warmWash = AtelierPalette.CreateHorizontalGradient(
+            new RectangleF(0, 0, targetW, targetH),
+            Color.FromArgb(24, 25, 18, 42),
+            Color.FromArgb(14, 18, 22, 38));
+        g.FillRectangle(warmWash, 0, 0, targetW, targetH);
+        return baked;
+    }
+
+    private Bitmap BuildStaticChromeLayer()
+    {
+        var layer = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(layer);
+        g.Clear(Color.Transparent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+        // Top & bottom scrims using WrapMode.TileFlipXY + 1px extended span to permanently eliminate GDI+ black seam lines
+        int topH = S(86);
+        using (var topScrim = AtelierPalette.CreateVerticalGradient(
+            new RectangleF(0, 0, Width, topH),
+            Color.FromArgb(148, 12, 16, 28),
+            Color.FromArgb(0, 12, 16, 28)))
+        {
+            g.FillRectangle(topScrim, 0, 0, Width, topH);
+        }
+
+        int botH = S(205);
+        int botY = Height - botH;
+        using (var botScrim = AtelierPalette.CreateVerticalGradient(
+            new RectangleF(0, botY, Width, botH),
+            Color.FromArgb(0, 14, 18, 30),
+            Color.FromArgb(236, 12, 16, 28)))
+        {
+            g.FillRectangle(botScrim, 0, botY, Width, botH);
+        }
+
+        // Static left-side warm glow behind the official Season 2 HD logo (rasterized once!)
+        DrawSoftGlow(g, Width * 0.23f, Height * 0.26f, Width * 0.28f, Color.FromArgb(62, 255, 248, 224));
+
+        // Frosted capsule subtitle tag beneath logo
+        var tag = State.IsReleaseMode ? "OFFLINE EDITION  •  ZERO ROOT" : "OFFLINE EDITION  •  DEV WORKSPACE";
+        var sz = g.MeasureString(tag, _subFont);
+        var tagRect = new RectangleF(S(46), S(42) + (_logoScaled?.Height ?? S(190)) + S(4), sz.Width + S(24), S(24));
+        using (var tp = AtelierPalette.CreateRoundedRect(tagRect, tagRect.Height / 2f))
+        using (var tBg = new SolidBrush(Color.FromArgb(182, 18, 22, 36)))
+        using (var tPen = new Pen(AtelierPalette.GoldBorder, 1f))
+        {
+            g.FillPath(tBg, tp);
+            g.DrawPath(tPen, tp);
+        }
+        _reusableBrush.Color = AtelierPalette.GoldLight;
+        g.DrawString(tag, _subFont, _reusableBrush, tagRect, _sfCenter);
+
+        // Champagne-gold hairline divider (──── ◇ ────)
+        float left = S(30);
+        float right = Width - S(30);
+        float midX = Width / 2f;
+        float d = S(5);
+        using (var lineBrL = AtelierPalette.CreateHorizontalGradient(
+            new RectangleF(left, _dividerY - 2f, Math.Max(4f, midX - left), 4f),
+            Color.FromArgb(10, 234, 199, 123),
+            Color.FromArgb(190, 234, 199, 123)))
+        using (var penL = new Pen(lineBrL, 1.1f))
+        {
+            g.DrawLine(penL, left, _dividerY, midX - d * 1.6f, _dividerY);
+        }
+        using (var lineBrR = AtelierPalette.CreateHorizontalGradient(
+            new RectangleF(midX, _dividerY - 2f, Math.Max(4f, right - midX), 4f),
+            Color.FromArgb(190, 234, 199, 123),
+            Color.FromArgb(10, 234, 199, 123)))
+        using (var penR = new Pen(lineBrR, 1.1f))
+        {
+            g.DrawLine(penR, midX + d * 1.6f, _dividerY, right, _dividerY);
+        }
+        using (var diaPen = new Pen(AtelierPalette.GoldLight, 1.3f))
+        using (var diaFill = new SolidBrush(Color.FromArgb(220, 20, 24, 38)))
+        {
+            PointF[] pts = [new(midX, _dividerY - d), new(midX + d, _dividerY), new(midX, _dividerY + d), new(midX - d, _dividerY)];
+            g.FillPolygon(diaFill, pts);
+            g.DrawPolygon(diaPen, pts);
+        }
+
+        // Bottom-right subtle credit line
+        _reusableBrush.Color = Color.FromArgb(150, 190, 200, 218);
+        g.DrawString("AO Offline v3.15.3  •  Assets © KOEI TECMO / NHN", _footFont, _reusableBrush,
+            new RectangleF(Width - S(360), Height - S(27), S(330), S(20)), _sfFar);
+
+        // Outer champagne-gold frame border
+        g.DrawRectangle(_framePen, 0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        return layer;
+    }
+
+    private void SetFlaskAlpha(float alpha)
+    {
+        _flaskCm.Matrix33 = Math.Clamp(alpha, 0f, 1f);
+        _flaskIa.SetColorMatrix(_flaskCm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
     }
 
     private static Bitmap ScaleByHeight(Bitmap src, int targetH)
@@ -257,25 +527,21 @@ public sealed class AtelierHeroCanvas : Control
         int padX = S(30);
         int topY = S(12);
 
-        // Top-right controls: Version · Updates · Logs · ─ · ×
         _rcClose = new RectangleF(Width - S(42), topY, S(30), S(28));
         _rcMin = new RectangleF(_rcClose.Left - S(34), topY, S(30), S(28));
         _rcLogs = new RectangleF(_rcMin.Left - S(58), topY, S(48), S(28));
         _rcUpdates = new RectangleF(_rcLogs.Left - S(76), topY, S(68), S(28));
         _rcVersion = new RectangleF(_rcUpdates.Left - S(82), topY, S(74), S(28));
 
-        // Bottom dock (inspired directly by A25 Atelier Launcher)
         _dividerY = Height - S(112);
         int dockCenterY = Height - S(62);
 
-        // Bottom-left Account Pill + "+ New" + Status strip
         int pillH = S(52);
         int pillW = S(268);
         _rcAccountPill = new RectangleF(padX, dockCenterY - pillH / 2f, pillW, pillH);
         _rcNewAcc = new RectangleF(_rcAccountPill.Right + S(16), dockCenterY - S(14), S(68), S(28));
         _rcStatus = new RectangleF(padX, Height - S(27), S(460), S(20));
 
-        // Bottom-right Action Dock (A2: Menu + Settings + Server + Hero PLAY)
         int playW = S(214);
         int playH = S(54);
         _rcPlayBtn = new RectangleF(Width - padX - playW, dockCenterY - playH / 2f, playW, playH);
@@ -292,8 +558,8 @@ public sealed class AtelierHeroCanvas : Control
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        EnsureLayerCache();
         LayoutRegions();
+        EnsureLayerCache();
         InvalidateFrozenBackdrop();
     }
 
@@ -343,6 +609,7 @@ public sealed class AtelierHeroCanvas : Control
         _overlayMode = OverlayAnimMode.None;
         _overlayProgress = 1f;
         State.OverlayDimActive = false;
+        _frameSw.Restart();
         if (!IsDisposed && !_animTimer.Enabled)
             _animTimer.Start();
         Invalidate();
@@ -353,15 +620,21 @@ public sealed class AtelierHeroCanvas : Control
             ? "No overlay transitions recorded."
             : string.Join(Environment.NewLine, _animPerfHistory);
 
+    public string GetHeroFramePerfSummary()
+    {
+        if (_heroPaintMs.Count == 0)
+            return "hero-idle: frames=0";
+        return $"hero-idle: frames={_heroPaintMs.Count}, avgPaintMs={_heroPaintMs.Average():F2}, maxPaintMs={_heroPaintMs.Max():F2}";
+    }
+
     private void StartTransition(OverlayAnimMode mode, string label, Bitmap snap, Rectangle rect, float durationMs, Action? onComplete)
     {
-        // Cancel any previous in-flight transition cleanly without invoking stale callbacks
         _transitionTimer.Stop();
         _onTransitionDone = null;
         _overlaySnap?.Dispose();
 
-        EnsureLayerCache();
         LayoutRegions();
+        EnsureLayerCache();
         if (_frozenScene is null || _frozenScene.Size != ClientSize)
             CaptureFrozenScene();
 
@@ -412,6 +685,7 @@ public sealed class AtelierHeroCanvas : Control
                 _frozenScene = null;
                 _overlayMode = OverlayAnimMode.None;
                 State.OverlayDimActive = false;
+                _frameSw.Restart();
                 if (!_animTimer.Enabled) _animTimer.Start();
                 Invalidate();
             }
@@ -433,12 +707,16 @@ public sealed class AtelierHeroCanvas : Control
         var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.InterpolationMode = InterpolationMode.Bilinear;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            PaintHeroScene(g);
+            PaintHeroScene(g, recordPerf: false);
         }
         _frozenScene = bmp;
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _frameSw.Restart();
+        Invalidate();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -450,7 +728,9 @@ public sealed class AtelierHeroCanvas : Control
             _targetPy = Math.Clamp((e.Y / (float)Height - 0.5f) * 2f, -1f, 1f);
         }
 
-        var next = State.OverlayDimActive ? HeroHotspot.None : HitTest(e.Location);
+        var next = State.OverlayDimActive && _overlayMode is not (OverlayAnimMode.DrawerClosing or OverlayAnimMode.PopoverClosing)
+            ? HeroHotspot.None
+            : HitTest(e.Location);
         if (next != _hover)
         {
             _hover = next;
@@ -475,7 +755,12 @@ public sealed class AtelierHeroCanvas : Control
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
 
-        if (State.OverlayDimActive)
+        // Never swallow clicks during a closing overlay animation!
+        if (_overlayMode is OverlayAnimMode.DrawerClosing or OverlayAnimMode.PopoverClosing)
+        {
+            CancelOverlayImmediately();
+        }
+        else if (State.OverlayDimActive)
         {
             BackgroundClicked?.Invoke();
             return;
@@ -489,7 +774,6 @@ public sealed class AtelierHeroCanvas : Control
             return;
         }
 
-        // Drag frameless window by clicking empty background/title bar
         var form = FindForm();
         if (form is not null)
         {
@@ -514,6 +798,7 @@ public sealed class AtelierHeroCanvas : Control
 
     private HeroHotspot HitTest(Point pt)
     {
+        if (_rcPlayBtn.Width <= 0) LayoutRegions();
         if (_rcClose.Contains(pt)) return HeroHotspot.CloseButton;
         if (_rcMin.Contains(pt)) return HeroHotspot.MinButton;
         if (_rcLogs.Contains(pt)) return HeroHotspot.LogsLink;
@@ -531,13 +816,13 @@ public sealed class AtelierHeroCanvas : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        EnsureLayerCache();
         LayoutRegions();
-        if (_bgScaled is null) return;
+        EnsureLayerCache();
+        if (_bgBaked is null) return;
 
         var g = e.Graphics;
 
-        // Fast-path: pure bitmap blit during Drawer/Popover transitions and static open state!
+        // Fast-path: pure bitmap blit during Drawer/Popover transitions and static open state
         if (_overlayMode != OverlayAnimMode.None && _frozenScene is not null && _frozenScene.Size == ClientSize)
         {
             long t0 = Stopwatch.GetTimestamp();
@@ -554,8 +839,8 @@ public sealed class AtelierHeroCanvas : Control
             };
             if (dimAlpha > 0)
             {
-                using var dim = new SolidBrush(Color.FromArgb(dimAlpha, 8, 10, 18));
-                g.FillRectangle(dim, ClientRectangle);
+                _reusableBrush.Color = Color.FromArgb(dimAlpha, 8, 10, 18);
+                g.FillRectangle(_reusableBrush, ClientRectangle);
             }
 
             if (_overlaySnap is not null)
@@ -566,12 +851,14 @@ public sealed class AtelierHeroCanvas : Control
                         ? Width - (int)Math.Round(_overlayTargetRect.Width * ease)
                         : _overlayTargetRect.Left + (int)Math.Round(_overlayTargetRect.Width * ease);
 
-                    // Soft edge shadow along the sliding drawer's left edge
                     int shW = S(18);
                     if (x > 0 && x < Width)
                     {
                         var shRect = new Rectangle(x - shW, 0, shW, Height);
-                        using var shBr = new LinearGradientBrush(shRect, Color.FromArgb(0, 0, 0, 0), Color.FromArgb(135, 0, 0, 0), LinearGradientMode.Horizontal);
+                        using var shBr = AtelierPalette.CreateHorizontalGradient(
+                            shRect,
+                            Color.FromArgb(0, 0, 0, 0),
+                            Color.FromArgb(135, 0, 0, 0));
                         g.FillRectangle(shBr, shRect);
                     }
                     g.DrawImageUnscaled(_overlaySnap, x, 0);
@@ -586,17 +873,12 @@ public sealed class AtelierHeroCanvas : Control
                         : (int)Math.Round(S(10) * ease);
 
                     var dst = new Rectangle(_overlayTargetRect.Left, _overlayTargetRect.Top + offsetY, _overlaySnap.Width, _overlaySnap.Height);
-                    var cm = new ColorMatrix { Matrix33 = Math.Clamp(alpha, 0f, 1f) };
-                    using var ia = new ImageAttributes();
-                    ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
-                    g.DrawImage(_overlaySnap, dst, 0, 0, _overlaySnap.Width, _overlaySnap.Height, GraphicsUnit.Pixel, ia);
+                    SetFlaskAlpha(alpha);
+                    g.DrawImage(_overlaySnap, dst, 0, 0, _overlaySnap.Width, _overlaySnap.Height, GraphicsUnit.Pixel, _flaskIa);
                 }
             }
 
-            using (var framePen = new Pen(Color.FromArgb(90, 216, 168, 90), 1.2f))
-            {
-                g.DrawRectangle(framePen, 0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            }
+            g.DrawRectangle(_framePen, 0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
 
             if (_overlayMode is OverlayAnimMode.DrawerOpening or OverlayAnimMode.DrawerClosing or OverlayAnimMode.PopoverOpening or OverlayAnimMode.PopoverClosing)
             {
@@ -606,133 +888,107 @@ public sealed class AtelierHeroCanvas : Control
             return;
         }
 
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.InterpolationMode = InterpolationMode.Bilinear;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        PaintHeroScene(g, recordPerf: true);
 
-        PaintHeroScene(g);
-
-        // 15. Optional dim overlay when Drawer or Account Popover is open (fallback)
         if (State.OverlayDimActive)
         {
-            using var dim = new SolidBrush(Color.FromArgb(115, 8, 10, 18));
-            g.FillRectangle(dim, ClientRectangle);
-        }
-
-        // Subtle outer champagne-gold frame border for crisp frameless window definition
-        using (var framePen = new Pen(Color.FromArgb(90, 216, 168, 90), 1.2f))
-        {
-            g.DrawRectangle(framePen, 0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            g.FillRectangle(_dimBrush, ClientRectangle);
+            g.DrawRectangle(_framePen, 0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         }
     }
 
-    private void PaintHeroScene(Graphics g)
+    private void PaintHeroScene(Graphics g, bool recordPerf)
     {
-        if (_bgScaled is null) return;
+        if (_bgBaked is null || _staticChromeLayer is null) return;
+        long t0 = recordPerf ? Stopwatch.GetTimestamp() : 0;
 
-        // 1. Background with gentle breathing zoom & slight parallax
-        float breath = 1f + 0.011f * (float)Math.Sin(_elapsed * 0.35f);
-        float drawBgW = _bgScaled.Width * breath;
-        float drawBgH = _bgScaled.Height * breath;
-        float bgX = (Width - drawBgW) / 2f - _curPx * 5f;
-        float bgY = (Height - drawBgH) / 2f - _curPy * 3f;
-        g.DrawImage(_bgScaled, bgX, bgY, drawBgW, drawBgH);
+        // Fast integer-aligned opaque background blit (zero CPU resampling!)
+        g.CompositingQuality = CompositingQuality.HighSpeed;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.SmoothingMode = SmoothingMode.None;
+        g.CompositingMode = CompositingMode.SourceCopy;
 
-        // Soft warm daylight tint so right-side characters blend naturally
-        using (var warmWash = new LinearGradientBrush(ClientRectangle, Color.FromArgb(24, 25, 18, 42), Color.FromArgb(14, 18, 22, 38), LinearGradientMode.Horizontal))
+        if (State.LowCpuStaticMode)
         {
-            g.FillRectangle(warmWash, ClientRectangle);
+            g.DrawImageUnscaled(_bgBaked, 0, 0);
+            g.CompositingMode = CompositingMode.SourceOver;
+        }
+        else
+        {
+            int maxShiftX = Math.Max(0, (_bgBaked.Width - Width) / 2);
+            int maxShiftY = Math.Max(0, (_bgBaked.Height - Height) / 2);
+            int bgX = Math.Clamp(-maxShiftX - (int)Math.Round(_curPx * 5f), Width - _bgBaked.Width, 0);
+            int bgY = Math.Clamp(-maxShiftY - (int)Math.Round(_curPy * 3f), Height - _bgBaked.Height, 0);
+            g.DrawImageUnscaled(_bgBaked, bgX, bgY);
+
+            g.CompositingMode = CompositingMode.SourceOver;
+
+            // 2. Back fairy feathers
+            DrawCenteredLayer(g, _fairiesBackScaled, Width * 0.72f, Height * 0.44f, 0.25f, 4f, 0.65f, 0f);
+            DrawCenteredLayer(g, _fairiesFrontScaled, Width * 0.60f, Height * 0.54f, 0.30f, 4.8f, 0.60f, 3.1f);
+
+            // 3. Ethereal back heroines
+            DrawCenteredLayer(g, _goddessScaled, Width * 0.56f, Height * 0.305f, 0.36f, 3.6f, 0.85f, 0.7f);
+            DrawCenteredLayer(g, _roseScaled, Width * 0.875f, Height * 0.295f, 0.40f, 4.2f, 0.78f, 1.9f);
+
+            // 4. Mid protagonists
+            float maleBob = (float)Math.Sin(_elapsed * 0.95f + 0.4f) * 3.5f;
+            float maleCx = Width * 0.625f - _curPx * 8.0f;
+            float maleCy = Height * 0.455f - _curPy * 4.8f + maleBob;
+            DrawCenteredBitmap(g, _maleScaled, maleCx, maleCy);
+
+            float femaleBob = (float)Math.Sin(_elapsed * 1.05f + 1.4f) * 3.2f;
+            float femaleCx = Width * 0.788f - _curPx * 9.0f;
+            float femaleCy = Height * 0.545f - _curPy * 5.0f + femaleBob;
+            DrawCenteredBitmap(g, _femaleScaled, femaleCx, femaleCy);
+
+            // Pulsing alchemy flask glow using pre-baked radial sprite + reused ImageAttributes
+            if (_flaskGlowSprite is not null)
+            {
+                float pulse = 0.58f + 0.42f * (float)Math.Sin(_elapsed * 2.1f);
+                SetFlaskAlpha(pulse);
+                int fx = (int)Math.Round(Width * 0.688f - _curPx * 8.5f - _flaskGlowSprite.Width * 0.5f);
+                int fy = (int)Math.Round(Height * 0.515f - _curPy * 5f + maleBob - _flaskGlowSprite.Height * 0.5f);
+                g.DrawImage(_flaskGlowSprite, new Rectangle(fx, fy, _flaskGlowSprite.Width, _flaskGlowSprite.Height),
+                    0, 0, _flaskGlowSprite.Width, _flaskGlowSprite.Height, GraphicsUnit.Pixel, _flaskIa);
+            }
+
+            // 5. Floating butterflies & foreground duo
+            DrawCenteredLayer(g, _butterfliesScaled, Width * 0.72f, Height * 0.22f, 0.92f, 6.5f, 1.45f, 0.2f);
+            DrawCenteredLayer(g, _duoScaled, Width * 0.695f, Height * 0.755f, 0.86f, 4.0f, 0.90f, 2.5f);
+
+            // 6. Rising gold/aqua dust motes
+            DrawMotes(g);
+
+            // 7. Single pre-baked static chrome layer (scrims, logo glow, subtitle pill, divider, credit, outer border)
+            g.DrawImageUnscaled(_staticChromeLayer, 0, 0);
+
+            // 8. Official HD Season 2 Logo
+            if (_logoScaled is not null)
+            {
+                int lx = (int)Math.Round(S(34) - _curPx * 2.5f);
+                int ly = (int)Math.Round(S(42) - _curPy * 1.5f);
+                g.DrawImageUnscaled(_logoScaled, lx, ly);
+            }
         }
 
-        // 2. Back fairy feathers & ambient drifting petals (kept behind protagonists' faces!)
-        DrawCenteredLayer(g, _fairiesBackScaled, Width * 0.72f, Height * 0.44f, 0.25f, 4f, 0.65f, 0f);
-        DrawCenteredLayer(g, _fairiesFrontScaled, Width * 0.60f, Height * 0.54f, 0.30f, 4.8f, 0.60f, 3.1f);
+        // Enable AA only for crisp vector UI chrome
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
-        // 3. Ethereal back heroines (Goddess left-back, Rose right-back)
-        DrawCenteredLayer(g, _goddessScaled, Width * 0.56f, Height * 0.305f, 0.36f, 3.6f, 0.85f, 0.7f);
-        DrawCenteredLayer(g, _roseScaled, Width * 0.875f, Height * 0.295f, 0.40f, 4.2f, 0.78f, 1.9f);
+        if (State.ShowProgress)
+            DrawDividerProgress(g);
 
-        // 4. Mid protagonists — clearly separated like S2_Title_Screen.png so ALL 5 faces shine unobstructed!
-        float maleBob = (float)Math.Sin(_elapsed * 0.95f + 0.4f) * 3.5f;
-        float maleCx = Width * 0.625f - _curPx * 8.0f;
-        float maleCy = Height * 0.455f - _curPy * 4.8f + maleBob;
-        DrawCenteredBitmap(g, _maleScaled, maleCx, maleCy);
-
-        float femaleBob = (float)Math.Sin(_elapsed * 1.05f + 1.4f) * 3.2f;
-        float femaleCx = Width * 0.788f - _curPx * 9.0f;
-        float femaleCy = Height * 0.545f - _curPy * 5.0f + femaleBob;
-        DrawCenteredBitmap(g, _femaleScaled, femaleCx, femaleCy);
-
-        // Pulsing aqua-gold glow directly over the alchemy flask held between both protagonists
-        float pulse = 0.55f + 0.45f * (float)Math.Sin(_elapsed * 2.1f);
-        DrawSoftGlow(g, Width * 0.688f - _curPx * 8.5f, Height * 0.515f - _curPy * 5f + maleBob, Height * 0.135f,
-            Color.FromArgb((int)(88 + 52 * pulse), 130, 232, 255));
-
-        // 5. Floating butterflies between characters
-        DrawCenteredLayer(g, _butterfliesScaled, Width * 0.72f, Height * 0.22f, 0.92f, 6.5f, 1.45f, 0.2f);
-
-        // 6. Foreground Nelke & Sorel duo (matching S2_Title_Screen bottom-right placement)
-        DrawCenteredLayer(g, _duoScaled, Width * 0.695f, Height * 0.755f, 0.86f, 4.0f, 0.90f, 2.5f);
-
-        // 7. Rising alchemy gold/aqua dust motes
-        DrawMotes(g);
-
-        // 9. Atmospheric Top & Bottom Scrims (high contrast for UI, characters stay radiant!)
-        using (var topScrim = new LinearGradientBrush(new RectangleF(0, 0, Width, S(86)), Color.FromArgb(148, 12, 16, 28), Color.FromArgb(0, 12, 16, 28), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(topScrim, 0, 0, Width, S(86));
-        }
-        int botH = S(205);
-        using (var botScrim = new LinearGradientBrush(new RectangleF(0, Height - botH, Width, botH), Color.FromArgb(0, 14, 18, 30), Color.FromArgb(236, 12, 16, 28), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(botScrim, 0, Height - botH, Width, botH);
-        }
-
-        // Subtle left-side warm glow to cradle the official HD Logo
-        DrawSoftGlow(g, Width * 0.23f, Height * 0.26f, Width * 0.28f, Color.FromArgb(62, 255, 248, 224));
-
-        // 10. Official HD Atelier Online Season 2 Logo (top-left)
-        if (_logoScaled is not null)
-        {
-            float logoX = S(34) - _curPx * 2.5f;
-            float logoY = S(42) - _curPy * 1.5f;
-            g.DrawImage(_logoScaled, logoX, logoY, _logoScaled.Width, _logoScaled.Height);
-        }
-
-        // Subtle frosted capsule subtitle tag beneath logo for crisp readability
-        using (var subFont = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold))
-        using (var subBr = new SolidBrush(AtelierPalette.GoldLight))
-        using (var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        {
-            var tag = State.IsReleaseMode ? "OFFLINE EDITION  •  ZERO ROOT" : "OFFLINE EDITION  •  DEV WORKSPACE";
-            var sz = g.MeasureString(tag, subFont);
-            var tagRect = new RectangleF(S(46), S(42) + (_logoScaled?.Height ?? S(190)) + S(4), sz.Width + S(24), S(24));
-            using var tp = AtelierPalette.CreateRoundedRect(tagRect, tagRect.Height / 2f);
-            using var tBg = new SolidBrush(Color.FromArgb(182, 18, 22, 36));
-            using var tPen = new Pen(AtelierPalette.GoldBorder, 1f);
-            g.FillPath(tBg, tp);
-            g.DrawPath(tPen, tp);
-            g.DrawString(tag, subFont, subBr, tagRect, sfC);
-        }
-
-        // 11. Top-Right minimal floating nav (Version · Updates · Logs · ─ · ×)
         DrawTopBar(g);
-
-        // 12. A25 Champagne-Gold Hairline Divider (──── ◇ ────) + slim progress bar
-        DrawDivider(g);
-
-        // 13. Bottom-Left Account Pill + Blue Puni Mascot (M1) + "+ New" + single Status strip
         DrawAccountArea(g);
-
-        // 14. Bottom-Right Dock (A2: ☰ · ⚙ · Server · Hero PLAY)
         DrawActionDock(g);
 
-        // Bottom-right subtle credit line
-        using (var footFont = new Font(AtelierPalette.UiFamily, 7.8f, FontStyle.Regular))
-        using (var footBr = new SolidBrush(Color.FromArgb(150, 190, 200, 218)))
-        using (var sfR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+        if (recordPerf)
         {
-            g.DrawString("AO Offline v3.15.3  •  Assets © KOEI TECMO / NHN", footFont, footBr, new RectangleF(Width - S(360), Height - S(27), S(330), S(20)), sfR);
+            double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+            _heroPaintMs.Add(ms);
+            if (_heroPaintMs.Count > 120)
+                _heroPaintMs.RemoveAt(0);
         }
     }
 
@@ -748,7 +1004,7 @@ public sealed class AtelierHeroCanvas : Control
     private static void DrawCenteredBitmap(Graphics g, Bitmap? bmp, float cx, float cy)
     {
         if (bmp is null) return;
-        g.DrawImage(bmp, cx - bmp.Width / 2f, cy - bmp.Height / 2f, bmp.Width, bmp.Height);
+        g.DrawImageUnscaled(bmp, (int)Math.Round(cx - bmp.Width * 0.5f), (int)Math.Round(cy - bmp.Height * 0.5f));
     }
 
     private static void DrawSoftGlow(Graphics g, float cx, float cy, float radius, Color centerColor)
@@ -775,47 +1031,39 @@ public sealed class AtelierHeroCanvas : Control
             float twinkle = 0.55f + 0.45f * (float)Math.Sin(_elapsed * 2.2f + m.Phase * 2f);
             int alpha = Math.Clamp((int)(m.MaxAlpha * fadeEdge * twinkle * 255f), 0, 220);
             if (alpha <= 4) continue;
-            using var br = new SolidBrush(Color.FromArgb(alpha, m.Tint.R, m.Tint.G, m.Tint.B));
-            g.FillEllipse(br, sx - m.Radius, sy - m.Radius, m.Radius * 2f, m.Radius * 2f);
+            var tint = MoteTints[m.TintIndex];
+            _reusableBrush.Color = Color.FromArgb(alpha, tint.R, tint.G, tint.B);
+            g.FillEllipse(_reusableBrush, sx - m.Radius, sy - m.Radius, m.Radius * 2f, m.Radius * 2f);
         }
     }
 
     private void DrawTopBar(Graphics g)
     {
-        using var navFont = new Font(AtelierPalette.UiFamily, 9.1f, FontStyle.Regular);
-        using var verFont = new Font(AtelierPalette.UiFamily, 8.6f, State.HasNewUpdate ? FontStyle.Bold : FontStyle.Regular);
-        using var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-
-        // Version pill-less text (glows amber if newer version detected)
-        var verCol = State.HasNewUpdate
+        _reusableBrush.Color = State.HasNewUpdate
             ? AtelierPalette.GoldLight
             : (_hover == HeroHotspot.VersionTag ? AtelierPalette.Parchment : Color.FromArgb(200, 222, 228, 240));
-        using (var vb = new SolidBrush(verCol))
-        {
-            g.DrawString(State.HasNewUpdate ? $"● {State.VersionText}" : State.VersionText, verFont, vb, _rcVersion, sfC);
-        }
+        g.DrawString(State.HasNewUpdate ? $"● {State.VersionText}" : State.VersionText,
+            State.HasNewUpdate ? _verFontBold : _verFontRegular, _reusableBrush, _rcVersion, _sfCenter);
 
-        DrawTopLink(g, _rcUpdates, "Updates", HeroHotspot.UpdatesLink, navFont, sfC);
-        DrawTopLink(g, _rcLogs, "Logs", HeroHotspot.LogsLink, navFont, sfC);
+        DrawTopLink(g, _rcUpdates, "Updates", HeroHotspot.UpdatesLink);
+        DrawTopLink(g, _rcLogs, "Logs", HeroHotspot.LogsLink);
 
-        // Minimize (─)
         if (_hover == HeroHotspot.MinButton)
         {
-            using var hb = new SolidBrush(Color.FromArgb(65, 255, 255, 255));
+            _reusableBrush.Color = Color.FromArgb(65, 255, 255, 255);
             using var hp = AtelierPalette.CreateRoundedRect(_rcMin, 6f);
-            g.FillPath(hb, hp);
+            g.FillPath(_reusableBrush, hp);
         }
         using (var mp = new Pen(_hover == HeroHotspot.MinButton ? Color.White : Color.FromArgb(210, 240, 240, 245), 1.6f))
         {
             g.DrawLine(mp, _rcMin.X + S(9), _rcMin.Y + _rcMin.Height * 0.56f, _rcMin.Right - S(9), _rcMin.Y + _rcMin.Height * 0.56f);
         }
 
-        // Close (×)
         if (_hover == HeroHotspot.CloseButton)
         {
-            using var hb = new SolidBrush(Color.FromArgb(190, 200, 56, 62));
+            _reusableBrush.Color = Color.FromArgb(190, 200, 56, 62);
             using var hp = AtelierPalette.CreateRoundedRect(_rcClose, 6f);
-            g.FillPath(hb, hp);
+            g.FillPath(_reusableBrush, hp);
         }
         using (var xp = new Pen(_hover == HeroHotspot.CloseButton ? Color.White : Color.FromArgb(215, 240, 240, 245), 1.6f))
         {
@@ -825,12 +1073,11 @@ public sealed class AtelierHeroCanvas : Control
         }
     }
 
-    private void DrawTopLink(Graphics g, RectangleF rc, string label, HeroHotspot id, Font font, StringFormat sf)
+    private void DrawTopLink(Graphics g, RectangleF rc, string label, HeroHotspot id)
     {
         bool hov = _hover == id;
-        var col = hov ? AtelierPalette.GoldLight : Color.FromArgb(218, 240, 240, 246);
-        using var br = new SolidBrush(col);
-        g.DrawString(label, font, br, rc, sf);
+        _reusableBrush.Color = hov ? AtelierPalette.GoldLight : Color.FromArgb(218, 240, 240, 246);
+        g.DrawString(label, _navFont, _reusableBrush, rc, _sfCenter);
         if (hov)
         {
             using var pen = new Pen(AtelierPalette.GoldBright, 1f);
@@ -838,63 +1085,42 @@ public sealed class AtelierHeroCanvas : Control
         }
     }
 
-    private void DrawDivider(Graphics g)
+    private void DrawDividerProgress(Graphics g)
     {
         float left = S(30);
         float right = Width - S(30);
-        float midX = Width / 2f;
-        float d = S(5);
-
-        using (var linePenL = new LinearGradientBrush(new PointF(left, _dividerY), new PointF(midX, _dividerY), Color.FromArgb(10, 234, 199, 123), Color.FromArgb(190, 234, 199, 123)))
-        using (var penL = new Pen(linePenL, 1.1f))
+        float barH = S(3);
+        float trackW = right - left;
+        float fillW = trackW * (Math.Clamp(State.ProgressPercent, 0, 100) / 100f);
+        _reusableBrush.Color = Color.FromArgb(70, 255, 255, 255);
+        g.FillRectangle(_reusableBrush, left, _dividerY - barH / 2f, trackW, barH);
+        if (fillW > 2f)
         {
-            g.DrawLine(penL, left, _dividerY, midX - d * 1.6f, _dividerY);
-        }
-        using (var linePenR = new LinearGradientBrush(new PointF(midX, _dividerY), new PointF(right, _dividerY), Color.FromArgb(190, 234, 199, 123), Color.FromArgb(10, 234, 199, 123)))
-        using (var penR = new Pen(linePenR, 1.1f))
-        {
-            g.DrawLine(penR, midX + d * 1.6f, _dividerY, right, _dividerY);
-        }
-        using (var diaPen = new Pen(AtelierPalette.GoldLight, 1.3f))
-        using (var diaFill = new SolidBrush(Color.FromArgb(220, 20, 24, 38)))
-        {
-            PointF[] pts = [new(midX, _dividerY - d), new(midX + d, _dividerY), new(midX, _dividerY + d), new(midX - d, _dividerY)];
-            g.FillPolygon(diaFill, pts);
-            g.DrawPolygon(diaPen, pts);
-        }
-
-        // Slim animated champagne-gold progress bar riding directly over divider during imports/updates
-        if (State.ShowProgress)
-        {
-            float barH = S(3);
-            float trackW = right - left;
-            float fillW = trackW * (Math.Clamp(State.ProgressPercent, 0, 100) / 100f);
-            using var trackBr = new SolidBrush(Color.FromArgb(70, 255, 255, 255));
-            g.FillRectangle(trackBr, left, _dividerY - barH / 2f, trackW, barH);
-            if (fillW > 2f)
-            {
-                using var fillBr = new LinearGradientBrush(new RectangleF(left, _dividerY - barH, fillW, barH * 2), AtelierPalette.GoldDark, AtelierPalette.GoldLight, LinearGradientMode.Horizontal);
-                g.FillRectangle(fillBr, left, _dividerY - barH / 2f, fillW, barH);
-            }
+            using var fillBr = AtelierPalette.CreateHorizontalGradient(
+                new RectangleF(left, _dividerY - barH, fillW, barH * 2),
+                AtelierPalette.GoldDark,
+                AtelierPalette.GoldLight);
+            g.FillRectangle(fillBr, left, _dividerY - barH / 2f, fillW, barH);
         }
     }
 
     private void DrawAccountArea(Graphics g)
     {
-        // Account Pill frosted dark-glass frame
         bool hovPill = _hover == HeroHotspot.AccountPill;
         using (var path = AtelierPalette.CreateRoundedRect(_rcAccountPill, S(12)))
         {
-            using var bgBr = new SolidBrush(hovPill ? AtelierPalette.PillHoverBg : AtelierPalette.PillBg);
-            g.FillPath(bgBr, path);
+            _reusableBrush.Color = hovPill ? AtelierPalette.PillHoverBg : AtelierPalette.PillBg;
+            g.FillPath(_reusableBrush, path);
             using var bPen = new Pen(hovPill ? AtelierPalette.GoldBright : AtelierPalette.GoldBorder, hovPill ? 1.4f : 1.0f);
             g.DrawPath(bPen, path);
         }
 
-        // Circular monogram avatar
         float avSize = S(36);
         var avRect = new RectangleF(_rcAccountPill.X + S(10), _rcAccountPill.Y + (_rcAccountPill.Height - avSize) / 2f, avSize, avSize);
-        using (var avBr = new LinearGradientBrush(avRect, Color.FromArgb(235, 224, 236, 252), Color.FromArgb(235, 178, 200, 230), LinearGradientMode.Vertical))
+        using (var avBr = AtelierPalette.CreateVerticalGradient(
+            avRect,
+            Color.FromArgb(235, 224, 236, 252),
+            Color.FromArgb(235, 178, 200, 230)))
         {
             g.FillEllipse(avBr, avRect);
         }
@@ -902,137 +1128,118 @@ public sealed class AtelierHeroCanvas : Control
         {
             g.DrawEllipse(avPen, avRect);
         }
-        using (var avFont = new Font(AtelierPalette.SerifFamily, 12.5f, FontStyle.Bold))
-        using (var avFg = new SolidBrush(Color.FromArgb(30, 38, 56)))
-        using (var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        {
-            g.DrawString(State.AccountInitial, avFont, avFg, avRect, sfC);
-        }
+        _reusableBrush.Color = Color.FromArgb(30, 38, 56);
+        g.DrawString(State.AccountInitial, _avFont, _reusableBrush, avRect, _sfCenter);
 
-        // "PLAYING AS" micro-label + bold underlined name + chevron
         float tx = avRect.Right + S(11);
         float tw = _rcAccountPill.Right - tx - S(26);
-        using (var microFont = new Font(AtelierPalette.UiFamily, 7.1f, FontStyle.Bold))
-        using (var microBr = new SolidBrush(Color.FromArgb(175, 210, 216, 232)))
-        {
-            g.DrawString("PLAYING AS", microFont, microBr, tx, _rcAccountPill.Y + S(9));
-        }
-        using (var nameFont = new Font(AtelierPalette.UiFamily, 10.2f, FontStyle.Bold | FontStyle.Underline))
-        using (var nameBr = new SolidBrush(AtelierPalette.Parchment))
-        using (var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        {
-            g.DrawString(State.AccountLabel, nameFont, nameBr, new RectangleF(tx, _rcAccountPill.Y + S(21), tw, S(22)), sfL);
-        }
-        // Small dropdown triangle chevron
+        _reusableBrush.Color = Color.FromArgb(175, 210, 216, 232);
+        g.DrawString("PLAYING AS", _microFont, _reusableBrush, tx, _rcAccountPill.Y + S(9));
+        _reusableBrush.Color = AtelierPalette.Parchment;
+        g.DrawString(State.AccountLabel, _nameFont, _reusableBrush, new RectangleF(tx, _rcAccountPill.Y + S(21), tw, S(22)), _sfNearEllipsis);
+
         float chevX = _rcAccountPill.Right - S(18);
         float chevY = _rcAccountPill.Y + _rcAccountPill.Height / 2f;
-        using (var chBr = new SolidBrush(hovPill ? AtelierPalette.GoldLight : AtelierPalette.Mist))
-        {
-            g.FillPolygon(chBr, [new PointF(chevX - S(4), chevY - S(2)), new PointF(chevX + S(4), chevY - S(2)), new PointF(chevX, chevY + S(3))]);
-        }
+        _chevPts[0] = new PointF(chevX - S(4), chevY - S(2));
+        _chevPts[1] = new PointF(chevX + S(4), chevY - S(2));
+        _chevPts[2] = new PointF(chevX, chevY + S(3));
+        _reusableBrush.Color = hovPill ? AtelierPalette.GoldLight : AtelierPalette.Mist;
+        g.FillPolygon(_reusableBrush, _chevPts);
 
-        // Cute Blue Puni Mascot (M1) perched gently on top-right edge of Account Pill!
+        // Cute Blue Puni Mascot perched gently on Account Pill
         if (_puniScaled is not null)
         {
-            float bob = (float)Math.Abs(Math.Sin(_elapsed * 2.15f)) * -S(5);
-            float px = _rcAccountPill.Right - _puniScaled.Width - S(26);
-            float py = _rcAccountPill.Top - _puniScaled.Height + S(12) + bob;
-            // Tiny contact shadow on top rim of Account Pill
-            using var shBr = new SolidBrush(Color.FromArgb((int)(85 + bob * 4), 0, 0, 0));
-            g.FillEllipse(shBr, px + S(6), _rcAccountPill.Top - S(2), _puniScaled.Width - S(12), S(6));
-            g.DrawImage(_puniScaled, px, py, _puniScaled.Width, _puniScaled.Height);
+            float bob = State.LowCpuStaticMode ? 0f : (float)Math.Abs(Math.Sin(_elapsed * 2.15f)) * -S(5);
+            int px = (int)Math.Round(_rcAccountPill.Right - _puniScaled.Width - S(26));
+            int py = (int)Math.Round(_rcAccountPill.Top - _puniScaled.Height + S(12) + bob);
+            _reusableBrush.Color = Color.FromArgb((int)(85 + bob * 4), 0, 0, 0);
+            g.FillEllipse(_reusableBrush, px + S(6), _rcAccountPill.Top - S(2), _puniScaled.Width - S(12), S(6));
+            g.DrawImageUnscaled(_puniScaled, px, py);
         }
 
-        // "+ New" underlined action right beside pill (matching A25!)
         bool hovNew = _hover == HeroHotspot.NewAccountLink;
-        using (var newFont = new Font(AtelierPalette.UiFamily, 9.2f, hovNew ? FontStyle.Bold | FontStyle.Underline : FontStyle.Underline))
-        using (var newBr = new SolidBrush(hovNew ? AtelierPalette.GoldLight : AtelierPalette.Parchment))
-        using (var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
-        {
-            g.DrawString("+ New", newFont, newBr, _rcNewAcc, sfL);
-        }
+        _reusableBrush.Color = hovNew ? AtelierPalette.GoldLight : AtelierPalette.Parchment;
+        g.DrawString("+ New", hovNew ? _newFontBold : _newFontRegular, _reusableBrush, _rcNewAcc, _sfNear);
 
-        // Single clean bottom-left status strip
         float dotD = S(7);
         float dotY = _rcStatus.Y + (_rcStatus.Height - dotD) / 2f;
-        using (var dotBr = new SolidBrush(State.StatusDotColor))
-        {
-            g.FillEllipse(dotBr, _rcStatus.X, dotY, dotD, dotD);
-        }
-        using (var stFont = new Font(AtelierPalette.UiFamily, 8.2f, _hover == HeroHotspot.StatusStrip ? FontStyle.Bold : FontStyle.Regular))
-        using (var stBr = new SolidBrush(_hover == HeroHotspot.StatusStrip ? AtelierPalette.GoldLight : Color.FromArgb(215, 224, 232, 245)))
-        using (var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-        {
-            g.DrawString(State.StatusText, stFont, stBr, new RectangleF(_rcStatus.X + S(13), _rcStatus.Y, _rcStatus.Width - S(13), _rcStatus.Height), sfL);
-        }
+        _reusableBrush.Color = State.Busy ? AtelierPalette.Amber : State.StatusDotColor;
+        g.FillEllipse(_reusableBrush, _rcStatus.X, dotY, dotD, dotD);
+        _reusableBrush.Color = _hover == HeroHotspot.StatusStrip ? AtelierPalette.GoldLight : Color.FromArgb(215, 224, 232, 245);
+        g.DrawString(State.StatusText, _hover == HeroHotspot.StatusStrip ? _stFontBold : _stFontRegular, _reusableBrush,
+            new RectangleF(_rcStatus.X + S(13), _rcStatus.Y, _rcStatus.Width - S(13), _rcStatus.Height), _sfNearEllipsis);
     }
 
     private void DrawActionDock(Graphics g)
     {
-        // 1. Circular Hamburger Menu Button (☰)
         DrawGlassCircleButton(g, _rcMenuBtn, _hover == HeroHotspot.MenuButton, AtelierButtonIcon.Menu, 0f);
-
-        // 2. Circular Settings Gear Button (⚙) with smooth hover spin
         DrawGlassCircleButton(g, _rcSettingsBtn, _hover == HeroHotspot.SettingsButton, AtelierButtonIcon.Settings, _gearAngle);
 
-        // 3. Separate Server Toggle Pill (A2: Start/Stop Server cleanly)
-        bool srvHov = _hover == HeroHotspot.ServerButton;
-        bool srvPress = _pressed == HeroHotspot.ServerButton;
+        bool busy = State.Busy;
+
+        // Server Toggle Pill
+        bool srvHov = !busy && _hover == HeroHotspot.ServerButton;
+        bool srvPress = !busy && _pressed == HeroHotspot.ServerButton;
         var srvRect = srvPress ? new RectangleF(_rcServerBtn.X, _rcServerBtn.Y + 1.5f, _rcServerBtn.Width, _rcServerBtn.Height) : _rcServerBtn;
         using (var path = AtelierPalette.CreateRoundedRect(srvRect, srvRect.Height / 2f))
         {
             var top = State.ServerRunning ? AtelierPalette.CrimsonTop : AtelierPalette.EmeraldTop;
             var bot = State.ServerRunning ? AtelierPalette.CrimsonBot : AtelierPalette.EmeraldBot;
-            if (srvHov)
+            if (busy)
+            {
+                top = Color.FromArgb(145, top.R, top.G, top.B);
+                bot = Color.FromArgb(155, bot.R, bot.G, bot.B);
+            }
+            else if (srvHov)
             {
                 top = Color.FromArgb(top.A, Math.Min(255, top.R + 22), Math.Min(255, top.G + 22), Math.Min(255, top.B + 22));
             }
-            using var br = new LinearGradientBrush(srvRect, top, bot, LinearGradientMode.Vertical);
+            using var br = AtelierPalette.CreateVerticalGradient(srvRect, top, bot);
             g.FillPath(br, path);
             using var pen = new Pen(srvHov ? AtelierPalette.GoldLight : (State.ServerRunning ? Color.FromArgb(165, 250, 145, 155) : Color.FromArgb(155, 118, 224, 178)), srvHov ? 1.5f : 1.1f);
             g.DrawPath(pen, path);
         }
         float sIcon = S(13);
         var sIconRect = new RectangleF(srvRect.X + S(16), srvRect.Y + (srvRect.Height - sIcon) / 2f, sIcon, sIcon);
-        AtelierButton.DrawVectorIcon(g, State.ServerRunning ? AtelierButtonIcon.Stop : AtelierButtonIcon.Play, sIconRect, AtelierPalette.Parchment);
-        using (var srvFont = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold))
-        using (var srvBr = new SolidBrush(AtelierPalette.Parchment))
-        using (var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
-        {
-            g.DrawString(State.ServerRunning ? "Stop Srv" : "Server", srvFont, srvBr, new RectangleF(sIconRect.Right + S(6), srvRect.Y, srvRect.Right - sIconRect.Right - S(12), srvRect.Height), sfL);
-        }
+        var srvFg = busy ? Color.FromArgb(170, AtelierPalette.Parchment.R, AtelierPalette.Parchment.G, AtelierPalette.Parchment.B) : AtelierPalette.Parchment;
+        AtelierButton.DrawVectorIcon(g, State.ServerRunning ? AtelierButtonIcon.Stop : AtelierButtonIcon.Play, sIconRect, srvFg);
+        _reusableBrush.Color = srvFg;
+        g.DrawString(State.ServerRunning ? "Stop Srv" : "Server", _srvFont, _reusableBrush,
+            new RectangleF(sIconRect.Right + S(6), srvRect.Y, srvRect.Right - sIconRect.Right - S(12), srvRect.Height), _sfNear);
 
-        // 4. Hero Champagne-Gold PLAY Button (A2: Launch Game / Import Bundles / Stop Game)
-        bool playHov = _hover == HeroHotspot.PlayHeroButton;
-        bool playPress = _pressed == HeroHotspot.PlayHeroButton;
+        // Hero Champagne-Gold PLAY / BUNDLES / STOP / Busy Button
+        bool playHov = !busy && _hover == HeroHotspot.PlayHeroButton;
+        bool playPress = !busy && _pressed == HeroHotspot.PlayHeroButton;
         bool isMissingBundles = State.IsReleaseMode && !State.BundlesReady;
         bool isStopGame = State.GameRunning;
 
         var pRect = playPress ? new RectangleF(_rcPlayBtn.X, _rcPlayBtn.Y + 1.5f, _rcPlayBtn.Width, _rcPlayBtn.Height) : _rcPlayBtn;
-        float lift = _playHoverT * 1.8f;
+        float lift = busy ? 0f : _playHoverT * 1.8f;
         pRect = new RectangleF(pRect.X - lift, pRect.Y - lift * 0.6f, pRect.Width + lift * 2f, pRect.Height + lift * 1.2f);
 
-        // Outer golden glow
-        if (_playHoverT > 0.02f || (!isStopGame && !isMissingBundles))
+        if (!busy && (_playHoverT > 0.02f || (!isStopGame && !isMissingBundles)))
         {
             var glowColor = isStopGame ? Color.FromArgb((int)(45 + 65 * _playHoverT), 235, 92, 102) : Color.FromArgb((int)(45 + 85 * _playHoverT), 244, 210, 128);
             var glowRect = RectangleF.Inflate(pRect, S(6), S(5));
             using var gPath = AtelierPalette.CreateRoundedRect(glowRect, glowRect.Height / 2f);
-            using var gBr = new SolidBrush(glowColor);
-            g.FillPath(gBr, gPath);
+            _reusableBrush.Color = glowColor;
+            g.FillPath(_reusableBrush, gPath);
         }
 
         using (var path = AtelierPalette.CreateRoundedRect(pRect, pRect.Height / 2f))
         {
-            Color cTop = isStopGame ? Color.FromArgb(245, 198, 68, 74) : AtelierPalette.GoldLight;
-            Color cBot = isStopGame ? Color.FromArgb(250, 134, 34, 42) : AtelierPalette.GoldDark;
-            using (var br = new LinearGradientBrush(pRect, cTop, cBot, LinearGradientMode.Vertical))
+            Color cTop = busy
+                ? Color.FromArgb(190, 168, 152, 118)
+                : (isStopGame ? Color.FromArgb(245, 198, 68, 74) : AtelierPalette.GoldLight);
+            Color cBot = busy
+                ? Color.FromArgb(205, 118, 96, 60)
+                : (isStopGame ? Color.FromArgb(250, 134, 34, 42) : AtelierPalette.GoldDark);
+            using (var br = AtelierPalette.CreateVerticalGradient(pRect, cTop, cBot))
             {
                 g.FillPath(br, path);
             }
 
-            // Diagonal shimmering light sweep across Gold PLAY button
-            if (!isStopGame && !State.AnimationsPaused)
+            if (!busy && !isStopGame && !State.AnimationsPaused)
             {
                 float cycle = _elapsed % 4.6f;
                 if (cycle < 1.35f)
@@ -1041,47 +1248,42 @@ public sealed class AtelierHeroCanvas : Control
                     float sheenX = pRect.X - pRect.Width * 0.35f + (pRect.Width * 1.7f) * t;
                     var oldClip = g.Clip;
                     g.SetClip(path, CombineMode.Intersect);
-                    PointF[] band = [
-                        new(sheenX, pRect.Top),
-                        new(sheenX + S(40), pRect.Top),
-                        new(sheenX + S(12), pRect.Bottom),
-                        new(sheenX - S(28), pRect.Bottom)
-                    ];
-                    using (var sheenBr = new LinearGradientBrush(new PointF(sheenX - S(28), pRect.Top), new PointF(sheenX + S(40), pRect.Top), Color.FromArgb(0, 255, 255, 255), Color.FromArgb(95, 255, 255, 255)))
+                    _sheenBand[0] = new PointF(sheenX, pRect.Top);
+                    _sheenBand[1] = new PointF(sheenX + S(40), pRect.Top);
+                    _sheenBand[2] = new PointF(sheenX + S(12), pRect.Bottom);
+                    _sheenBand[3] = new PointF(sheenX - S(28), pRect.Bottom);
+                    using (var sheenBr = AtelierPalette.CreateHorizontalGradient(
+                        new RectangleF(sheenX - S(28), pRect.Top, S(68), pRect.Height),
+                        Color.FromArgb(0, 255, 255, 255),
+                        Color.FromArgb(95, 255, 255, 255)))
                     {
-                        g.FillPolygon(sheenBr, band);
+                        g.FillPolygon(sheenBr, _sheenBand);
                     }
                     g.Clip = oldClip;
                 }
             }
 
-            // Crisp inner highlight & border
             var inner = RectangleF.Inflate(pRect, -1.6f, -1.6f);
             using (var ip = AtelierPalette.CreateRoundedRect(inner, Math.Max(4f, inner.Height / 2f)))
-            using (var iPen = new Pen(Color.FromArgb(145, 255, 250, 232), 1f))
+            using (var iPen = new Pen(Color.FromArgb(busy ? 85 : 145, 255, 250, 232), 1f))
             {
                 g.DrawPath(iPen, ip);
             }
-            using var pen = new Pen(isStopGame ? Color.FromArgb(220, 255, 190, 195) : Color.FromArgb(235, 255, 245, 212), playHov ? 1.8f : 1.3f);
+            using var pen = new Pen(isStopGame && !busy ? Color.FromArgb(220, 255, 190, 195) : Color.FromArgb(busy ? 150 : 235, 255, 245, 212), playHov ? 1.8f : 1.3f);
             g.DrawPath(pen, path);
         }
 
-        string label = isStopGame ? "■  STOP" : (isMissingBundles ? "✦  BUNDLES  ✦" : "✦  P L A Y  ✦");
-        float fontSize = isMissingBundles ? 12.2f : 15f;
-        using (var pf = new Font(AtelierPalette.SerifFamily, fontSize, FontStyle.Bold))
-        using (var pBr = new SolidBrush(isStopGame ? AtelierPalette.Parchment : AtelierPalette.InkDark))
-        using (var sfC = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-        {
-            g.DrawString(label, pf, pBr, pRect, sfC);
-        }
+        string label = busy
+            ? (!string.IsNullOrWhiteSpace(State.BusyLabel) ? State.BusyLabel : "Working...")
+            : (isStopGame ? "■  STOP" : (isMissingBundles ? "✦  BUNDLES  ✦" : "✦  P L A Y  ✦"));
+        _reusableBrush.Color = (!busy && isStopGame) ? AtelierPalette.Parchment : AtelierPalette.InkDark;
+        g.DrawString(label, (busy || isMissingBundles) ? _playFontBundles : _playFont, _reusableBrush, pRect, _sfCenter);
     }
 
     private void DrawGlassCircleButton(Graphics g, RectangleF rc, bool hovered, AtelierButtonIcon icon, float rotateDeg)
     {
-        using (var bg = new SolidBrush(hovered ? AtelierPalette.PillHoverBg : AtelierPalette.PillBg))
-        {
-            g.FillEllipse(bg, rc);
-        }
+        _reusableBrush.Color = hovered ? AtelierPalette.PillHoverBg : AtelierPalette.PillBg;
+        g.FillEllipse(_reusableBrush, rc);
         using (var pen = new Pen(hovered ? AtelierPalette.GoldLight : AtelierPalette.GoldBorder, hovered ? 1.5f : 1.1f))
         {
             g.DrawEllipse(pen, rc);
@@ -1105,7 +1307,9 @@ public sealed class AtelierHeroCanvas : Control
 
     private void DisposeLayerCache()
     {
-        _bgScaled?.Dispose(); _bgScaled = null;
+        _bgBaked?.Dispose(); _bgBaked = null;
+        _staticChromeLayer?.Dispose(); _staticChromeLayer = null;
+        _flaskGlowSprite?.Dispose(); _flaskGlowSprite = null;
         _logoScaled?.Dispose(); _logoScaled = null;
         _goddessScaled?.Dispose(); _goddessScaled = null;
         _roseScaled?.Dispose(); _roseScaled = null;
@@ -1129,6 +1333,30 @@ public sealed class AtelierHeroCanvas : Control
             _overlaySnap?.Dispose();
             _frozenScene?.Dispose();
             DisposeLayerCache();
+
+            _navFont.Dispose();
+            _verFontRegular.Dispose();
+            _verFontBold.Dispose();
+            _subFont.Dispose();
+            _footFont.Dispose();
+            _avFont.Dispose();
+            _microFont.Dispose();
+            _nameFont.Dispose();
+            _newFontRegular.Dispose();
+            _newFontBold.Dispose();
+            _stFontRegular.Dispose();
+            _stFontBold.Dispose();
+            _srvFont.Dispose();
+            _playFont.Dispose();
+            _playFontBundles.Dispose();
+            _sfCenter.Dispose();
+            _sfNear.Dispose();
+            _sfNearEllipsis.Dispose();
+            _sfFar.Dispose();
+            _reusableBrush.Dispose();
+            _dimBrush.Dispose();
+            _framePen.Dispose();
+            _flaskIa.Dispose();
         }
         base.Dispose(disposing);
     }
