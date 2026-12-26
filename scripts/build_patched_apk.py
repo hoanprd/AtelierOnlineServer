@@ -91,7 +91,7 @@ def resolve_og_apk_path(cli_apk: str | None) -> Path:
     if env_apk and Path(env_apk).exists():
         return Path(env_apk)
 
-    local_cfg = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+    local_cfg = REPO_ROOT / "src" / "AOOfflineServer" / "appsettings.Local.json"
     if local_cfg.exists():
         try:
             data = json.loads(local_cfg.read_text(encoding="utf-8-sig"))
@@ -259,6 +259,8 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
     sl_map: dict[int, str] = {}
     lbl_map: dict[str, dict[int, str]] = {}
     du_map: dict[str, dict[int, dict[int, str]]] = {}
+    tips_loading: dict[int, dict[str, str]] = {}
+    tips_battle: dict[int, dict[str, str]] = {}
 
     raw_csv = loc_csv_path.read_text(encoding="utf-8-sig")
     reader = csv.reader(io.StringIO(raw_csv))
@@ -267,10 +269,24 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
         if len(row) < 3 or not row[0]:
             continue
         id_t = row[0].strip()
-        if not id_t.startswith("APK_"):
-            continue
         en_val = unesc(row[2])
         if not en_val:
+            continue
+        if id_t.startswith("MST_tips_BATTLE_"):
+            rest = id_t[len("MST_tips_BATTLE_"):]
+            if "_" in rest:
+                tid_s, field = rest.split("_", 1)
+                if tid_s.isdigit() and field in ("sContent", "sTitle"):
+                    tips_battle.setdefault(int(tid_s), {})[field] = en_val
+            continue
+        if id_t.startswith("MST_tips_"):
+            rest = id_t[len("MST_tips_"):]
+            if "_" in rest:
+                tid_s, field = rest.split("_", 1)
+                if tid_s.isdigit() and field in ("sContent", "sTitle"):
+                    tips_loading.setdefault(int(tid_s), {})[field] = en_val
+            continue
+        if not id_t.startswith("APK_"):
             continue
         if id_t.startswith("APK_SL_"):
             sl_map[int(id_t[len("APK_SL_"):])] = en_val
@@ -284,7 +300,7 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
             base, pid_s = base_pid.rsplit("_", 1)
             du_map.setdefault(base, {}).setdefault(int(pid_s), {})[int(si_s)] = en_val
 
-    print(f"[EN-APK] Loaded APK translations: SL={len(sl_map)}, UILabel files={len(lbl_map)}, DataUnit files={len(du_map)}")
+    print(f"[EN-APK] Loaded APK translations: SL={len(sl_map)}, UILabel files={len(lbl_map)}, DataUnit files={len(du_map)}, Tips loading={len(tips_loading)} battle={len(tips_battle)}")
 
     # 1) Patch global-metadata.dat (relocate ONLY stringLiteralData to 4-byte aligned EOF)
     gm_path = decoded_apk_dir / "assets" / "bin" / "Data" / "Managed" / "Metadata" / "global-metadata.dat"
@@ -352,11 +368,45 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
             i += 4
         return out
 
+    def pack_lps(text: str) -> bytes:
+        enc = text.encode("utf-8")
+        pad = (len(enc) + 3) & ~3
+        return struct.pack("<i", len(enc)) + enc + (b"\x00" * (pad - len(enc)))
+
+    def has_cjk_local(s: str) -> bool:
+        return any(("\u3040" <= c <= "\u30ff") or ("\u4e00" <= c <= "\u9fff") for c in s)
+
+    def parse_tips_raw(raw: bytes) -> tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]]:
+        mname_ln = struct.unpack_from("<i", raw, 28)[0]
+        off = 32 + ((mname_ln + 3) & ~3)
+        lists: list[list[tuple[int, str, str]]] = []
+        for _ in range(2):
+            cnt = struct.unpack_from("<i", raw, off)[0]
+            off += 4
+            entries: list[tuple[int, str, str]] = []
+            for _j in range(cnt):
+                iid = struct.unpack_from("<i", raw, off)[0]
+                off += 4
+                l1 = struct.unpack_from("<i", raw, off)[0]
+                off += 4
+                sc = raw[off : off + l1].decode("utf-8")
+                off += (l1 + 3) & ~3
+                l2 = struct.unpack_from("<i", raw, off)[0]
+                off += 4
+                st = raw[off : off + l2].decode("utf-8")
+                off += (l2 + 3) & ~3
+                entries.append((iid, sc, st))
+            lists.append(entries)
+        if off != len(raw):
+            raise RuntimeError(f"Embedded tips parse length mismatch: consumed={off}, total={len(raw)}")
+        return lists[0], lists[1]
+
     bin_dir = decoded_apk_dir / "assets" / "bin" / "Data"
-    all_bases = sorted(set(lbl_map.keys()) | set(du_map.keys()))
+    all_bases = sorted(set(lbl_map.keys()) | set(du_map.keys()) | ({"sharedassets0.assets"} if (tips_loading or tips_battle) else set()))
     patched_files = 0
     patched_lbls = 0
     patched_dus = 0
+    tips_patched_counts: tuple[int, int] | None = None
 
     for base in all_bases:
         single_p = bin_dir / base
@@ -380,6 +430,40 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
             if o.type.name != "MonoBehaviour":
                 continue
             pid = o.path_id
+            if base == "sharedassets0.assets" and pid == 18985 and (tips_loading or tips_battle):
+                r = o.get_raw_data()
+                if len(r) >= 40:
+                    mname_ln = struct.unpack_from("<i", r, 28)[0]
+                    if 0 < mname_ln <= 32 and 32 + mname_ln <= len(r) and r[32 : 32 + mname_ln] == b"tips":
+                        loading_rows, battle_rows = parse_tips_raw(r)
+                        header_end = 32 + ((mname_ln + 3) & ~3)
+                        out_buf = bytearray(r[:header_end])
+                        out_buf.extend(struct.pack("<i", len(loading_rows)))
+                        l_rep = 0
+                        for iid, sc, st in loading_rows:
+                            rep = tips_loading.get(iid, {})
+                            n_sc = rep.get("sContent", sc)
+                            n_st = rep.get("sTitle", st)
+                            if n_sc != sc or n_st != st:
+                                l_rep += 1
+                            out_buf.extend(struct.pack("<i", iid))
+                            out_buf.extend(pack_lps(n_sc))
+                            out_buf.extend(pack_lps(n_st))
+                        out_buf.extend(struct.pack("<i", len(battle_rows)))
+                        b_rep = 0
+                        for iid, sc, st in battle_rows:
+                            rep = tips_battle.get(iid, {})
+                            n_sc = rep.get("sContent", sc)
+                            n_st = rep.get("sTitle", st)
+                            if n_sc != sc or n_st != st:
+                                b_rep += 1
+                            out_buf.extend(struct.pack("<i", iid))
+                            out_buf.extend(pack_lps(n_sc))
+                            out_buf.extend(pack_lps(n_st))
+                        o.set_raw_data(bytes(out_buf))
+                        tips_patched_counts = (l_rep, b_rep)
+                        file_changed = True
+                        continue
             if pid in l_edits:
                 r = o.get_raw_data()
                 if len(r) >= 212:
@@ -413,6 +497,22 @@ def apply_en_apk_localization(decoded_apk_dir: Path, loc_csv_path: Path) -> None
         chk_env = UnityPy.load(saved)
         if len(chk_env.objects) != orig_obj_count:
             raise RuntimeError(f"Object count changed in {base}: {orig_obj_count} -> {len(chk_env.objects)}")
+        if base == "sharedassets0.assets" and tips_patched_counts is not None:
+            tips_checked = False
+            for co in chk_env.objects:
+                if co.type.name == "MonoBehaviour" and co.path_id == 18985:
+                    l_chk, b_chk = parse_tips_raw(co.get_raw_data())
+                    l_cjk = [iid for iid, sc, st in l_chk if has_cjk_local(sc) or has_cjk_local(st)]
+                    b_cjk = [iid for iid, sc, st in b_chk if has_cjk_local(sc) or has_cjk_local(st)]
+                    if len(l_chk) != 39 or len(b_chk) != 3 or l_cjk or b_cjk:
+                        raise RuntimeError(
+                            f"Embedded tips readback verify failed: loading={len(l_chk)} (cjk={l_cjk[:3]}), battle={len(b_chk)} (cjk={b_cjk[:3]})"
+                        )
+                    tips_checked = True
+                    break
+            if not tips_checked:
+                raise RuntimeError("Embedded tips pid=18985 missing after sharedassets0.assets save!")
+            print(f"[EN-APK] Embedded cold-start tips (sharedassets0 pid=18985) patched OK: loading={tips_patched_counts[0]}/39, battle={tips_patched_counts[1]}/3 (0 CJK)")
 
         if is_split:
             for old_p in split_parts:

@@ -4,16 +4,16 @@ Repacks missing Atelier Online JP v3.15.3 UnityFS (LZ4) AssetBundles needed for 
 complete Tutorial (Parts 1-7) & Chapter 1 experience into CustomBundles/, WITHOUT
 modifying the original files/Caches directory.
 
-Sources (read-only):
-  - Templates: E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches
-  - ADV JSONs: E:\PostGitHub\atelier_online_data_unpack\public\jp\export\adv\*.json
-  - SpawnList: E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt
-  - Textures : E:\PostGitHub\AO\Assets\Resources\tutorial\**\*.png (+ banner_gacha_tutorial_l.png)
-  - Manifest : scratch version_list.json (or passed path)
+Sources (resolved portably via scripts/_ao_paths.py — CLI, AO_* env vars, or appsettings.Local.json):
+  - Templates: <JpDataRoot>/jp.nhnpa.SJAO/files/Caches
+  - ADV JSONs: <UnpackRoot>/public/jp/export/adv/*.json
+  - SpawnList: <UnpackRoot>/public/jp/export/SpawnList/SpawnList_99_001.txt
+  - Textures : <RebuildRoot>/Assets/Resources/tutorial/**/*.png (+ banner_gacha_tutorial_l.png)
+  - Manifest : CustomBundles/version_list_base.json (or passed path)
 
 Outputs:
-  - E:\PostGitHub\AOPrivateServer\CustomBundles\<md5(relPath + ".dat")>
-  - E:\PostGitHub\AOPrivateServer\CustomBundles\custom_manifest.json
+  - <RepoRoot>/CustomBundles/<md5(relPath + ".dat")>
+  - <RepoRoot>/CustomBundles/custom_manifest.json
 """
 
 from __future__ import annotations
@@ -41,25 +41,37 @@ from UnityPy.helpers.TypeTreeHelper import TypeTreeNode, write_typetree
 from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
 
 
-DEFAULT_CACHE_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches")
-DEFAULT_ADV_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\adv")
-DEFAULT_ADV_EN_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\en\export\adv")
-DEFAULT_ADV_TW_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\tw\export\adv")
-DEFAULT_MUSICS_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\musics")
-DEFAULT_VOICES_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\audios\voices")
-DEFAULT_MASTER_QUEST_JSON = DEFAULT_ADV_DIR.parent / "master" / "quest.json"
-DEFAULT_SPAWN_99 = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\SpawnList\SpawnList_99_001.txt")
-DEFAULT_TUTORIAL_IMG_DIR = Path(r"E:\PostGitHub\AO\Assets\Resources\tutorial")
-DEFAULT_BG_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\bg_texture")
-DEFAULT_STILL_TEXTURE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\still_texture")
-DEFAULT_FIELD_TITLE_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\field_title\Texture2D")
-DEFAULT_MAP_TOWN_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\map_town\Texture2D")
-DEFAULT_GACHA_BANNER_PNG = Path(r"E:\PostGitHub\AO\Assets\Resources\AssetBundles\ui\banner\banner_gacha_tutorial_l.png")
-DEFAULT_CHARA_ICON_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img\icon_chara\Texture2D")
-DEFAULT_ASSETSTUDIO_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetStudioExport\Texture2D")
-DEFAULT_ASSETRIPPER_TEX_DIR = Path(r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\Texture2D")
-DEFAULT_UNPACK_IMG_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\img")
+from _ao_paths import (
+    get_asset_cache_dir,
+    get_assetripper_root,
+    get_assetstudio_root,
+    get_en_obb_assets_dir,
+    get_master_data_dir,
+    get_rebuild_root,
+    get_unpack_root,
+)
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_UNPACK_ROOT = get_unpack_root()
+_REBUILD_ROOT = get_rebuild_root()
+DEFAULT_CACHE_DIR = get_asset_cache_dir()
+DEFAULT_ADV_DIR = _UNPACK_ROOT / "public" / "jp" / "export" / "adv"
+DEFAULT_ADV_EN_DIR = _UNPACK_ROOT / "public" / "en" / "export" / "adv"
+DEFAULT_ADV_TW_DIR = _UNPACK_ROOT / "public" / "tw" / "export" / "adv"
+DEFAULT_MUSICS_DIR = _UNPACK_ROOT / "public" / "audios" / "musics"
+DEFAULT_VOICES_DIR = _UNPACK_ROOT / "public" / "audios" / "voices"
+DEFAULT_MASTER_QUEST_JSON = get_master_data_dir() / "quest.json"
+DEFAULT_SPAWN_99 = _UNPACK_ROOT / "public" / "jp" / "export" / "SpawnList" / "SpawnList_99_001.txt"
+DEFAULT_TUTORIAL_IMG_DIR = _REBUILD_ROOT / "Assets" / "Resources" / "tutorial"
+DEFAULT_BG_TEXTURE_DIR = _UNPACK_ROOT / "public" / "img" / "bg_texture"
+DEFAULT_STILL_TEXTURE_DIR = _UNPACK_ROOT / "public" / "img" / "still_texture"
+DEFAULT_FIELD_TITLE_DIR = _UNPACK_ROOT / "public" / "img" / "field_title" / "Texture2D"
+DEFAULT_MAP_TOWN_DIR = _UNPACK_ROOT / "public" / "img" / "map_town" / "Texture2D"
+DEFAULT_GACHA_BANNER_PNG = _REBUILD_ROOT / "Assets" / "Resources" / "AssetBundles" / "ui" / "banner" / "banner_gacha_tutorial_l.png"
+DEFAULT_CHARA_ICON_DIR = _UNPACK_ROOT / "public" / "img" / "icon_chara" / "Texture2D"
+DEFAULT_ASSETSTUDIO_TEX_DIR = get_assetstudio_root() / "Texture2D"
+DEFAULT_ASSETRIPPER_TEX_DIR = get_assetripper_root() / "ExportedProject" / "Assets" / "Texture2D"
+DEFAULT_UNPACK_IMG_DIR = _UNPACK_ROOT / "public" / "img"
 DEFAULT_OUT_DIR = REPO_ROOT / "CustomBundles"
 REPO_BASE_VERSION_LIST = DEFAULT_OUT_DIR / "version_list_base.json"
 DEFAULT_VERSION_LIST = REPO_BASE_VERSION_LIST
@@ -3312,29 +3324,10 @@ def _pack_single_resource_texture2d(job: tuple[str, Path, bytes, Path, str, str]
 
 def resolve_en_obb_assets_dir(cli_override: Path | None) -> Path | None:
     """Resolve read-only EN OBB assets dir portably (CLI -> env -> appsettings.Local.json)."""
-    candidates: list[Path] = []
-    if cli_override is not None:
-        candidates.append(cli_override)
-    env_val = os.environ.get("AO_EN_OBB_ASSETS_PATH", "").strip()
-    if env_val:
-        candidates.append(Path(env_val))
-    local_cfg = Path(__file__).resolve().parent.parent / "src" / "AOPrivateServer" / "appsettings.Local.json"
-    if local_cfg.exists():
-        try:
-            data = json.loads(local_cfg.read_text(encoding="utf-8-sig"))
-            cfg_val = (data.get("AOServer") or {}).get("EnObbAssetsPath", "")
-            if isinstance(cfg_val, str) and cfg_val.strip():
-                candidates.append(Path(cfg_val.strip()))
-        except Exception as ex:
-            print(f"  [WARN] Failed to read EnObbAssetsPath from {local_cfg}: {ex}")
-
-    en_sub = Path("sdcard") / "Android" / "obb" / "com.boltrend.atelieren" / "main.6.com.boltrend.atelieren" / "assets"
-    for cand in candidates:
-        if (cand / "Icon" / "Item").exists():
-            return cand
-        if (cand / en_sub / "Icon" / "Item").exists():
-            return cand / en_sub
-    return None
+    p = get_en_obb_assets_dir(cli_override)
+    if p is not None and (p / "Icon" / "Item").exists():
+        return p
+    return p
 
 
 def build_icon_bundles(

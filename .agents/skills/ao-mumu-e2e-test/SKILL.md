@@ -1,14 +1,14 @@
 ---
 name: ao-mumu-e2e-test
 description: >-
-  Run automated Tier-2 live verification on MuMu Player 12 + Frida + AOPrivateServer
+  Run automated Tier-2 live verification on MuMu Player 12 + Frida + AOOfflineServer
   using scripts/ao_e2e.py and deterministic SQLite checkpoints. Use whenever testing,
   debugging, or visually verifying client UI/VFX/cutscenes/audio/gameplay on the emulator.
 ---
 
 # AO MuMu 12 Automated E2E Testing Runbook
 
-**Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build` + `AOPrivateServer.SmokeTest` + `verify_bundle.py`).
+**Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build AOOfflineServer.sln` + `AOOfflineServer.SmokeTest` + `verify_bundle.py`).
 **QA Model Rule (Global Rule §3):** If delegating E2E test runs to a subagent/worker, use **`Gemini 4 Hydrogen (Low)`** (`gemini-4-hydrogen-low`) and let scripts execute the test flow rather than manual tap loops.
 
 ## 1. Never Manual-Loop Tap/Screenshot

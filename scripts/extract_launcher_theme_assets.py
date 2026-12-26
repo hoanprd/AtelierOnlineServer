@@ -2,7 +2,7 @@
 """
 Dev-time asset extractor for the AOOfflineServer WinForms Launcher HD Theme (B1 + M1).
 Crops official OG Atelier Online JP v3.15.3 Season 2 Title assets into compact, crisp
-embedded resources under src/AOPrivateServer.Launcher/Assets/Theme/ (zero runtime disk paths!).
+embedded resources under src/AOOfflineServer.Launcher/Assets/Theme/ (zero runtime disk paths!).
 
 Sources (read-only):
   - Title_BG.png (1024x1024) from AssetRipperExportFinal
@@ -20,8 +20,8 @@ from pathlib import Path
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "Assets" / "Theme"
-LOCAL_APPSETTINGS = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+OUT_DIR = REPO_ROOT / "src" / "AOOfflineServer.Launcher" / "Assets" / "Theme"
+LOCAL_APPSETTINGS = REPO_ROOT / "src" / "AOOfflineServer" / "appsettings.Local.json"
 
 
 def _load_local_cfg() -> dict[str, str]:

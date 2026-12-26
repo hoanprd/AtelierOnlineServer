@@ -44,7 +44,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RELEASE_DIR = REPO_ROOT / "dist" / "AOOfflineServer_Release"
 SANDBOX_DIR = Path(tempfile.gettempdir()) / "ao_updater_test_sandbox"
-DEV_DB = REPO_ROOT / "src" / "AOPrivateServer" / "bin" / "Debug" / "net9.0" / "data" / "ao_private.db"
+DEV_DB = REPO_ROOT / "src" / "AOOfflineServer" / "bin" / "Debug" / "net9.0" / "data" / "ao_private.db"
 
 
 def sha256_file(path: Path) -> str:
@@ -335,7 +335,7 @@ def main() -> None:
 
             # ---- CASE 3C: Dev Repo Mode guard ----
             print("[CASE 3C] Dev Repo Mode safety guard...")
-            dev_launcher = REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "bin" / "Debug" / "net9.0-windows" / "AOOfflineServer.Launcher.exe"
+            dev_launcher = REPO_ROOT / "src" / "AOOfflineServer.Launcher" / "bin" / "Debug" / "net9.0-windows" / "AOOfflineServer.Launcher.exe"
             rc_dev, res_dev = run_launcher_headless(dev_launcher, ["--apply-patch-headless", str(patch_101)])
             assert rc_dev != 0 and res_dev.get("Ok") is False and "Dev Repo Mode" in res_dev.get("Message", ""), f"Case 3C failed: {res_dev}"
             print("  [PASS] Case 3C OK (Dev Repo Mode blocked patch installation).")
@@ -376,7 +376,7 @@ def main() -> None:
             lnc_102_dir = tmp_dir / "lnc_102"
             subprocess.check_call([
                 "dotnet", "publish",
-                str(REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "AOPrivateServer.Launcher.csproj"),
+                str(REPO_ROOT / "src" / "AOOfflineServer.Launcher" / "AOOfflineServer.Launcher.csproj"),
                 "-c", "Release",
                 "-r", "win-x64",
                 "--self-contained", "true",

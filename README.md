@@ -1,40 +1,41 @@
-# Atelier Online JP v3.15.3 — Local Private Server & MuMu Hook PoC
+# Atelier Online JP v3.15.3 — Local Offline Server & Launcher (`AOOfflineServer`)
 
-Dự án thử nghiệm (PoC) giữ nguyên APK gốc **`ｱﾄﾘｴｵﾝﾗｲﾝ2_3.15.3.apk`** (`jp.nhnpa.SJAO`, Unity `2017.4.40f1`, IL2CPP) chạy trên **MuMu Player 12**, hook tầng mạng/đăng nhập qua Frida và trỏ về **Local Private Server (.NET 9 + MessagePack + SQLite)**.
+Dự án giữ nguyên APK gốc **`ｱﾄﾘｴｵﾝﾗｲﾝ2_3.15.3.apk`** (`jp.nhnpa.SJAO`, Unity `2017.4.40f1`, IL2CPP) chạy trên giả lập Android, kết nối về **Local Offline Server (.NET 9 + MessagePack + SQLite WAL)** và **WinForms Launcher** giao diện chuẩn A25 kèm hỗ trợ đa tài khoản, bản địa hóa JP/EN và Hybrid Updater.
 
 ## Cấu trúc thư mục
-* `AOPrivateServer.sln` & `src/AOPrivateServer/`: Server C# ASP.NET Core (.NET 9) lắng nghe cổng `18180` (`http://10.0.2.2:18180` từ bên trong MuMu).
-  * `Protocol/CommonModels.cs`: Các model MessagePack chuẩn khớp 1:1 với `dump_arm64/dump.cs` (`ResponseDataCommon`, `ServerInfoResponse`, `ServerStatusResponse`, `TitleUserCreateResponse`, `Session`, `ServerInfo`, `UserInfo`).
-  * `Storage/PlayerDatabase.cs`: Lưu tài khoản & session vào SQLite (`data/ao_private.db`).
-  * `Program.cs`: Các endpoint Title/Auth + Catch-All MessagePack logger (tự giải mã mọi request mới sang JSON in ra console) + endpoint `/assets/{**path}` đọc trực tiếp từ `E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches`.
-* `hooks/ao_frida_hook.js`: Script Frida hỗ trợ tự động cả **ARM64** và **ARMv7**, thực hiện:
-  * Redirect `UnityWebRequest.InternalSetUrl` (`gameapi.atelier-online.jp`, `asset.atelier-online.jp`, ...) → `http://10.0.2.2:18180`.
-  * Bypass bước đăng nhập NHN HSP / Google Play (`migrate.AuthenticationManager.LoginCallback` & `get_ID`).
-* `scripts/run_mumu_poc.ps1`: Script tự động kết nối ADB tới MuMu 12, kiểm tra Root/ABI, cài APK và đẩy sẵn cache `files/Caches`.
+* `AOOfflineServer.sln` — Solution `.NET 9` gồm 4 project:
+  * `src/AOOfflineServer.Core/`: Thư viện lõi dùng chung (`AoDiag`, `AoFileCrypto`, `AoPathResolver`, `LocalizationBinaryCodec`, `AccountSaveModels`, `IPlayerRepository`, `PlayerDatabase` SQLite WAL + `user_version=1` + `FOREIGN KEY` + online `BackupToFile`).
+  * `src/AOOfflineServer/`: Server ASP.NET Core (.NET 9, DI sạch, 0 static singleton) lắng nghe mặc định tại `http://127.0.0.1:18180` qua ADB Reverse (tránh hộp thoại Windows Firewall; bật `0.0.0.0` cho LAN / điện thoại thật, dùng `10.0.2.2` chỉ ở chế độ Dev Legacy Frida).
+    * `Protocol/`: Các model MessagePack 0-based tách theo domain (`CommonModels`, `AcademyModels`, `SocialAndBannerModels`, `FieldAndDungeonModels`, `BattleModels`, `AlchemyAndGachaModels`, `QuestAndPartyModels`, `GrowModels`, `HuntModels`).
+    * `Config/`: `GameConfigEnums`, `GameConfigModels`, `GameConfigStore` (`IGameConfigProvider`, `48` bảng CSV + hot-reload), `LocalizationStore` (`ILocalizationProvider`).
+    * `Game/`: Kiến trúc DAG Layer 0–4 (`PlayerStateModels`, `IMasterDataRepository`/`MasterDataRepository`, `PlayerStateStore` per-player lock + hooks, `Services/` gồm `16` Domain Services, `PlayerStateService` Facade).
+    * `Endpoints/`: `10` file route theo mảng dùng `AoEndpointExtensions`.
+  * `src/AOOfflineServer.Launcher/`: WinForms Launcher giao diện A25 (`MainForm` tách 6 partial, `Controls/`, `Theme/`, `Services/` mỏng gọi `AOOfflineServer.Core`).
+  * `tests/AOOfflineServer.SmokeTest/`: Bộ test tự động Tầng 1 (`Program.cs`, `SmokeTestContext.cs`, `Suites/Suite01..Suite20`).
+* `hooks/ao_frida_hook.js`: Script Frida hỗ trợ **ARM64** và **ARMv7** (URL cấu hình động qua `globalThis.__AO_SERVER_ORIGIN__`).
+* `scripts/`: Bộ script Python đóng gói/build/audit dùng chung resolver portable `scripts/_ao_paths.py`.
 * `tools/dump_arm64/`: Kết quả `Il2CppDumper` trích xuất từ `lib/arm64-v8a/libil2cpp.so` (`dump.cs`, `script.json`, `il2cpp.h`, `stringliteral.json`).
 
-## Hướng dẫn chạy PoC nhanh trên MuMu Player 12
+## Chạy nhanh môi trường Dev
 
-### Bước 1: Bật MuMu Player 12 (có Root)
-1. Mở **MuMu Player 12**.
-2. Vào **Cài đặt (Settings) → Khác (Other) → Bật quyền Root (Root Permission)** (khởi động lại MuMu nếu được yêu cầu).
-
-### Bước 2: Chạy Local Private Server
+### Bước 1: Mở bằng Launcher hoặc chạy Server trực tiếp
 ```powershell
-dotnet run --project E:\PostGitHub\AOPrivateServer\src\AOPrivateServer
+# Mở bằng batch (build & chạy AOOfflineServer.Launcher.exe)
+Launch-AOServer.bat
+
+# Hoặc chạy trực tiếp Server
+dotnet run --project src\AOOfflineServer
 ```
 Kiểm tra nhanh trên trình duyệt PC: `http://localhost:18180/health`
 
-### Bước 3: Cài APK & kiểm tra kết nối MuMu
+### Bước 2: Chạy kiểm thử Tầng 1 (Build + SmokeTest)
 ```powershell
-powershell -ExecutionPolicy Bypass -File E:\PostGitHub\AOPrivateServer\scripts\run_mumu_poc.ps1 -PushCaches
+dotnet build AOOfflineServer.sln --no-restore
+dotnet run --project tests\AOOfflineServer.SmokeTest\AOOfflineServer.SmokeTest.csproj --no-build
 ```
 
-### Bước 4: Cài Frida client + `frida-server` cho MuMu và chạy Hook
-1. Trên PC cài `frida-tools`: `pip install frida-tools`
-2. Tải đúng bản `frida-server` (khớp phiên bản `frida --version` và ABI của MuMu — thường `android-x86_64` trên MuMu 12), đẩy vào `/data/local/tmp/frida-server` và chạy quyền `su`.
-3. Chạy game kèm hook:
+### Bước 3: Chạy kiểm thử Tầng 2 (MuMu Player 12 + Frida)
+Dùng `scripts\ao_e2e.py` (tự động xử lý ADB, `frida-server`, DB checkpoint và log audit):
 ```powershell
-frida -U -f jp.nhnpa.SJAO -l E:\PostGitHub\AOPrivateServer\hooks\ao_frida_hook.js
+python scripts\ao_e2e.py run smoke_login
 ```
-Ngay khi game mở lên màn hình Title, bạn sẽ thấy các request `POST /aoserver/nat/api/title/server/Info` xuất hiện trực tiếp trong console của `AOPrivateServer`!

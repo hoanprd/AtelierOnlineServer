@@ -5,7 +5,7 @@ Reusable Atelier Online JP v3.15.3 RE & MasterData lookup utility.
 Subcommands:
   class <Pattern>          Search dump.cs for class/struct/enum blocks
   formatter <TypeName>     Stream exportAOJP.c for MessagePack Formatter Serialize/Deserialize blocks
-  callers <Symbol>         Search E:\\PostGitHub\\AO\\Assets\\Scripts and dump.cs for callers/field reads
+  callers <Symbol>         Search <RebuildRoot>/Assets/Scripts and dump.cs for callers/field reads
   master <Table> <Query>   Search atelier_online_data_unpack/public/jp/export/master/<Table>.json
   adv <Query>              Search JP ADV scripts (filenames and dialog/command text)
   tuto-sample <Keyword>    Inspect NHN sample JSONs under Resources/tutorialserverdata/
@@ -20,14 +20,21 @@ import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[4]
-DUMP_CS = ROOT_DIR / "tools" / "dump_arm64" / "dump.cs"
-GHIDRA_C = Path(r"E:\ProjectAO\Gh" + "\u1ec9raExport") / "exportAOJP.c"
-AO_REBUILD_SCRIPTS = Path(r"E:\PostGitHub\AO\Assets\Scripts")
-MASTER_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\master")
-ADV_DIR = Path(r"E:\PostGitHub\atelier_online_data_unpack\public\jp\export\adv")
-TUTO_SAMPLE_DIR = Path(
-    r"E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\Resources\tutorialserverdata"
+sys.path.insert(0, str(ROOT_DIR / "scripts"))
+from _ao_paths import (
+    get_assetripper_root,
+    get_ghidra_dir,
+    get_master_data_dir,
+    get_rebuild_root,
+    get_unpack_root,
 )
+
+DUMP_CS = ROOT_DIR / "tools" / "dump_arm64" / "dump.cs"
+GHIDRA_C = get_ghidra_dir() / "exportAOJP.c"
+AO_REBUILD_SCRIPTS = get_rebuild_root() / "Assets" / "Scripts"
+MASTER_DIR = get_master_data_dir()
+ADV_DIR = get_unpack_root() / "public" / "jp" / "export" / "adv"
+TUTO_SAMPLE_DIR = get_assetripper_root() / "ExportedProject" / "Assets" / "Resources" / "tutorialserverdata"
 
 
 def cmd_class(args: argparse.Namespace) -> int:

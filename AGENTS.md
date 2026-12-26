@@ -16,7 +16,7 @@ Trước khi phân tích, thêm API, sửa protocol hay chỉnh sửa dữ liệ
 Mọi tác vụ phát triển tính năng, thêm endpoint, dựng dữ liệu gameplay/quest/field/battle/alchemy/VFX hoặc sửa lỗi **bắt buộc** đối chiếu chéo từ **2 nhóm nguồn**:
 
 ### Nhóm A — 5 Nguồn Dữ liệu & RE Gốc (`v3.15.3`)
-1. **Workspace hiện tại (`E:\PostGitHub\AOPrivateServer`)**: Code server (`src\AOPrivateServer\`), hook (`hooks\ao_frida_hook.js`), và `tools\dump_arm64\` (`dump.cs`, `script.json`, `il2cpp.h`, `stringliteral.json`).
+1. **Workspace hiện tại (`E:\PostGitHub\AOPrivateServer`)**: Code server (`src\AOOfflineServer\`, `src\AOOfflineServer.Core\`, `src\AOOfflineServer.Launcher\`), hook (`hooks\ao_frida_hook.js`), và `tools\dump_arm64\` (`dump.cs`, `script.json`, `il2cpp.h`, `stringliteral.json`).
 2. **Full JP Export từ AssetRipper (`E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal`)**: Prefab, scene, script gốc và `ExportedProject\Assets\Resources\tutorialserverdata\`.
 3. **Lastest JP (AssetStudio + Raw APK + Phone Cache) & Kho bổ sung EN OBB:**
    - `E:\PostGitHub\LastestAtelierOnlineDataJP\jp.nhnpa.SJAO\files\Caches` (`3,946` file cache gốc — **TUYỆT ĐỐI CHỈ ĐỌC, CẤM XÓA/SỬA**).
@@ -52,18 +52,18 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
    - **Trang phục khởi đầu New Game:** Nhân vật chính (cả Nam `GEN=1` và Nữ `GEN=2`) trước khi nhận đồng phục học viện **mặc đồ tân thủ `30029999`** (áo thun nâu + quần short), **không** mặc sẵn đồng phục học viện `30020001`/`30020002` lúc vừa tạo nhân vật; đồng phục học viện nhận theo tiến độ Học viện/Giả kim.
    - Mọi item, quái, chỉ số, quest, pool nhặt/rương, tỷ lệ wave đều lấy chuẩn từ MasterData / `atelier_online_data_unpack` / `tutorialserverdata`.
 3. **Kiến trúc Modular (Cấm phình to file trung tâm):**
-   - Route đặt theo từng mảng trong `src\AOPrivateServer\Endpoints\*Endpoints.cs` (`Program.cs` chỉ gọi `AoServerApp.Build(args)`).
-   - Business logic đặt đúng `partial class` trong `src\AOPrivateServer\Game\PlayerStateService.<Domain>.cs`.
+   - Route đặt theo từng mảng trong `src\AOOfflineServer\Endpoints\*Endpoints.cs` (`Program.cs` chỉ gọi `AoServerApp.Build(args)`, dùng `AoEndpointExtensions`).
+   - Kiến trúc phân tầng không chu trình (`Layer 0–4`): `AOOfflineServer.Core` (Crypto/Paths/LocalizationCodec/SQLite WAL Repository), Layer 0 (`PlayerStateModels`, `IMasterDataRepository`, `PlayerStateStore` per-player lock + hooks), Layer 1–3 (`src\AOOfflineServer\Game\Services\*Service.cs` — `16` Domain Services), và Layer 4 (`PlayerStateService.cs` Facade).
 4. **Kiến trúc Data-Driven CSV Config & Enum C# (Cấm hardcode data mới vào C#):**
    - Mọi mở rộng nội dung trên hệ thống sẵn có (map/Area 2+, pool nhặt/quái, quest, companion, shop, gacha...) **bắt buộc** thêm/sửa trực tiếp trong `config/table/*.csv` (`UTF-8 with BOM`, dấu `,`, `2` dòng header gồm key máy + giải thích tiếng Việt, cột đầu `//` để ẩn dòng).
-   - Mọi tính năng mới có dữ liệu cấu hình phải cập nhật **đồng bộ cả Source và Config**: định nghĩa enum C# trong `src\AOPrivateServer\Config\GameConfigEnums.cs`, thêm model/loader vào `GameConfigModels.cs` & `GameConfigStore.cs` (tự động compile `config/compiled/game_config.json` & hỗ trợ hot-reload), tạo/cập nhật `.csv` tương ứng trong `config/table/` + `EnumReference.csv` + `config/README.md`.
+   - Mọi tính năng mới có dữ liệu cấu hình phải cập nhật **đồng bộ cả Source và Config**: định nghĩa enum C# trong `src\AOOfflineServer\Config\GameConfigEnums.cs`, thêm model/loader vào `GameConfigModels.cs` & `GameConfigStore.cs` (tự động compile `config/compiled/game_config.json` & hỗ trợ hot-reload), tạo/cập nhật `.csv` tương ứng trong `config/table/` + `EnumReference.csv` + `config/README.md`.
    - Override MasterData đồng bộ xuống Client APK đi qua `config/master_override/*.csv` + `scripts\sync_master_csv.py`.
 5. **Đường dẫn Portable (Cấm hardcode ổ đĩa trong file track Git):**
    - Tuyệt đối không hardcode đường dẫn ổ đĩa máy cục bộ (`C:\...`, `D:\...`, `E:\...`) trong mã nguồn `src\`, `tests\`, `appsettings.json`, hoặc các script runtime/launcher/hook đưa lên Git.
    - Luôn dùng đường dẫn tương đối kết hợp `AoPathResolver.cs`, `appsettings.json` (portable) + `appsettings.Local.json` (gitignored, tham khảo `appsettings.Local.example.json`) hoặc biến môi trường.
 6. **Kim tự tháp Kiểm chứng 2 Tầng:**
    - **Tầng 1 (Bắt buộc sau mọi sửa code/bundle, <5 giây):**
-     - Code C#: `dotnet build AOPrivateServer.sln --no-restore` (`0` Warning/Error) và `dotnet run --project tests\AOPrivateServer.SmokeTest\AOPrivateServer.SmokeTest.csproj --no-build` (PASS 100%, `CatchAllCount == 0`).
+     - Code C#: `dotnet build AOOfflineServer.sln --no-restore` (`0` Warning/Error) và `dotnet run --project tests\AOOfflineServer.SmokeTest\AOOfflineServer.SmokeTest.csproj --no-build` (PASS 100%, `CatchAllCount == 0`, chia module tại `Suites\Suite01..Suite20`).
      - AssetBundles: `python scripts\build_tutorial_bundles.py --only <group>` và `python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known`.
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
@@ -76,7 +76,7 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
      (b) **Auto-Migrate Save Cũ:** `GetOrLoadLocked` / `Reconcile*` dọn hoặc mở khóa save cũ an toàn mà không làm mất tiến độ hiện có;
      (c) **Ràng buộc UI Client & Bundle:** Không bỏ sót voice ADV (`SQ_*`/`CQ_*`) của các quest đang/sắp chạy khỏi `version.dat`, và ẩn/mở đúng quy tắc hiển thị chương/ổ khóa của `QuestMainListView`/`QuestListView`;
      (d) **Tính năng Lân cận (Adjacent Features):** Liệt kê rõ và kiểm chứng thực tế mọi tính năng giao tiếp trực tiếp với phần vừa sửa (ví dụ: sửa Shop → kiểm tra thêm Túi đồ/Hộp quà/Giới hạn mua/Đồ cũ không bị ghi đè ID; sửa Dungeon → kiểm tra thêm Field/Làng/Trận đấu/Drop/Khóa tầng `DTY`/WayPoint/Quest `DUN`/`ARA`/`ENM`).
-   - Mọi sửa đổi hệ thống dùng chung **bắt buộc** giữ/bổ sung assertion hồi quy trong `AOPrivateServer.SmokeTest`.
+   - Mọi sửa đổi hệ thống dùng chung **bắt buộc** giữ/bổ sung assertion hồi quy trong `AOOfflineServer.SmokeTest`.
 9. **Minh Bạch Nguồn Dữ Liệu OG & Cấm Bịa Data Server-Only (Mandatory No-Fabrication & OG Quirk Policy):**
    - **Tuyệt đối không tự bịa, đoán mò hoặc gắn nhãn "chuẩn OG"** cho bất kỳ dữ liệu/công thức/hằng số nào không tồn tại trong 5+3 nguồn đối chiếu (ví dụ: cấp độ quái từng spot trên map, pool drop ẩn, tỉ lệ RNG, đường cong EXP/phí từng server cũ đã đóng).
    - Trong mọi bản kế hoạch (`/plan`) và báo cáo nghiên cứu, **bắt buộc phân tách rõ 2 mục**:

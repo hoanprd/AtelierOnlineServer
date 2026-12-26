@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 def _resolve_default_paths() -> tuple[Path, Path, Path]:
     ao_cfg: dict[str, Any] = {}
     for cfg_name in ("appsettings.json", "appsettings.Local.json"):
-        p = REPO_ROOT / "src" / "AOPrivateServer" / cfg_name
+        p = REPO_ROOT / "src" / "AOOfflineServer" / cfg_name
         if p.exists():
             try:
                 data = json.loads(p.read_text(encoding="utf-8-sig"))

@@ -19,7 +19,7 @@ __pycache__/
 
 # Local launcher & machine-specific settings
 launcher_settings.json
-src/AOPrivateServer/appsettings.Local.json
+src/AOOfflineServer/appsettings.Local.json
 config/compiled/
 localization/compiled/
 

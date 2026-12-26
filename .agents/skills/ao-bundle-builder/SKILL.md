@@ -41,7 +41,7 @@ All manifest MD5/sizes and regression checks on `00_field_title.dat`, `fx_aura_0
 
 ## 4. Sourcing & Patching Bundles from EN OBB Archive (Read-Only)
 
-- **Portable Source Path:** Read EN OBB from `EnObbAssetsPath` in `appsettings.Local.json` (gitignored) or an env var — **NEVER** hardcode `E:\...` inside `scripts/build_tutorial_bundles.py` or Git-tracked files, and **NEVER** write/modify anything inside `com.boltrend.atelieren-1.0.0.6`.
+- **Portable Source Path:** Read EN OBB from `EnObbAssetsPath` in `appsettings.Local.json` (gitignored) or `AO_EN_OBB_ASSETS_PATH` via `scripts/_ao_paths.py` — **NEVER** hardcode `E:\...` inside `scripts/build_tutorial_bundles.py` or Git-tracked files, and **NEVER** write/modify anything inside `com.boltrend.atelieren-1.0.0.6`.
 - **Compatibility (`Unity 2017.4.30f1` EN -> `2017.4.40f1` JP):** Both share Unity `2017.4` LTS `UnityFS` (`5.x.x`), `Assembly-CSharp.dll` MonoScripts, and lowercase `m_Container` keys. Classify strictly:
   1. **Drop-in / Language-Neutral (direct copy or manifest register):** `Scene/MapArea/*` (`57/65` combined), `Dungeon/*` (`86/86`), `Game/Gimmick/*` (`37/37`), `Effect/Particle/*` (`224/224`), `Game/TownMap/Data/townmap_spotdata_01..08` (IDs & `village_*` ADV keys only, zero EN text), and `Sound/Vo/ADV/*` (`7,805` original JP voices).
   2. **MUST Patch EN -> JP via `UnityPy` before placing in `CustomBundles/`:**

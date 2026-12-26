@@ -1286,3 +1286,134 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `python scripts\test_hybrid_updater.py` → **exit `0`, ALL CASES PASS**, Dev DB giữ nguyên (`4339470df112...`).
   - Hiệu năng animation (`_anim_perf.txt`): Dev `3.97–5.84 ms/frame`, Release `3.86–10.78 ms/frame` (mượt ~60 FPS trên 125% DPI `1450×825`). Đã soi toàn bộ ảnh `ui_showcase_dev_v2/` & `ui_showcase_rel_v2/`.
 - **Ghi chú Dev DB:** `ao_private.db` có `LastWriteTime = 12/25/2026 11:57:43 PM` (`SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`) từ phiên user mở `Launch-AOServer.bat` trước khi triển khai updater; trong toàn bộ test updater DB được giữ nguyên byte-for-byte.
+
+---
+
+## 40. Tổng Kiểm Toán & Tái Cấu Trúc Toàn Diện Kiến Trúc, Portability & Release (`P3 + N1 + S1 + R1`, 2026-12-26)
+
+### 1. Mục tiêu & Quyết định đã chốt (`P3 + N1 + S1 + R1`)
+- **`P3` (Tiers A + B + C):** Tách thư viện lõi `AOOfflineServer.Core` + nâng cấp SQLite WAL/FK/online backup; gỡ sạch hardcoded local paths & bare `catch { }`; đưa dữ liệu gameplay còn hardcoded ra CSV (`48` bảng); bỏ static singletons (`GameConfigStore.Default`, `LocalizationStore.Default`); thêm `AoEndpointExtensions` & chia nhỏ monolith (`Protocol`, `MainForm`, `SmokeTest`, 4 Endpoint files); phân rã `PlayerStateService` (`15` partials, `12,656 LOC`) thành kiến trúc DAG không chu trình Layer 0–4 (`16` Domain Services + Facade).
+- **`N1`:** Đổi tên nội bộ solution/projects/dirs/namespaces `AOPrivateServer → AOOfflineServer` (giữ tương thích ngược `LegacyFormat = "AOPrivateServer.AccountSave"`, `ao_private.db`, `AOPrivateServer.exe`, và cleanup/audit release; không đổi tên thư mục gốc workspace).
+- **`S1`:** Xóa 2 script PoC lỗi thời `scripts/patch_mumu_libil2cpp.py` & `scripts/run_mumu_poc.ps1`.
+- **`R1`:** Giữ `dist/AOOfflineServer_Release/server/` dạng split DLL (tối ưu delta patch `~1–2 MB`) và dọn sạch `createdump.exe`, `web.config`, `appsettings.Local.example.json`, `*.pdb`.
+
+### 2. Thay đổi chính
+- **Phase 1 (`S1` + `N1`):** `git rm` 2 PoC scripts; `git mv` sang `AOOfflineServer.sln`, `src/AOOfflineServer/`, `src/AOOfflineServer.Launcher/`, `tests/AOOfflineServer.SmokeTest/`; cập nhật `.gitignore`, `Launch-AOServer.bat`, `70` file `.cs`, `10` file `.py`.
+- **Phase 2 (`AOOfflineServer.Core` + SQLite WAL):** Tạo `src/AOOfflineServer.Core/` (`AoDiag`, `AoFileCrypto`, `AoPathResolver`, `LocalizationBinaryCodec`, `AccountSaveModels`, `IPlayerRepository`, `PlayerDatabase` bật `WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `user_version=1`, `ON DELETE CASCADE`, `BackupDatabase`, `CheckpointAndClosePool`, `IDisposable`). Tách `IAssetStore`, `IGameConfigProvider`, `ILocalizationProvider`; chuyển Launcher services thành thin wrappers.
+- **Phase 3 (Portability + CSV + `catch` + `R1` + Archive):** Tạo `scripts/_ao_paths.py`, cập nhật `appsettings.Local.example.json` (`DevPaths`), `build_tutorial_bundles.py`, `re_lookup.py`, `generate_event_banners.py`, `setup_release_tools.py`, `build_localization.py`, `ao_frida_hook.js` (`globalThis.__AO_SERVER_ORIGIN__`), `UniversalEmulatorService.cs`, `MainForm.cs` (`127.0.0.1:5555`). Mở rộng CSV (`QuestBonusReward.csv`, `DungeonAnchorAlias.csv`, `SideQuestPrerequisite.csv`, `GlobalConfig.csv` `+11` keys, `EnumReference.csv` → `48` bảng). Loại bỏ `54` khối bare `catch { }`. Lưu trữ lịch sử cũ `HANDOFF.md` vào `docs/archive/HANDOFF_history_v1.md`.
+- **Phase 4 (Tier B):** Xóa `GameConfigStore.Default`/`SetDefault`; thêm `AoEndpointExtensions.cs` & rút gọn 4 file Endpoint; tách `TutorialAndFieldModels.cs` (5 files), `MainForm.cs` (6 partials), `SmokeTest/Program.cs` (`Program.cs` + `SmokeTestContext.cs` + `Suites/Suite01..Suite19`).
+- **Phase 5 (Tier C — DAG Layer 0–4):**
+  - Layer 0: `PlayerStateModels.cs` (public DTO records cho `IMasterDataRepository`), `IMasterDataRepository`/`MasterDataRepository.cs`, `PlayerStateStore.cs` (per-player re-entrant lock, `TryGetState`, hooks `RegisterPostLoadHook`/`RegisterPostCreateHook`/`RegisterBlazeArtsInitHook`).
+  - Layer 1: `Equipment`, `DailyMission`, `Degree`, `Recipe`, `WorldRule`, `Enhance`, `Grow`, `Event`.
+  - Layer 2: `Ranking`, `Quest`, `Treasure`.
+  - Layer 3: `AlchemyAndShop`, `Field`, `DungeonAndVillage`, `Battle`, `Economy` (tiêm `FieldService` acyclic 3a → 3b).
+  - Layer 4: `PlayerStateService.cs` Facade (`107` + `32` delegate methods đa dòng + đăng ký hooks), xóa `14` legacy partial files, cập nhật DI graph trong `AoServerApp.cs`.
+- **Phase 6 (`Suite 20` & Docs):** Tạo `tests/AOOfflineServer.SmokeTest/Suites/Suite20_ArchitectureAndWalAudit.cs` (`20A..20H`) và đồng bộ `HANDOFF.md`, `docs/next_session_plan.md`, `docs/feature_roadmap.md`, `AGENTS.md`, `README.md`, `config/README.md`, `.agents/skills/*/SKILL.md`.
+
+### 3. Lỗi gặp phải & cách xử lý (Gate 5 & Suite 20)
+1. **85 lỗi biên dịch đầu Gate 5:** 4 service constructors thiếu escape từ khóa `@event` cho `EventService` + 3 dòng `internal _enhance.readonly` sinh thừa từ generator (`EventService.cs:27`, `FieldService.cs:33,35`) → đã sửa sạch.
+2. **6 lỗi `CS0050`:** 6 record types trong `PlayerStateModels.cs` (`FormulaCurve`, `ItemMasterData`, `SkillMasterMeta`, `ComboTraitRule`, `SkillMasterLookup`, `EnemyMasterData`) để `internal` trong khi `IMasterDataRepository` là `public` → chuyển sang `public`.
+3. **21 lỗi + 1 warning cuối Gate 5:**
+   - 12 lệnh gọi static qua instance field (`CS0176`) → định danh bằng tên class (`EquipmentService.`, `EventService.`, `WorldRuleService.`, `RecipeService.`).
+   - `FieldService.cs(108)` thiếu `_states` & dùng `GlobalLock` → gỡ 2 field cache trùng lặp, thêm `PlayerStateStore.TryGetState` + khóa `GetPlayerLock(playerId)`.
+   - `AlchemyAndShopService.cs(626, 1158)` chuyển `GlobalLock` → `GetPlayerLock(acc.Id)`.
+   - `EconomyService.cs(258)` thiếu `_field` → tiêm `FieldService` (Layer 3a → 3b).
+   - `PlayerStateStore.cs` (`CreateInitialState`, `ApplyMemberExpLocked`) gọi ngược Layer 1/2 → chuyển sang `RegisterPostCreateHook` & `RegisterBlazeArtsInitHook` đăng ký tại `PlayerStateService` constructor; gọi `EnhanceService` pure static math.
+   - `EquipmentService.cs(794, 797)` nullable warning `CS8604`/`CS8602` → `loaded.Party.MMB ?? []`.
+4. **`Suite 20E` fail lần 1:** Seed nhầm `AoQuestState.Achieve` thay vì `AoQuestState.Ordering` (nên `CompleteQuestLocked` coi như đã xong) → đổi sang `AoQuestState.Ordering` + `RemoveAll` trước khi test.
+
+### 4. Kết quả kiểm chứng cuối
+- **Build & Tầng 1:** `dotnet build AOOfflineServer.sln --no-restore` → **`0 Warning(s), 0 Error(s)`**; `--suite 20` → **`PASS=8, FAIL=0 (2.66s)`**; Full `SmokeTest` → **`PASS=204, FAIL=0 (48.21s)`**, `CatchAll=0`.
+- **Static Audit (`141` file, tracked + untracked):** `HARDCODED PATHS: 0`, `BARE CATCH (src/): 0`, `STATIC SINGLETONS: 0`, `UNEXPECTED AOPrivateServer: 0`, 2 PoC scripts đã xóa sạch.
+- **Python & MasterData:** `python -m py_compile` (`15` files) OK; `python scripts\sync_master_csv.py --dry-run` exit `0`.
+- **Release `R1`:** `python scripts\build_release.py --version 1.0.0 --skip-apk --skip-bundles` → **`[AUDIT] Cleanliness PASS`**; `server/AOOfflineServer.Core.dll = True`, `createdump.exe/web.config/appsettings.Local.example.json = False`, `*.pdb = 0`; `base_snapshot_v1.0.0.json.gz` (`10,513` files, `612.9 KB`), `dist/AOOfflineServer_Win64_v1.0.zip` (**`280.25 MB`**, `489` files).
+- **Hybrid Updater E2E:** `python scripts\test_hybrid_updater.py` → **exit `0`, ALL CASES PASS (`1, 3A, 3B, 3C, 5, 2`)**.
+- **Launcher UI (`--capture-ui`):** Dev (`ui_showcase_post_p3_dev/`, `4.46–5.91 ms/f`) & Release (`ui_showcase_post_p3_rel/`, `4.13–6.66 ms/f`) sạch 100%, Release ẩn `Dev Tools` & placeholder `127.0.0.1:5555`.
+- **Dev DB Integrity:** `src/AOOfflineServer/bin/Debug/net9.0/data/ao_private.db` giữ nguyên byte-exact (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit` / `git push`.)*
+
+
+---
+
+## 41. Kiểm Thử Toàn Hệ Thống Hậu Tái Cấu Trúc `P3 + N1 + S1 + R1` (`L1 + E1 + F1`, 2026-12-26)
+
+### 1. Phạm vi & Nguyên tắc
+- Thực thi theo cấu hình đã duyệt: **`L1`** (EN chính + Hot-Swap `EN → JP`), **`E1`** (3 mốc trên Release Sandbox + MuMu VM #2 Zero-Root `960×540`), **`F1`** (**Strict Report-Only** — không chỉnh sửa `src/`, `tests/`, `config/`, `scripts/`, `hooks/`, `localization/`).
+- Báo cáo đầy đủ kèm ảnh bằng chứng: [post_p3_full_qa_report.md](file:///C:/Users/DELL/.gemini/antigravity/brain/a0c34c44-2b99-4d66-8777-bf42b2938bfa/post_p3_full_qa_report.md).
+
+### 2. Tổng hợp kết quả kiểm chứng
+- **Tầng 1 (Static/Build/Asset/Localization/Updater):** Clean build **`0W/0E`**, `304/304` HTTP routes khớp `HEAD`, `0` DAG cycle (`9` ghi chú cùng tầng acyclic), `0` hardcoded path / bare `catch` / static singleton / unexpected `AOPrivateServer` (`141` file), `verify_bundle.py --manifest --check-known` **PASS (`8,226`)**, `build_localization.py --verify` **PASS (`9/9`, `86,451` rows, `1,601` EN bundles)**, `sync_master_csv.py --dry-run` **PASS (`34`)**, `test_hybrid_updater.py` **exit `0`**.
+- **Tầng 2 (`SmokeTest` + `QaDeepRunner` v5 vs Published Release server):** `SmokeTest` **`PASS=204/204 (54.80s)`**; `QaDeepRunner` **`PASS=15/16`** (`CatchAll=0, SrvErr=0`; `1` fail do seed tổng hợp `feedEq=1285` trong `OverwriteExecute`, không phải lỗi server).
+- **Tầng 3 (Release Sandbox Cold-Start + MuMu VM #2 Zero-Root):**
+  - Giải nén `dist/AOOfflineServer_Win64_v1.0.zip` + `AO_BundlePack.zip.001/.002` (`21,002` file), `R1` sạch clutter, Onboarding EN, Single-Instance Mutex PASS.
+  - **M1:** New Game → `Ganet` (`30029999`), live SQLite WAL CRUD (`0 SQLITE_BUSY`), Area 99, Title `Ganet's AO`, audit `M1_PARTIAL` (`catch_all=0, asset_miss=0, 404=0, 5xx=0, srv_ex=0`).
+  - **M2 (`QA_Aria` / `QA_Aria_M2Fit`):** Home Ch.3, Gift Box (`2026/12/26`), Daily Mission (không đơ sau claim), Shop, Gacha, Party (`4` người mặc `30029999`), Backpack/Item Detail, Synthesize, Treasure (`LESSON` + live), Enhance Menu (`Material Enhance` khóa `Alchemy Lv10`), Cultivate (`LESSON` + live), Other/Profile, bag-overweight guard (`276/100`), WorldMap (Area 2 khóa `???`), Area 1 Albus (gather 3 món + ngày/đêm + biển gỗ `↑ : Lost Woods / → : Ruhuna` + wild battle `BT=12014` WIN `40` Ether + `10060001(Q33/T100201)`).
+  - **M3 (`QA_Aria_M3Fit`, End-Ch.5):** Home Ch.5 (`EV=14` Hot!, không Advent Vol.1), Quest Board khóa Ch.6 (`3` điều kiện EN + `Anise Lv.25 ✓ CLEAR`), Event Ongoing! modal, Special tab (`CATEG=3` `900000013..` thường trực OG, không rò `EV=2`), Container `Flag 57` (`45/100 ↔ 90/600`), Field Gimmick (`Bomb 0` + `LESSON`), Village 1 `Ruhuna`, Area 10 `Fairyland`, Relaunch #2 `Aria's AO` (`USER ID : 6`).
+  - **Hot-Swap `EN → JP`:** `caches_before=344 == caches_after=344`, same keystore `Success`, delta `609.8 KB`, Title `Ariaのアトリエ`, Home JP giữ nguyên `Aria`, `31,869` Cole, `24,499` Ether, `12` presents.
+  - **Log Audits:** `EN_FULL` (`1,104` dòng) & `JP_SWAP_FINAL2` (`94` dòng): `catch_all=0, asset_miss=0, http_404=0, http_5xx=0, srv_ex=0, Unity/AO fatal=0` (`5` dòng lỗi logcat là nhiễu GMS emulator).
+
+### 3. Phát hiện chính (`0` P0, `2` P1, `P2` UI polish)
+- **`P1-1` (`UIBanner` `?lang=en|jp` cache bug):** `EventService.ResolveBannerUrl()` trả `/banners/banner_ev_14.png?lang=en`; `UIBanner__Update` (`exportAOJP.c`) lưu file với tên có `?lang=en` rồi lần mở thứ 2 load bằng `file://` khiến Unity cắt query string → **hình dấu `?` đỏ kéo giãn** trên cả Home Featured Banner (`m2_24c_acad_fit.png`, `m3_01d_home_ch5_clean.png`) lẫn Event Ongoing! modal (`m3_02b_quest_event.png`), trong khi lần đầu JP chưa có cache vẫn vẽ nét (`m3_10d_swap_jp_home_live.png`). Đề xuất: đổi sang đường dẫn không query `/banners/en_banner_ev_14.png` và `/banners/jp_banner_ev_14.png`.
+- **`P1-2` (`Master/Tips/tips.dat` `BATTLE_LIST`):** `3/3` dòng tip trận đấu còn tiếng Nhật chưa dịch (tip loading cold-start đầu dùng bản JP trong APK gốc; `LOADING_LIST` post-`assetHeader` đã EN 100%).
+- **`P2`:** `13` điểm chật/đè chữ EN nhỏ (`AlchemLv 7`, `Quality85 / 100`, `Today's Tasks Complete`/`Left 11h`, `Train Character`, `ATK/DEF` subscript, Gacha `1( 0)`, `Path 1/2 of Ribrum`, v.v.), Windows Firewall prompt lần đầu (`0.0.0.0:18180`), `LESSON Cultivate` ghi `"Use Break Through to increase level!"`, và lưu ý `CATEG=3` (`900000013..`) ở tab `Special`.
+
+### 4. Teardown & Invariants
+- Xóa VM #2 tạm (`errcode=0`, chỉ còn VM `"0"` & `"1"`), xóa `E:\ao_post_p3_qa_sandbox` & `QaDeepRunner\bin,obj`, Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`), không chỉnh sửa file code nào. *(Chưa `git commit`/`git push`.)*
+
+
+---
+
+## 42. Vá Toàn Bộ `P1-1`, `P1-2`, `P2` + Rebuild Trọn Gói Release v1.0.0 (`GO`, 2026-12-26)
+
+### 1. Các bản vá đã triển khai
+- **`P1-1` (Queryless Banner URLs):** `EventService.cs` bỏ `?lang=`, trả `/banners/en_<file>` & `/banners/jp_<file>` (giữ tương thích ngược tên file không tiền tố). Cập nhật `Suite15` & `Suite17` xác minh EN/JP tách biệt, HTTP 200 PNG và không chứa `?`.
+- **`P1-2` (`BATTLE_LIST` + Cold-Start Tips trong EN APK):** Thêm `6` dòng `MST_tips_BATTLE_*` chuẩn EN OBB vào `localization/Localization.csv`, cập nhật `scripts/build_localization.py` (`extract`/`compile`/`verify` Invariant 10), và vá trực tiếp `sharedassets0.assets` `pid=18985` trong `scripts/build_patched_apk.py` (`LOADING=39/39, BATTLE=3/3, 0 CJK`, exact byte readback `7,052/7,052 B`).
+- **`P2` (13 chuỗi EN UI + 9 danh hiệu Area 7 lệch + `127.0.0.1` Default + `README`):**
+  - Cập nhật `148` dòng cũ & chèn `7` dòng mới trong `Localization.csv` (`86,458` dòng, `empty_EN=0`): `Alch. Lv`, `Qual.`, `All Daily Tasks`, `Enhance`, `Cultivate`, `  Phy`/`  Mag`, `All`/`  Swap`, ` (Slay)`/`Goal`/`  Reward`/`  Qty`/`*Auto-Clear`, `Ribrum Path N`, `"`/`"\nTravel here?`, `Chapter {N} Key`, `Gifts expire after 90 days.`, padding `(Paid:`/`(Free:`, cùng `9` `MST_degree_156/157`. *(Giữ nguyên ảnh raster `tutorial_tex_t15_01.dat` và quest `CATEG=3` thường trực OG.)*
+  - Thêm `AOServer:ListenHost = "127.0.0.1"` mặc định (`appsettings.json`, `AoServerApp.cs`), thêm `LauncherSettings.EnableLanBind = false` + checkbox trong `LAN / Phone` dialog (`MainForm.DialogsAndCapture.cs`, `MainForm.ServerAndEmulator.cs`) để mặc định không kích hoạt popup Windows Firewall; sửa duplicate process name `AOPrivateServer`; làm mới `README_HUONG_DAN.txt` (`scripts/build_release.py`).
+
+### 2. Kiểm chứng & Artifacts Release v1.0.0
+- **Tầng 1:** `build_localization.py --compile --verify` **PASS `10/10`** (`86,458` rows, `empty_EN=0`, `tips` `LOADING=39/39` + `BATTLE=3/3` `0 CJK`); `dotnet build AOOfflineServer.sln --no-restore` **`0W/0E`**; `SmokeTest` **`PASS=204/204 (59.61s)`**; `verify_bundle.py --manifest --check-known` **PASS (`8,226`)**; `test_hybrid_updater.py` **exit `0`**.
+- **Full Release Rebuild (`build_release.py --version 1.0.0 --apk ...`):** `[AUDIT] Cleanliness PASS`, `21,002` files:
+  - `AOOfflineServer_Win64_v1.0.zip`: `295,369,239 B` (`281.69 MB`), `SHA-256 = D1FA772D58A0CF70838BECF89FDCBDB57D732CDD93BC83C92F3AD913077C34BE`.
+  - `AO_BundlePack.zip.001`: `1,992,294,400 B` (`1900.00 MB`), `SHA-256 = A7E573FA09C1F188D540EAD0A2C5CE7F4FE7C2056EFB466475A3622EF0CBCEF9`.
+  - `AO_BundlePack.zip.002`: `1,108,197,347 B` (`1056.86 MB`), `SHA-256 = 97158A6F9D8E49131F226288BC4154B9B50BCE9FA5A31ED9B108DC37B9899A4B`.
+  - `AO_EN_v3.15.3_Offline.apk`: `95,387,965 B`, `SHA-256 = E34E9F0DA869659AB7E6D6F8588DF67742A1AC7859ED33F2AC109C71A2687986`.
+  - `AO_JP_v3.15.3_Offline.apk`: `95,314,237 B`, `SHA-256 = 4B977DD77924B61D6EC36AC3A10C57DBD7809320B23CB892B050120DA9410846`.
+  - `base_snapshot_v1.0.0.json.gz`: `627,644 B` (`10,513` files), `SHA-256 = 44E6B7D8546AB3D1F834C5AC6EE2C91B2777AE7B14CA15BA3A9E11B8A22438C6`.
+  - `loc_table.bin`: `247,136 B` (`7,934` runtime keys), `SHA-256 = 76C23BACDA86DE986AC390F85BB3C38AEB2A1959F179096C97272AF0F0C1787D`.
+- **Tầng 2 Live MuMu VM #2 Zero-Root (đã dọn sạch):**
+  - `ListenHost=127.0.0.1` verified; cold-start tip (`v02d_cold_tip1.png`, `FILE CHECK...94.74 %`) tiếng Anh chuẩn (`Quests~ Certification Tests~`).
+  - Android `Caches/en_banner_ev_14.png` (`22,366 B`, không có `?lang=`); sau **Relaunch #2**, cả Home (`v04_r2_home.png`) lẫn `Event Ongoing!` (`v05_r2_event_modal.png`) hiển thị banner tím EN sắc nét (**`0` dấu `?` đỏ**).
+  - Xác nhận trực quan `v06..v16` sạch đẹp (`Alch. Lv 10`, `All Daily Tasks`, `Enhance`, `Cultivate`, `ATK/DEF Phy/Mag`, `✓ All`/`Swap`, `Goal`/`Qty`/`(Slay)`/`*Auto-Clear`, `"Entrance of the Academy"\nTravel here?`; riêng `v15_worldmap.png` `Ribrum Path 1/2` vẫn sát mép phải nhẹ do tọa độ gốc APK).
+  - Audit `401` dòng server: `catch_all=0, asset_miss=0, 404=0, 5xx=0, srv_ex=0, AO/Unity fatal=0` (`28` dòng logcat đều là nhiễu `Nearby`/`GmsIntent`/`SystemUI`).
+  - Teardown: VM #2 đã xóa (`info -v all` chỉ còn `"0"`, `"1"`), `E:\ao_p1p2_verify_sandbox` đã xóa, Dev DB `ao_private.db` nguyên vẹn (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*
+
+## 43. Dứt Điểm `P1-A/B/C` + `P2` + Rebuild Cuối Release v1.0.0 (`11/11` Invariants, `GO`, 2026-12-26)
+
+### 1. Các bản vá đã triển khai
+- **`P1-A` (`MST_degree` composite-key re-sync):** Sửa `cmd_extract` trong `scripts/build_localization.py` ghép `degree` theo `(DF, STP)` (+ sub-index Daily `1..7`) thay vì `en_list[row_idx]`. Chạy `scratch/apply_final_p1p2_loc.py` đồng bộ lại `2,572` trường từ EN OBB `degree.json` (giữ `MST_degree_2002..2038_NAME = Chapter {N} Key`), sửa `6` dòng Glacia Catena (`155_r628..156_r633`), `10` dòng Cherry Blossom (`8022_r1275..8023_r1284`), và `40` dòng Fruit Festival (`8024_r1285..8031_r1324`). *(Lưu ý OG: Boltrend EN `(18, 1)` chính chủ là `"Wolf Hunter"` / `"Defeat 50 Wolf monsters"`.)*
+- **`P1-B` (`MST_wealth` 12 ID + `SRV_SHOP_ITEM_*`):** Bỏ lookup blind ID cho 12 ID tráo chéo (`64..72, 103..105`) trong `cmd_extract`; sửa chuẩn đủ `12` cặp `MST_wealth_*_{NAME,DESC}` + `SRV_SHOP_ITEM_403` (`Adventure Support Pack`), `533..537` (`Lulua's / Adult Rorona's / Meruru's / Auseil's / Phonic's Limit Candy`), và `1201..1205_DESC`; khóa assertion trong `Suite17_Localization.cs`.
+- **`P1-C` (`MST_mapInfo` + `MST_gateInfo`):** Sửa `cmd_extract` ghép `mapInfo` theo `(iAreaID, iStageID, iDungeonID, iDungeonFloor)` và `gateInfo` theo `(iUnlockGateId, iArea, iStage, iSpawnNo)`; sửa `7` dòng `MST_mapInfo` (`3_r11..102_r52`) và `MST_gateInfo_33/35` (`Foot of Mt. Lorca` / `Midway up Mt. Lorca`).
+- **`P2` (Source/UI/Docs & Invariant 11):**
+  - `src/AOOfflineServer/AoServerApp.cs:164`: đổi log khởi động sang `{listenUrl}` (không còn hardcode `0.0.0.0`).
+  - `scripts/localization_seed_lnc_srv.py` & `Localization.csv`: căn placeholder `LNC_UPD_APK_WARN_DEFAULT` (`{0}`) và `LNC_GUARD_OTHER_EMU` (`{0}, {1}`).
+  - Tinh gọn micro-UI EN: `Alc`, ` Swap`, `  Reward`, giảm padding `(Paid:`/`(Free:`, `Ribrum Rd.1/2/3` (`Mirror Ribrum Rd.1/2/3`).
+  - Đồng bộ `README.md` (`127.0.0.1` ADB Reverse) & `docs/feature_roadmap.md` (`AOOfflineServer`, `EV=14` mặc định duy nhất).
+  - Cập nhật Invariant 9 & bổ sung **Invariant 11** trong `scripts/build_localization.py` (sửa `degree.dat` key sang `List` & `mapInfo` path sang `Master/Map/mapinfo`).
+
+### 2. Kiểm chứng Tầng 1 & Artifacts Release v1.0.0
+- **Tầng 1:** `build_localization.py --compile --verify` **PASS `11/11`** (`86,458` rows, `empty_EN=0`, `synced_deg_fields=2,572`, `changed_rows=1,365`); `dotnet build AOOfflineServer.sln --no-restore` **`0 Warning(s), 0 Error(s)`**; `SmokeTest` **`PASS=204/204 (58.88s)`**, `CatchAll=0`; `verify_bundle.py --manifest --check-known` **PASS (`8,226`)**; `test_hybrid_updater.py` **exit `0`**.
+- **Full Release Rebuild (`build_release.py --version 1.0.0 --apk ...`):** `[AUDIT] Cleanliness PASS`, `21,002` files:
+  - `dist/AOOfflineServer_Win64_v1.0.zip`: `295,369,266 B` (`281.69 MB`), `SHA-256 = D80040E4D4EC1F08D38BE03B5DC8F56623C57FE73B469BE4EF6A7F9D4D3F6030`.
+  - `dist/AO_BundlePack.zip.001`: `1,992,294,400 B` (`1900.00 MB`), `SHA-256 = 21E14E4FA1E2153730FCFDB888CB3A266954A323B3C59D3E1C87707C5A862AE8`.
+  - `dist/AO_BundlePack.zip.002`: `1,108,197,247 B` (`1056.86 MB`), `SHA-256 = 56692EEA461B6EE0B6AD1B225D89657FAAF430D9966C7951CCBB62EAA5693B58`.
+  - `dist/AOOfflineServer_Release/client/AO_EN_v3.15.3_Offline.apk`: `95,387,965 B`, `SHA-256 = 87E3CC612A94F20DD48E9C0D975FDCB546E5931A1437E5FA61E5F6F300FB82D4`.
+  - `dist/AOOfflineServer_Release/client/AO_JP_v3.15.3_Offline.apk`: `95,314,237 B`, `SHA-256 = 048FDC252C9E372FAE73D10F4C70D84E24E04EF9ABFF6320DA71FEB1FCEB9CE6`.
+  - `release_baselines/base_snapshot_v1.0.0.json.gz`: `627,649 B` (`10,513` files), `SHA-256 = C63D54F6E70529001795601269E77D07C04ABFB66CF1F6DC9CD1B3A423E30A6E`.
+  - `localization/compiled/loc_table.bin`: `247,024 B` (`7,934` keys), `SHA-256 = A3F353A8B49637AA7B207FF34729F524D6DF3F8B9CBD27062FEBA995897E15AE`.
+
+### 3. Kiểm chứng trực quan Tầng 2 (`final_verify_proofs/`, MuMu VM #2 Zero-Root) & Teardown
+- Startup log server xác nhận **`Listening  : http://127.0.0.1:18180`** (không còn `0.0.0.0`).
+- Ảnh đã kiểm tra trực tiếp: `f01_ch6_lock.png` (`Chapter 6 Key` + `Peppermint's Trust Lv.2 — The Protagonist reaches Lv.10`), `f03_shop_packs_clean.png` (`Adventure Support Pack`), `f04b_shop_candy_final.png` (`Adult Rorona's / Meruru's / Auseil's / Phonic's / Aurel's Limit Candy`), `f06_synth_clean.png` (`Alc Lv 10`), `f07_container_final.png` (` Swap`), `f08_worldmap_final.png` (`Ribrum Rd.1`, hết chồng chữ), `f05_gacha_clean.png` (`(Paid: ) 0`). *(Ghi chú nhỏ giữ nguyên theo NGUI prefab gốc: `★Reward` chạm nhẹ sao trên `f02_quest_special_clean.png`, dấu `)` sau `31,869` trên `f05`.)*
+- Audit: `455` dòng server (`catch_all=0, asset_miss=0, http_404=0, http_5xx=0, srv_ex=0, AO/Unity errors=0`; `11` dòng logcat đều là nhiễu `GmsIntent`/`Nearby`/`Finsky` của giả lập).
+- Teardown & An toàn: VM #2 đã xóa sạch (`info -v all` chỉ còn `"0"`, `"1"`), `E:\ao_final_verify_sandbox` đã xóa, Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*

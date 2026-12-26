@@ -1,265 +1,527 @@
-﻿EnumGroup,Code,Name,Description
-Nhóm phân loại Enum hoặc Ký hiệu,Mã giá trị dùng nhập trong các file .csv,Tên định danh dễ nhớ,Giải thích chi tiết ý nghĩa và nơi áp dụng
-Syntax,//,HideRowColumn,"Cột đầu tiên ở mọi bảng dữ liệu: gõ bất kỳ ký tự nào (vd '//', '#', 'x') để ẩn/tắt dòng đó mà không cần xóa"
-Syntax,#,CommentLine,Bất kỳ dòng nào có ô đầu tiên bắt đầu bằng '#' hoặc '//' đều bị bỏ qua khi import
-Syntax,|,ListSeparator,Dấu ngăn cách nhiều phần tử trong 1 ô (ví dụ: 3101|401|301 hoặc 1=35|2=45|3=20)
-Syntax,=,TupleSeparator,Dấu nối cặp khóa=giá_trị hoặc bộ_ba=chi_tiết trong 1 phần tử (ví dụ: ItemDF=Count=Qty=Trait hoặc ItemDF=Weight)
-Syntax,0,WildcardOrNone,"Ở cột ID lọc/điều kiện (như AreaID, EnemyDF, ItemDF, SpotNo): giá trị 0 thường mang nghĩa 'mặc định / áp dụng chung / không có'"
-Gender,0,UnsetOrAll,Chưa chọn giới tính (khi vừa tạo acc mới -> mở màn Tạo nhân vật) HOẶC dùng cho mọi giới tính
-Gender,1,Male,Nam (Nhân vật chính Nam hoặc đồng đội Nam như Cresson)
-Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như Sorel, Anise)"
-ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
-ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
-ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
-ItemCategory,16,FoodItem,Vật phẩm món ăn / 料理 chế tác trong Atelier
-ItemCategory,20,WeaponRight,Vũ khí tay phải (Trang bị)
-ItemCategory,21,ShieldLeft,Khiên / tay trái (Trang bị)
-ItemCategory,31,Head,Mũ / nón (Trang bị)
-ItemCategory,32,Body,"Trang phục thân (Trang bị, vd 30029999 đồ tân thủ OG)"
-ItemCategory,40,Accessory,Phụ kiện (Trang bị)
-ItemCategory,50,ExpPotion,Thuốc tăng EXP nhân vật (vd 50010001 = EXP Potion Tiểu)
-ItemCategory,51,WeaponOil,Dầu cường hóa Vũ khí/Khiên (51xx0001..0003)
-ItemCategory,52,ArmorOil,Dầu cường hóa Mũ/Áo giáp (5201..5202)
-ItemCategory,53,AccessoryOil,Dầu cường hóa Phụ kiện (53010001..0003)
-ItemCategory,54,LimitStar,Đá đột phá cấp trang bị リミットスター (54010001)
-ItemCategory,55,UniversalOil,Dầu cường hóa Vạn năng cho mọi trang bị (55010001..0003)
-ItemCategory,56,BlazeMateria,Nguyên liệu tăng cấp Blaze Arts (vd 56010001..56010003)
-EnhanceFeedKind,1,Equip,Phôi cường hóa là Trang bị (ItemCategory 20..40)
-EnhanceFeedKind,2,Oil,Phôi cường hóa là Dầu cường hóa (ItemCategory 51..55)
-InventoryPlace,CON,Container,Kho chứa đồ tại Học viện (PLC=1)
-InventoryPlace,RCK,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (PLC=2)
-InventoryPlace,EQU,Equipped,Danh sách vật phẩm đang trang bị hoặc túi trang bị đặc biệt (PLC=3)
-SpotKind,1,Kinoko,"Bãi nấm (Area 1: マッシュルーム, 消臭ゴケ)"
-SpotKind,2,Grass,"Bụi cỏ (Area 1: ヒース草, 小麦, リーキ, 木の蔓, うに)"
-SpotKind,3,Stone,"Mỏ đá / quặng (Area 1: 鉄鉱石, 黒曜石)"
-SpotKind,4,Flower,"Bụi hoa thường (Area 1: 睡蓮花, ヒース草)"
-SpotKind,5,Fishing,"Điểm câu cá thường (Area 1: 魚のウロコ, サーモン)"
-SpotKind,8,RainWater,"Vũng nước sương mai (Area 1: 朝露の雫, 玉露の雫)"
-SpotKind,9,Tree,"Cây táo (Area 1: 青リンゴ, はちみつ, 完熟リンゴ, うに, 絹糸)"
-SpotKind,10,FrogOil,"Điểm ếch / ven hồ (Area 1: ガマの油, カエルのタマゴ)"
-SpotKind,12,Bird,Tổ chim / bầy chim (Area 1: ふわふわの羽毛)
-SpotKind,13,Rabbits,Hang thỏ (Area 1: まるいフン)
-SpotKind,14,Carriage,"Xe ngựa hỏng (Area 1: rớt cố định 3 món, QTY=70/85, TRT=100103)"
-SpotKind,15,TreeS,"Cây lớn / cây rừng (Area 1: トネリコの枝, 木の蔓, ウォールナッツ, 絹糸, うに)"
-SpotKind,16,FlowerN,Hoa trắng ven đường (Area 1: 睡蓮花)
-SpotKind,17,StoneN,"Đá nhỏ / mỏ khoáng nhỏ (Area 1: 鉄鉱石, 黒曜石)"
-SpotKind,20,ShiningFishing,"Điểm câu cá lấp lánh (Area 1: 魚のウロコ, サーモン)"
-PoolMode,Normal,NormalPool,Bảng tỉ lệ rớt khi nhặt bình thường (không dùng Dụng cụ tiên)
-PoolMode,Rare,RareToolPool,Bảng tỉ lệ rớt nâng cao khi dùng Dụng cụ tiên (tăng tỉ lệ món hiếm)
-DropTier,0,NoChest,Quái không rớt rương khi bị tiêu diệt
-DropTier,1,WoodChest,Quái rớt rương gỗ thường (DR=1)
-DropTier,3,GoldChest,Quái rớt rương vàng hiếm (DR=3)
-WealthDF,1,Cole,Tiền vàng Cole (コ－ル)
-WealthDF,2,Ether,Tinh thể Ether (エーテル)
-WealthDF,3,FairyTicket,Vé Tiên (妖精チケット)
-WealthDF,4,FairySpoon,Muỗng Tiên (妖精スプーン)
-WealthDF,6,LimitCandyHero,Kẹo Giới hạn Nhân vật chính (EXC=6)
-WealthDF,7,LimitCandySorel,Kẹo Giới hạn Sorel (EXC=7)
-WealthDF,8,LimitCandyAnise,Kẹo Giới hạn Anise Hyssop (EXC=8)
-WealthDF,9,LimitCandyCresson,Kẹo Giới hạn Cresson (EXC=9)
-WealthDF,10,LimitCandyAngelica,Kẹo Giới hạn Angelica (EXC=10)
-WealthDF,11,ReviveTicket,Vé Hồi sinh (復活チケット)
-WealthDF,12,LimitCandyValerian,Kẹo Giới hạn Valerian (EXC=12)
-WealthDF,19,GachaTicket,Vé Gacha đơn (ガチャチケット)
-WealthDF,20,GachaTicket10,Vé Gacha 10 lần (10連ガチャチケット)
-WealthDF,55,InstantReturnTicket,Vé Về Ngay tức thì cho Treasure Hunt (即帰還チケット)
-WealthDF,86,LimitFlood,リミットフラッド (Đá đột phá giới hạn phẩm chất trang bị 100 -> 120)
-WealthDF,9999,AcademyPoint,Điểm Học viện (アカデミーポイント)
-QuestCategory,1,Main,Nhiệm vụ Chính tuyến (CATEG=1)
-QuestCategory,2,Side,Nhiệm vụ Phụ theo chương (CATEG=2; alias Sub=2)
-QuestCategory,3,SubNormal,Nhiệm vụ Ủy thác Bảng thường (CATEG=3; alias Bulletin=3)
-QuestCategory,4,SubExtra,Nhiệm vụ Khảo thí Học viện (CATEG=4)
-QuestCategory,5,Chara,Nhiệm vụ Nhân vật đồng đội (CATEG=5)
-QuestCategory,6,EventSpecial,Nhiệm vụ Sự kiện Đặc biệt (CATEG=6)
-QuestCategory,7,EventNormal,Nhiệm vụ Sự kiện Thường (CATEG=7)
-QuestCategory,8,EventExtra,Nhiệm vụ Sự kiện Extra (CATEG=8)
-QuestGroup,1,Main,Nhóm Tab Chính tuyến (GROUP=1)
-QuestGroup,2,Chara,Nhóm Tab Nhân vật (GROUP=2)
-QuestGroup,3,Side,Nhóm Tab Nhiệm vụ Phụ (GROUP=3)
-QuestGroup,4,Event,Nhóm Sự kiện (GROUP=4)
-QuestGroup,5,Normal,Nhóm Tab Ủy thác / Khảo thí (GROUP=5)
-QuestGroup,6,Ticket,Nhóm Tab Special tốn vé/Ether (GROUP=6)
-QuestGroup,7,Extra,Nhóm Nhiệm vụ Extra ẩn (GROUP=7)
-QuestType,5001,Subjugation,Diệt quái mục tiêu (ENM)
-QuestType,5007,Delivery,Giao nộp vật phẩm (DLV)
-QuestType,5009,Item,Sở hữu / Điều chế vật phẩm (GET)
-QuestType,5011,Area,Đặt chân vào khu vực (REG)
-QuestType,5012,Place,Đi tới địa điểm cụ thể (ARA)
-QuestType,5017,Talk,Nói chuyện NPC / cốt truyện (TALK)
-QuestType,5018,TalkDelivery,Nói chuyện kết hợp giao nộp
-QuestSTT,1,Impossible,Chưa mở khóa / bị khóa theo điều kiện Degree hoặc Chapter
-QuestSTT,2,Orderable,"Nhiệm vụ khả dụng, có thể nhận (alias CanOrder=2)"
-QuestSTT,3,Ordering,Nhiệm vụ đang thực hiện
-QuestSTT,4,Achieve,Nhiệm vụ đã hoàn thành
-QuestSTT,5,Discard,Nhiệm vụ đã hủy / bỏ qua
-QuestSTP,1,BeforeOrder,Bước trạng thái trước khi nhận
-QuestSTP,2,TryTarget,Bước đang thực hiện mục tiêu
-QuestSTP,3,OnAchieve,Bước hoàn tất mục tiêu
-CondKind,REG,ReachArea,Điều kiện: Đặt chân vào Area/Vùng bản đồ (DF = AreaID)
-CondKind,ENM,KillEnemy,Điều kiện: Tiêu diệt quái (DF = EnemyDF)
-CondKind,DLV,DeliverItem,Điều kiện: Giao nộp vật phẩm (DF = ItemDF)
-CondKind,TALK,TalkNpc,Điều kiện: Nói chuyện với NPC trong cốt truyện quest
-CondKind,GET,ObtainItem,Điều kiện: Điều chế / sở hữu vật phẩm (DF = ItemDF)
-CondKind,PIC,PickupSpot,Điều kiện: Thu thập tại điểm nhặt
-CondKind,ALC,AlchemyLv,Điều kiện: Đạt cấp Giả kim
-CondKind,MIX,AlchemyCraft,Điều kiện: Thực hiện điều chế
-CondKind,BTL,WinBattle,Điều kiện: Chiến thắng trận chiến
-CondKind,ARA,ReachPoint,Điều kiện: Đi tới địa điểm ARA (DF = PointID)
-DegreeMissionType,1,Subjugation,Danh hiệu Chiến đấu / Tiêu diệt quái
-DegreeMissionType,2,Alter,Danh hiệu Giả kim thuật
-DegreeMissionType,4,Explore,Danh hiệu Thám hiểm
-DegreeMissionType,5,Other,Danh hiệu Khác (Cốt truyện / Đồng đội / Chương)
-DegreeMetricKind,1,KeySideQuestsCleared,Đếm số Key Side Quest đã hoàn thành theo KEY_QUEST (TargetParam)
-DegreeMetricKind,2,BattleWinCount,Tổng số trận thắng chiến đấu
-DegreeMetricKind,3,AlchemyLevel,Cấp độ Giả kim hiện tại
-DegreeMetricKind,4,OwnedCharaLevel,Cấp độ của nhân vật TargetParam trong Party.MMB
-DegreeMetricKind,5,CharaOwned,1 nếu sở hữu nhân vật TargetParam trong Party.MMB
-DegreeMetricKind,10,SpecificQuestCleared,1 nếu đã hoàn thành Quest TargetParam
-DegreeMetricKind,11,FlagSet,1 nếu cờ Flag TargetParam đã mở
-DegreeMetricKind,12,EnemyKindKillCount,Tổng số quái loại TargetParam (eKind) đã tiêu diệt
-CommissionCycle,1,Anytime,Nhiệm vụ Ủy thác nhận lại tự do bất kỳ lúc nào
-CommissionCycle,2,Daily,Làm mới hàng ngày theo DailyResetHourJst
-CommissionCycle,3,Weekly,Làm mới hàng tuần
-CommissionCycle,4,Once,Chỉ làm một lần (vd Khảo thí)
-TraitFamily,1001,QualityUp,品質上昇 (Tăng phẩm chất - TraitId 100101..100115 theo cấp)
-TraitFamily,1002,DestroyUp,"破壊力増加 (Tăng sức công phá - うに, 鉄鉱石, 黒曜石)"
-TraitFamily,1003,HealUp,回復力増加 (Tăng hiệu quả hồi phục - ヒース草)
-TraitFamily,1010,SleepCure,眠り回復 (Giải ngủ - 睡蓮花)
-TraitScope,Gather,GatherPerItem,Quy tắc chọn Trait cố định/mặc định theo từng ItemDF khi nhặt dã ngoại
-TraitScope,GatherExtra,GatherMidAreaMix,Nhóm Trait mở rộng trộn thêm khi AreaLevel nằm trong [AreaLvMin..AreaLvMax]
-TraitScope,Enemy,EnemyDropTraits,Nhóm Trait dùng khi rớt từ rương quái vật
-RuleType,SpotTool,SpotToolMapping,Ánh xạ SpotKind -> Dụng cụ tiên tương ứng (ToolItemDF)
-RuleType,ToolDurability,ToolUsesByQty,Số lần sử dụng của Dụng cụ tiên dựa theo phẩm chất [MinQty..MaxQty]
-RuleType,PowderDuration,PowderMinutesByQty,Thời gian hiệu lực (phút) của Bột tiên dựa theo phẩm chất [MinQty..MaxQty]
-OverrideAction,Edit,EditSpawnLine,Sửa dòng SpawnList có sẵn trùng PosNo (giữ nguyên giá trị cũ ở các ô bỏ trống)
-OverrideAction,Add,AddSpawnLine,Thêm mới 1 điểm Spawn có PosNo vào cuối SpawnList của AreaID
-OverrideAction,Disable,RemoveSpawnLine,Xóa/ẩn hoàn toàn dòng Spawn có PosNo ra khỏi SpawnList của AreaID
-RecipeUnlockMode,0,Disabled,Chỉ mở các công thức có UnlockOnStart=1 trong StarterRecipe.csv
-RecipeUnlockMode,1,AllMaterials,Mở khóa công thức khi đã từng thu thập đủ tất cả nguyên liệu thành phần (RSP) theo chuẩn OG
-RecipeUnlockMode,2,AnyMaterial,Mở khóa công thức ngay khi thu thập được bất kỳ nguyên liệu thành phần nào trong RSP
-GrowTabKind,0,None,Chưa chọn tab Tăng trưởng nhân vật (キャラ育成)
-GrowTabKind,1,Exceed,Tab Đột phá Giới hạn / Limit Break (限界突破)
-GrowTabKind,2,Food,Tab Thức ăn / Nâng chỉ số (料理・ステータス - khóa sau TutorialFlag 52 chuẩn OG)
-GrowTabKind,3,ExpPotion,Tab Thuốc EXP / Tăng cấp (経験値ポーション)
-GrowTabKind,4,BlazeMateria,Tab Blaze Arts Materia (ブレイズアーツ強化)
-DailyMissionMetricKind,1,DailyAllComplete,Hoàn thành tất cả nhiệm vụ ngày còn lại (NO=1..5)
-DailyMissionMetricKind,2,EnemyKill,Tiêu diệt quái vật bất kỳ (EnemyKillCount)
-DailyMissionMetricKind,3,BattleWin,Thắng trận đấu (BattleWinCount)
-DailyMissionMetricKind,4,BattleSkillUseWin,Thắng trận khi có sử dụng kỹ năng (SKL_ACT_CNT / SKL_L_CNT / USSKL / BA_USG_CNT)
-DailyMissionMetricKind,5,Gather,Thu thập nguyên liệu tại điểm nhặt (GatherCount)
-DailyMissionMetricKind,6,AlchemyCraft,Giả kim chế tạo vật phẩm bất kỳ (AlchemyCraftCount)
-DailyMissionMetricKind,7,CraftAttackItem,Giả kim chế tạo vật phẩm tấn công CATEG=13 (CraftAttackItemCount)
-DailyMissionMetricKind,8,CraftFoodItem,Giả kim chế tạo món ăn CATEG=16 (CraftFoodItemCount)
-DailyMissionMetricKind,9,EquipEnhance,Cường hóa / nâng phẩm chất trang bị (EquipEnhanceCount)
-DailyMissionMetricKind,10,DeliveryQuestClear,Hoàn thành nhiệm vụ giao nạp vật phẩm (DeliveryQuestClearCount)
-DailyMissionMetricKind,11,TreasureHuntStart,Bắt đầu 1 chuyến Treasure Hunt (TreasureHuntStartCount)
-DailyMissionMetricKind,12,GachaDraw,Quay Gacha (GachaDrawCount)
-HuntStatus,0,Idle,Slot Treasure Hunt đang trống
-HuntStatus,1,Running,Đang thám hiểm (tính ngược LEFTTM)
-HuntStatus,2,Completed,Đã hết giờ chờ nhận kết quả (Result)
-HuntReturnType,-1,None,Chưa chọn kiểu thu hồi
-HuntReturnType,0,TimeElapsed,Hoàn thành hết thời gian chờ
-HuntReturnType,1,Immediate,Về ngay bằng Vé 即帰還チケット (DF=55)
-HuntReturnType,2,Retire,Hủy chuyến thám hiểm giữa chừng (không quà)
-HuntConditionType,1,TotalLv,Tổng Lv đội hình >= X
-HuntConditionType,2,CharaCnt,Số thành viên tối đa <= X hoặc yêu cầu số người
-HuntConditionType,3,TargetChara,Đội hình chứa nhân vật DF cụ thể
-HuntConditionType,4,MinLv,Mọi thành viên đạt tối thiểu Lv X
-HuntConditionType,8,EquipOrItem,Thành viên trang bị đúng vật phẩm/vũ khí DF
-HuntSuccessTier,0,None,Thất bại / Rút lui
-HuntSuccessTier,1,Success,Thành công thường (RWD)
-HuntSuccessTier,2,GreatSuccess,Đại thành công (Rate * BNS)
-HuntSuccessTier,3,SuperSuccess,Siêu đại thành công (Super Rate)
-StorageKind,1,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (com/ruck/Show & com/ruck/Enlarge)
-StorageKind,2,Container,Kho chứa đồ tại Học viện mở sau Chương 5 (com/container/Show & com/container/Enlarge)
-SkillEffectKind,0,None,Không có hiệu ứng bị động
-SkillEffectKind,101,StatusFix,eSTATUS_FIX — Cộng thẳng chỉ số cơ bản trên trang bị (client xử lý qua TRT)
-SkillEffectKind,102,StatusRate,eSTATUS_RATE — Cộng % chỉ số trên trang bị
-SkillEffectKind,103,DamageRate,eDAMAGE_RATE — Tăng % sát thương kỹ năng (client xử lý qua TRT)
-SkillEffectKind,117,StealEther,eSTEAL_ETHER — Trộm Ether từ quái vật khi đánh thường (スティール USSKL)
-SkillEffectKind,118,TreasureAdd,eTREASURE_ADD — Nhân đôi rương drop trận thường không phải Boss (トレジャーハント/さがしもの USSKL)
-SkillEffectKind,127,QualityUp,eQUALITY_UP — Tăng phẩm chất nguyên liệu khi đặt trong MAT điều chế (品質上昇/調合品質上昇)
-SkillEffectKind,181,BattleExpUp,eBATTLE_EXP_UP — Tăng % EXP nhận được sau trận đấu (戦闘経験値増加/若き秀才の手腕 USSKL)
-SkillEffectKind,201,Composite,eCOMPOSITE — Trait tổ hợp ghép nhiều chỉ số từ combSkillList (vd 物理・攻防強化)
-DungeonUnlockMode,0,None,Không kiểm tra quest (luôn đạt điều kiện mở khóa quest khi Enabled=1)
-DungeonUnlockMode,1,QuestCleared,Yêu cầu UnlockQuestDF đã hoàn thành (CLR=1 / ClearedQuestDfs)
-DungeonUnlockMode,2,QuestOrderedOrCleared,Cho phép khi UnlockQuestDF đang thực hiện (STT=Ordering) hoặc đã hoàn thành (tránh deadlock với quest DUN=DungeonID)
-ShopLimitKind,0,None,Không giới hạn số lần mua (EShopLimitKind.eNONE)
-ShopLimitKind,1,Once,Giới hạn tổng số lần mua vĩnh viễn trên tài khoản (EShopLimitKind.eONCE)
-ShopLimitKind,2,Daily,Giới hạn số lần mua mỗi ngày theo lịch JST (EShopLimitKind.eDAILY)
-ShopLimitKind,3,Monthly,Giới hạn số lần mua mỗi tháng theo lịch JST (EShopLimitKind.eMONTHLY)
-ShopRewardKind,1,Item,Gói hàng Shop chỉ trao vật phẩm (ITM)
-ShopRewardKind,2,Wealth,Gói hàng Shop chỉ trao tiền tệ / vé / kẹo (WTH)
-ShopRewardKind,3,Pack,Gói kết hợp cả vật phẩm (ITM) lẫn tiền tệ/vé (WTH)
-GachaEntryKind,1,Item,Phần thưởng Gacha là trang bị / vật phẩm (item.json)
-GachaEntryKind,2,Chara,Phần thưởng Gacha là nhân vật Playable (chara.json; trùng sẽ đổi sang Kẹo Giới hạn chara.EXC)
-RewardType,0,None,Không có thưởng (eRewardType.None)
-RewardType,1,Item,Thưởng là vật phẩm (eRewardType.Item)
-RewardType,2,Wealth,Thưởng là tiền tệ / vé (eRewardType.Wealth)
-RewardType,3,Chara,Thưởng là nhân vật (eRewardType.Chara)
-LoginBonusType,0,None,Không xác định (ELoginBonusType.None)
-LoginBonusType,1,Normal,Quà đăng nhập thường (ELoginBonusType.Normal)
-LoginBonusType,2,Event,Quà đăng nhập sự kiện (ELoginBonusType.Event)
-LoginBonusType,3,Special,Quà đăng nhập đặc biệt (ELoginBonusType.Special)
-WealthDF,13,LimitCandyCatnip,Kẹo Giới hạn Catnip (EXC=13)
-WealthDF,14,LimitCandyTandorion,Kẹo Giới hạn Tandorion (EXC=14)
-WealthDF,15,LimitCandyRorona,Kẹo Giới hạn Rorona (EXC=15)
-WealthDF,16,LimitCandyMarie,Kẹo Giới hạn Marie (EXC=16)
-WealthDF,17,LimitCandyBergamot,Kẹo Giới hạn Bergamot (EXC=17)
-WealthDF,18,LimitCandyMarjoram,Kẹo Giới hạn Marjoram (EXC=18)
-WealthDF,21,GachaTicketStar4,Vé Gacha ☆4+ (☆4以上確定ガチャチケット)
-WealthDF,31,LimitCandyTotori,Kẹo Giới hạn Totori (EXC=31)
-WealthDF,32,LimitCandyFragment,Mảnh Kẹo Giới hạn (限界キャンディの欠片)
-WealthDF,33,LimitCandyHazel,Kẹo Giới hạn Hazel (EXC=33)
-WealthDF,34,GachaTicketSpecial,Vé Gacha Đặc biệt (SPガチャチケット)
-WealthDF,35,LimitCandyAyesha,Kẹo Giới hạn Ayesha (EXC=35)
-WealthDF,36,LimitCandyWilbell,Kẹo Giới hạn Wilbell (EXC=36)
-WealthDF,37,LimitCandyRue,Kẹo Giới hạn Rue (EXC=37)
-WealthDF,40,LimitCandyEscha,Kẹo Giới hạn Escha (EXC=40)
-WealthDF,41,LimitCandyLogy,Kẹo Giới hạn Logy (EXC=41)
-WealthDF,42,LimitCandyRadiata,Kẹo Giới hạn Radiata (EXC=42)
-WealthDF,43,LimitCandyLycoris,Kẹo Giới hạn Lycoris (EXC=43)
-WealthDF,47,LimitCandyShunran,Kẹo Giới hạn Shunran (EXC=47)
-WealthDF,48,LimitCandyUme,Kẹo Giới hạn Ume (EXC=48)
-WealthDF,50,LimitCandySterk,Kẹo Giới hạn Sterk (EXC=50)
-WealthDF,51,LimitCandyMimi,Kẹo Giới hạn Mimi (EXC=51)
-WealthDF,56,LimitCandyLydie,Kẹo Giới hạn Lydie (EXC=56)
-WealthDF,57,LimitCandySuelle,Kẹo Giới hạn Suelle (EXC=57)
-WealthDF,58,LimitCandyNelke,Kẹo Giới hạn Nelke (EXC=58)
-WealthDF,59,AdventChallengeTicket,Vé Đột kích Giáng Lâm (降臨挑戦チケット)
-WealthDF,60,LimitCandyAmaryllis,Kẹo Giới hạn Amaryllis (EXC=60)
-WealthDF,61,LimitCandyVerbena,Kẹo Giới hạn Verbena (EXC=61)
-WealthDF,62,LimitCandySophie,Kẹo Giới hạn Sophie (EXC=62)
-WealthDF,63,LimitCandyRyza,Kẹo Giới hạn Ryza (EXC=63)
-WealthDF,67,LimitCandyLulua,Kẹo Giới hạn Lulua (EXC=67)
-WealthDF,68,LimitCandyAdultRorona,Kẹo Giới hạn Adult Rorona (EXC=68)
-WealthDF,69,LimitCandyMeruru,Kẹo Giới hạn Meruru (EXC=69)
-WealthDF,70,LimitCandyOseille,Kẹo Giới hạn Sorel Oseille (EXC=70)
-WealthDF,72,LimitCandyPhonic,Kẹo Giới hạn Anise Phonic (EXC=72)
-WealthDF,74,LimitCandyAurel,Kẹo Giới hạn Aurel (EXC=74)
-WealthDF,9000,AdventMedal,Huy chương Giáng Lâm (降臨メダル)
-DungeonKind,1,PartsProcedural,Dungeon sinh tầng tự động bằng DunGen (10001, 100001)
-DungeonKind,2,FieldDungeon,Dungeon dạng map cố định dùng SpawnList (100002, 100003)
-DungeonSpotRole,1,Gather,Điểm thu thập trong Dungeon (POS=1001..1003)
-DungeonSpotRole,2,Gimmick,Chướng ngại vật/cơ chế trong Dungeon (POS=3001..3002)
-DungeonSpotRole,3,NormalEnemy,Quái thường trong Dungeon (POS=2000..2004)
-DungeonSpotRole,4,FloorBoss,Boss tầng Dungeon (POS=2997..2999)
-DungeonSpotRole,5,QuestBoss,Boss nhiệm vụ trong Dungeon (POS>=100000000)
-DungeonSpotRole,6,QuestArea,Vòng sự kiện QuestArea trên tầng 5F (POS=4001)
-DungeonSpotRole,7,ExitPortal,Cổng chuyển tầng/thoát Dungeon (POS=99)
-WealthType,24,EnhanceQuestTicket,強化クエストチケット (vé vào 100002 黄金の果樹園 sau Ch.5)
-WealthType,25,SpoonQuestTicket,スプーンクエストチケット (vé vào 100003 キノコの大地 sau Ch.5)
-SpotKind,0,Egg,Ổ trứng (eSpawnItemKind.Egg)
-SpotKind,6,CatchNet,Lưới bắt côn trùng (eSpawnItemKind.CatchNet)
-SpotKind,7,Quest,Điểm nhặt nhiệm vụ (eSpawnItemKind.Quest)
-SpotKind,11,Grape,"Cây nho Area 2 リブルム (Pickup_Budou: マスカット, 完熟ブドウ)"
-SpotKind,18,Mouse,Chuột (eSpawnItemKind.Mouse)
-SpotKind,19,Gull,Hải âu (eSpawnItemKind.Gull)
-DegreeMetricKind,13,AcademyPoints,Điểm Học viện tích lũy (Wealth DF=9999 — Degrees 71..75)
-DegreeMetricKind,14,SpecificEnemyKillCount,Số lần hạ gục EnemyDF cụ thể (Stats.KillsByEnemyDf — Boss tầng 81/84/87/91/94/152/155/156)
-AreaUnlockMode,0,None,Không yêu cầu quest (chỉ xét Enabled trong AreaUnlockRule.csv)
-AreaUnlockMode,1,QuestCleared,Yêu cầu hoàn thành UnlockQuestDF hoặc đã có trong Areas.LIST
-AreaUnlockMode,2,QuestOrderedOrCleared,Yêu cầu đang làm hoặc đã xong UnlockQuestDF
+﻿EnumGroup,Code,Name,Description
+
+Nhóm phân loại Enum hoặc Ký hiệu,Mã giá trị dùng nhập trong các file .csv,Tên định danh dễ nhớ,Giải thích chi tiết ý nghĩa và nơi áp dụng
+
+Syntax,//,HideRowColumn,"Cột đầu tiên ở mọi bảng dữ liệu: gõ bất kỳ ký tự nào (vd '//', '#', 'x') để ẩn/tắt dòng đó mà không cần xóa"
+
+Syntax,#,CommentLine,Bất kỳ dòng nào có ô đầu tiên bắt đầu bằng '#' hoặc '//' đều bị bỏ qua khi import
+
+Syntax,|,ListSeparator,Dấu ngăn cách nhiều phần tử trong 1 ô (ví dụ: 3101|401|301 hoặc 1=35|2=45|3=20)
+
+Syntax,=,TupleSeparator,Dấu nối cặp khóa=giá_trị hoặc bộ_ba=chi_tiết trong 1 phần tử (ví dụ: ItemDF=Count=Qty=Trait hoặc ItemDF=Weight)
+
+Syntax,0,WildcardOrNone,"Ở cột ID lọc/điều kiện (như AreaID, EnemyDF, ItemDF, SpotNo): giá trị 0 thường mang nghĩa 'mặc định / áp dụng chung / không có'"
+
+Gender,0,UnsetOrAll,Chưa chọn giới tính (khi vừa tạo acc mới -> mở màn Tạo nhân vật) HOẶC dùng cho mọi giới tính
+
+Gender,1,Male,Nam (Nhân vật chính Nam hoặc đồng đội Nam như Cresson)
+
+Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như Sorel, Anise)"
+
+ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
+
+ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
+
+ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
+
+ItemCategory,16,FoodItem,Vật phẩm món ăn / 料理 chế tác trong Atelier
+
+ItemCategory,20,WeaponRight,Vũ khí tay phải (Trang bị)
+
+ItemCategory,21,ShieldLeft,Khiên / tay trái (Trang bị)
+
+ItemCategory,31,Head,Mũ / nón (Trang bị)
+
+ItemCategory,32,Body,"Trang phục thân (Trang bị, vd 30029999 đồ tân thủ OG)"
+
+ItemCategory,40,Accessory,Phụ kiện (Trang bị)
+
+ItemCategory,50,ExpPotion,Thuốc tăng EXP nhân vật (vd 50010001 = EXP Potion Tiểu)
+
+ItemCategory,51,WeaponOil,Dầu cường hóa Vũ khí/Khiên (51xx0001..0003)
+
+ItemCategory,52,ArmorOil,Dầu cường hóa Mũ/Áo giáp (5201..5202)
+
+ItemCategory,53,AccessoryOil,Dầu cường hóa Phụ kiện (53010001..0003)
+
+ItemCategory,54,LimitStar,Đá đột phá cấp trang bị リミットスター (54010001)
+
+ItemCategory,55,UniversalOil,Dầu cường hóa Vạn năng cho mọi trang bị (55010001..0003)
+
+ItemCategory,56,BlazeMateria,Nguyên liệu tăng cấp Blaze Arts (vd 56010001..56010003)
+
+EnhanceFeedKind,1,Equip,Phôi cường hóa là Trang bị (ItemCategory 20..40)
+
+EnhanceFeedKind,2,Oil,Phôi cường hóa là Dầu cường hóa (ItemCategory 51..55)
+
+InventoryPlace,CON,Container,Kho chứa đồ tại Học viện (PLC=1)
+
+InventoryPlace,RCK,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (PLC=2)
+
+InventoryPlace,EQU,Equipped,Danh sách vật phẩm đang trang bị hoặc túi trang bị đặc biệt (PLC=3)
+
+SpotKind,1,Kinoko,"Bãi nấm (Area 1: マッシュルーム, 消臭ゴケ)"
+
+SpotKind,2,Grass,"Bụi cỏ (Area 1: ヒース草, 小麦, リーキ, 木の蔓, うに)"
+
+SpotKind,3,Stone,"Mỏ đá / quặng (Area 1: 鉄鉱石, 黒曜石)"
+
+SpotKind,4,Flower,"Bụi hoa thường (Area 1: 睡蓮花, ヒース草)"
+
+SpotKind,5,Fishing,"Điểm câu cá thường (Area 1: 魚のウロコ, サーモン)"
+
+SpotKind,8,RainWater,"Vũng nước sương mai (Area 1: 朝露の雫, 玉露の雫)"
+
+SpotKind,9,Tree,"Cây táo (Area 1: 青リンゴ, はちみつ, 完熟リンゴ, うに, 絹糸)"
+
+SpotKind,10,FrogOil,"Điểm ếch / ven hồ (Area 1: ガマの油, カエルのタマゴ)"
+
+SpotKind,12,Bird,Tổ chim / bầy chim (Area 1: ふわふわの羽毛)
+
+SpotKind,13,Rabbits,Hang thỏ (Area 1: まるいフン)
+
+SpotKind,14,Carriage,"Xe ngựa hỏng (Area 1: rớt cố định 3 món, QTY=70/85, TRT=100103)"
+
+SpotKind,15,TreeS,"Cây lớn / cây rừng (Area 1: トネリコの枝, 木の蔓, ウォールナッツ, 絹糸, うに)"
+
+SpotKind,16,FlowerN,Hoa trắng ven đường (Area 1: 睡蓮花)
+
+SpotKind,17,StoneN,"Đá nhỏ / mỏ khoáng nhỏ (Area 1: 鉄鉱石, 黒曜石)"
+
+SpotKind,20,ShiningFishing,"Điểm câu cá lấp lánh (Area 1: 魚のウロコ, サーモン)"
+
+PoolMode,Normal,NormalPool,Bảng tỉ lệ rớt khi nhặt bình thường (không dùng Dụng cụ tiên)
+
+PoolMode,Rare,RareToolPool,Bảng tỉ lệ rớt nâng cao khi dùng Dụng cụ tiên (tăng tỉ lệ món hiếm)
+
+DropTier,0,NoChest,Quái không rớt rương khi bị tiêu diệt
+
+DropTier,1,WoodChest,Quái rớt rương gỗ thường (DR=1)
+
+DropTier,3,GoldChest,Quái rớt rương vàng hiếm (DR=3)
+
+WealthDF,1,Cole,Tiền vàng Cole (コ－ル)
+
+WealthDF,2,Ether,Tinh thể Ether (エーテル)
+
+WealthDF,3,FairyTicket,Vé Tiên (妖精チケット)
+
+WealthDF,4,FairySpoon,Muỗng Tiên (妖精スプーン)
+
+WealthDF,6,LimitCandyHero,Kẹo Giới hạn Nhân vật chính (EXC=6)
+
+WealthDF,7,LimitCandySorel,Kẹo Giới hạn Sorel (EXC=7)
+
+WealthDF,8,LimitCandyAnise,Kẹo Giới hạn Anise Hyssop (EXC=8)
+
+WealthDF,9,LimitCandyCresson,Kẹo Giới hạn Cresson (EXC=9)
+
+WealthDF,10,LimitCandyAngelica,Kẹo Giới hạn Angelica (EXC=10)
+
+WealthDF,11,ReviveTicket,Vé Hồi sinh (復活チケット)
+
+WealthDF,12,LimitCandyValerian,Kẹo Giới hạn Valerian (EXC=12)
+
+WealthDF,19,GachaTicket,Vé Gacha đơn (ガチャチケット)
+
+WealthDF,20,GachaTicket10,Vé Gacha 10 lần (10連ガチャチケット)
+
+WealthDF,55,InstantReturnTicket,Vé Về Ngay tức thì cho Treasure Hunt (即帰還チケット)
+
+WealthDF,86,LimitFlood,リミットフラッド (Đá đột phá giới hạn phẩm chất trang bị 100 -> 120)
+
+WealthDF,9999,AcademyPoint,Điểm Học viện (アカデミーポイント)
+
+QuestCategory,1,Main,Nhiệm vụ Chính tuyến (CATEG=1)
+
+QuestCategory,2,Side,Nhiệm vụ Phụ theo chương (CATEG=2; alias Sub=2)
+
+QuestCategory,3,SubNormal,Nhiệm vụ Ủy thác Bảng thường (CATEG=3; alias Bulletin=3)
+
+QuestCategory,4,SubExtra,Nhiệm vụ Khảo thí Học viện (CATEG=4)
+
+QuestCategory,5,Chara,Nhiệm vụ Nhân vật đồng đội (CATEG=5)
+
+QuestCategory,6,EventSpecial,Nhiệm vụ Sự kiện Đặc biệt (CATEG=6)
+
+QuestCategory,7,EventNormal,Nhiệm vụ Sự kiện Thường (CATEG=7)
+
+QuestCategory,8,EventExtra,Nhiệm vụ Sự kiện Extra (CATEG=8)
+
+QuestGroup,1,Main,Nhóm Tab Chính tuyến (GROUP=1)
+
+QuestGroup,2,Chara,Nhóm Tab Nhân vật (GROUP=2)
+
+QuestGroup,3,Side,Nhóm Tab Nhiệm vụ Phụ (GROUP=3)
+
+QuestGroup,4,Event,Nhóm Sự kiện (GROUP=4)
+
+QuestGroup,5,Normal,Nhóm Tab Ủy thác / Khảo thí (GROUP=5)
+
+QuestGroup,6,Ticket,Nhóm Tab Special tốn vé/Ether (GROUP=6)
+
+QuestGroup,7,Extra,Nhóm Nhiệm vụ Extra ẩn (GROUP=7)
+
+QuestType,5001,Subjugation,Diệt quái mục tiêu (ENM)
+
+QuestType,5007,Delivery,Giao nộp vật phẩm (DLV)
+
+QuestType,5009,Item,Sở hữu / Điều chế vật phẩm (GET)
+
+QuestType,5011,Area,Đặt chân vào khu vực (REG)
+
+QuestType,5012,Place,Đi tới địa điểm cụ thể (ARA)
+
+QuestType,5017,Talk,Nói chuyện NPC / cốt truyện (TALK)
+
+QuestType,5018,TalkDelivery,Nói chuyện kết hợp giao nộp
+
+QuestSTT,1,Impossible,Chưa mở khóa / bị khóa theo điều kiện Degree hoặc Chapter
+
+QuestSTT,2,Orderable,"Nhiệm vụ khả dụng, có thể nhận (alias CanOrder=2)"
+
+QuestSTT,3,Ordering,Nhiệm vụ đang thực hiện
+
+QuestSTT,4,Achieve,Nhiệm vụ đã hoàn thành
+
+QuestSTT,5,Discard,Nhiệm vụ đã hủy / bỏ qua
+
+QuestSTP,1,BeforeOrder,Bước trạng thái trước khi nhận
+
+QuestSTP,2,TryTarget,Bước đang thực hiện mục tiêu
+
+QuestSTP,3,OnAchieve,Bước hoàn tất mục tiêu
+
+CondKind,REG,ReachArea,Điều kiện: Đặt chân vào Area/Vùng bản đồ (DF = AreaID)
+
+CondKind,ENM,KillEnemy,Điều kiện: Tiêu diệt quái (DF = EnemyDF)
+
+CondKind,DLV,DeliverItem,Điều kiện: Giao nộp vật phẩm (DF = ItemDF)
+
+CondKind,TALK,TalkNpc,Điều kiện: Nói chuyện với NPC trong cốt truyện quest
+
+CondKind,GET,ObtainItem,Điều kiện: Điều chế / sở hữu vật phẩm (DF = ItemDF)
+
+CondKind,PIC,PickupSpot,Điều kiện: Thu thập tại điểm nhặt
+
+CondKind,ALC,AlchemyLv,Điều kiện: Đạt cấp Giả kim
+
+CondKind,MIX,AlchemyCraft,Điều kiện: Thực hiện điều chế
+
+CondKind,BTL,WinBattle,Điều kiện: Chiến thắng trận chiến
+
+CondKind,ARA,ReachPoint,Điều kiện: Đi tới địa điểm ARA (DF = PointID)
+
+DegreeMissionType,1,Subjugation,Danh hiệu Chiến đấu / Tiêu diệt quái
+
+DegreeMissionType,2,Alter,Danh hiệu Giả kim thuật
+
+DegreeMissionType,4,Explore,Danh hiệu Thám hiểm
+
+DegreeMissionType,5,Other,Danh hiệu Khác (Cốt truyện / Đồng đội / Chương)
+
+DegreeMetricKind,1,KeySideQuestsCleared,Đếm số Key Side Quest đã hoàn thành theo KEY_QUEST (TargetParam)
+
+DegreeMetricKind,2,BattleWinCount,Tổng số trận thắng chiến đấu
+
+DegreeMetricKind,3,AlchemyLevel,Cấp độ Giả kim hiện tại
+
+DegreeMetricKind,4,OwnedCharaLevel,Cấp độ của nhân vật TargetParam trong Party.MMB
+
+DegreeMetricKind,5,CharaOwned,1 nếu sở hữu nhân vật TargetParam trong Party.MMB
+
+DegreeMetricKind,10,SpecificQuestCleared,1 nếu đã hoàn thành Quest TargetParam
+
+DegreeMetricKind,11,FlagSet,1 nếu cờ Flag TargetParam đã mở
+
+DegreeMetricKind,12,EnemyKindKillCount,Tổng số quái loại TargetParam (eKind) đã tiêu diệt
+
+CommissionCycle,1,Anytime,Nhiệm vụ Ủy thác nhận lại tự do bất kỳ lúc nào
+
+CommissionCycle,2,Daily,Làm mới hàng ngày theo DailyResetHourJst
+
+CommissionCycle,3,Weekly,Làm mới hàng tuần
+
+CommissionCycle,4,Once,Chỉ làm một lần (vd Khảo thí)
+
+TraitFamily,1001,QualityUp,品質上昇 (Tăng phẩm chất - TraitId 100101..100115 theo cấp)
+
+TraitFamily,1002,DestroyUp,"破壊力増加 (Tăng sức công phá - うに, 鉄鉱石, 黒曜石)"
+
+TraitFamily,1003,HealUp,回復力増加 (Tăng hiệu quả hồi phục - ヒース草)
+
+TraitFamily,1010,SleepCure,眠り回復 (Giải ngủ - 睡蓮花)
+
+TraitScope,Gather,GatherPerItem,Quy tắc chọn Trait cố định/mặc định theo từng ItemDF khi nhặt dã ngoại
+
+TraitScope,GatherExtra,GatherMidAreaMix,Nhóm Trait mở rộng trộn thêm khi AreaLevel nằm trong [AreaLvMin..AreaLvMax]
+
+TraitScope,Enemy,EnemyDropTraits,Nhóm Trait dùng khi rớt từ rương quái vật
+
+RuleType,SpotTool,SpotToolMapping,Ánh xạ SpotKind -> Dụng cụ tiên tương ứng (ToolItemDF)
+
+RuleType,ToolDurability,ToolUsesByQty,Số lần sử dụng của Dụng cụ tiên dựa theo phẩm chất [MinQty..MaxQty]
+
+RuleType,PowderDuration,PowderMinutesByQty,Thời gian hiệu lực (phút) của Bột tiên dựa theo phẩm chất [MinQty..MaxQty]
+
+OverrideAction,Edit,EditSpawnLine,Sửa dòng SpawnList có sẵn trùng PosNo (giữ nguyên giá trị cũ ở các ô bỏ trống)
+
+OverrideAction,Add,AddSpawnLine,Thêm mới 1 điểm Spawn có PosNo vào cuối SpawnList của AreaID
+
+OverrideAction,Disable,RemoveSpawnLine,Xóa/ẩn hoàn toàn dòng Spawn có PosNo ra khỏi SpawnList của AreaID
+
+RecipeUnlockMode,0,Disabled,Chỉ mở các công thức có UnlockOnStart=1 trong StarterRecipe.csv
+
+RecipeUnlockMode,1,AllMaterials,Mở khóa công thức khi đã từng thu thập đủ tất cả nguyên liệu thành phần (RSP) theo chuẩn OG
+
+RecipeUnlockMode,2,AnyMaterial,Mở khóa công thức ngay khi thu thập được bất kỳ nguyên liệu thành phần nào trong RSP
+
+GrowTabKind,0,None,Chưa chọn tab Tăng trưởng nhân vật (キャラ育成)
+
+GrowTabKind,1,Exceed,Tab Đột phá Giới hạn / Limit Break (限界突破)
+
+GrowTabKind,2,Food,Tab Thức ăn / Nâng chỉ số (料理・ステータス - khóa sau TutorialFlag 52 chuẩn OG)
+
+GrowTabKind,3,ExpPotion,Tab Thuốc EXP / Tăng cấp (経験値ポーション)
+
+GrowTabKind,4,BlazeMateria,Tab Blaze Arts Materia (ブレイズアーツ強化)
+
+DailyMissionMetricKind,1,DailyAllComplete,Hoàn thành tất cả nhiệm vụ ngày còn lại (NO=1..5)
+
+DailyMissionMetricKind,2,EnemyKill,Tiêu diệt quái vật bất kỳ (EnemyKillCount)
+
+DailyMissionMetricKind,3,BattleWin,Thắng trận đấu (BattleWinCount)
+
+DailyMissionMetricKind,4,BattleSkillUseWin,Thắng trận khi có sử dụng kỹ năng (SKL_ACT_CNT / SKL_L_CNT / USSKL / BA_USG_CNT)
+
+DailyMissionMetricKind,5,Gather,Thu thập nguyên liệu tại điểm nhặt (GatherCount)
+
+DailyMissionMetricKind,6,AlchemyCraft,Giả kim chế tạo vật phẩm bất kỳ (AlchemyCraftCount)
+
+DailyMissionMetricKind,7,CraftAttackItem,Giả kim chế tạo vật phẩm tấn công CATEG=13 (CraftAttackItemCount)
+
+DailyMissionMetricKind,8,CraftFoodItem,Giả kim chế tạo món ăn CATEG=16 (CraftFoodItemCount)
+
+DailyMissionMetricKind,9,EquipEnhance,Cường hóa / nâng phẩm chất trang bị (EquipEnhanceCount)
+
+DailyMissionMetricKind,10,DeliveryQuestClear,Hoàn thành nhiệm vụ giao nạp vật phẩm (DeliveryQuestClearCount)
+
+DailyMissionMetricKind,11,TreasureHuntStart,Bắt đầu 1 chuyến Treasure Hunt (TreasureHuntStartCount)
+
+DailyMissionMetricKind,12,GachaDraw,Quay Gacha (GachaDrawCount)
+
+HuntStatus,0,Idle,Slot Treasure Hunt đang trống
+
+HuntStatus,1,Running,Đang thám hiểm (tính ngược LEFTTM)
+
+HuntStatus,2,Completed,Đã hết giờ chờ nhận kết quả (Result)
+
+HuntReturnType,-1,None,Chưa chọn kiểu thu hồi
+
+HuntReturnType,0,TimeElapsed,Hoàn thành hết thời gian chờ
+
+HuntReturnType,1,Immediate,Về ngay bằng Vé 即帰還チケット (DF=55)
+
+HuntReturnType,2,Retire,Hủy chuyến thám hiểm giữa chừng (không quà)
+
+HuntConditionType,1,TotalLv,Tổng Lv đội hình >= X
+
+HuntConditionType,2,CharaCnt,Số thành viên tối đa <= X hoặc yêu cầu số người
+
+HuntConditionType,3,TargetChara,Đội hình chứa nhân vật DF cụ thể
+
+HuntConditionType,4,MinLv,Mọi thành viên đạt tối thiểu Lv X
+
+HuntConditionType,8,EquipOrItem,Thành viên trang bị đúng vật phẩm/vũ khí DF
+
+HuntSuccessTier,0,None,Thất bại / Rút lui
+
+HuntSuccessTier,1,Success,Thành công thường (RWD)
+
+HuntSuccessTier,2,GreatSuccess,Đại thành công (Rate * BNS)
+
+HuntSuccessTier,3,SuperSuccess,Siêu đại thành công (Super Rate)
+
+StorageKind,1,Rucksack,Ba-lô mang theo khi thám hiểm & nhận đồ (com/ruck/Show & com/ruck/Enlarge)
+
+StorageKind,2,Container,Kho chứa đồ tại Học viện mở sau Chương 5 (com/container/Show & com/container/Enlarge)
+
+SkillEffectKind,0,None,Không có hiệu ứng bị động
+
+SkillEffectKind,101,StatusFix,eSTATUS_FIX — Cộng thẳng chỉ số cơ bản trên trang bị (client xử lý qua TRT)
+
+SkillEffectKind,102,StatusRate,eSTATUS_RATE — Cộng % chỉ số trên trang bị
+
+SkillEffectKind,103,DamageRate,eDAMAGE_RATE — Tăng % sát thương kỹ năng (client xử lý qua TRT)
+
+SkillEffectKind,117,StealEther,eSTEAL_ETHER — Trộm Ether từ quái vật khi đánh thường (スティール USSKL)
+
+SkillEffectKind,118,TreasureAdd,eTREASURE_ADD — Nhân đôi rương drop trận thường không phải Boss (トレジャーハント/さがしもの USSKL)
+
+SkillEffectKind,127,QualityUp,eQUALITY_UP — Tăng phẩm chất nguyên liệu khi đặt trong MAT điều chế (品質上昇/調合品質上昇)
+
+SkillEffectKind,181,BattleExpUp,eBATTLE_EXP_UP — Tăng % EXP nhận được sau trận đấu (戦闘経験値増加/若き秀才の手腕 USSKL)
+
+SkillEffectKind,201,Composite,eCOMPOSITE — Trait tổ hợp ghép nhiều chỉ số từ combSkillList (vd 物理・攻防強化)
+
+DungeonUnlockMode,0,None,Không kiểm tra quest (luôn đạt điều kiện mở khóa quest khi Enabled=1)
+
+DungeonUnlockMode,1,QuestCleared,Yêu cầu UnlockQuestDF đã hoàn thành (CLR=1 / ClearedQuestDfs)
+
+DungeonUnlockMode,2,QuestOrderedOrCleared,Cho phép khi UnlockQuestDF đang thực hiện (STT=Ordering) hoặc đã hoàn thành (tránh deadlock với quest DUN=DungeonID)
+
+ShopLimitKind,0,None,Không giới hạn số lần mua (EShopLimitKind.eNONE)
+
+ShopLimitKind,1,Once,Giới hạn tổng số lần mua vĩnh viễn trên tài khoản (EShopLimitKind.eONCE)
+
+ShopLimitKind,2,Daily,Giới hạn số lần mua mỗi ngày theo lịch JST (EShopLimitKind.eDAILY)
+
+ShopLimitKind,3,Monthly,Giới hạn số lần mua mỗi tháng theo lịch JST (EShopLimitKind.eMONTHLY)
+
+ShopRewardKind,1,Item,Gói hàng Shop chỉ trao vật phẩm (ITM)
+
+ShopRewardKind,2,Wealth,Gói hàng Shop chỉ trao tiền tệ / vé / kẹo (WTH)
+
+ShopRewardKind,3,Pack,Gói kết hợp cả vật phẩm (ITM) lẫn tiền tệ/vé (WTH)
+
+GachaEntryKind,1,Item,Phần thưởng Gacha là trang bị / vật phẩm (item.json)
+
+GachaEntryKind,2,Chara,Phần thưởng Gacha là nhân vật Playable (chara.json; trùng sẽ đổi sang Kẹo Giới hạn chara.EXC)
+
+RewardType,0,None,Không có thưởng (eRewardType.None)
+
+RewardType,1,Item,Thưởng là vật phẩm (eRewardType.Item)
+
+RewardType,2,Wealth,Thưởng là tiền tệ / vé (eRewardType.Wealth)
+
+RewardType,3,Chara,Thưởng là nhân vật (eRewardType.Chara)
+
+LoginBonusType,0,None,Không xác định (ELoginBonusType.None)
+
+LoginBonusType,1,Normal,Quà đăng nhập thường (ELoginBonusType.Normal)
+
+LoginBonusType,2,Event,Quà đăng nhập sự kiện (ELoginBonusType.Event)
+
+LoginBonusType,3,Special,Quà đăng nhập đặc biệt (ELoginBonusType.Special)
+
+WealthDF,13,LimitCandyCatnip,Kẹo Giới hạn Catnip (EXC=13)
+
+WealthDF,14,LimitCandyTandorion,Kẹo Giới hạn Tandorion (EXC=14)
+
+WealthDF,15,LimitCandyRorona,Kẹo Giới hạn Rorona (EXC=15)
+
+WealthDF,16,LimitCandyMarie,Kẹo Giới hạn Marie (EXC=16)
+
+WealthDF,17,LimitCandyBergamot,Kẹo Giới hạn Bergamot (EXC=17)
+
+WealthDF,18,LimitCandyMarjoram,Kẹo Giới hạn Marjoram (EXC=18)
+
+WealthDF,21,GachaTicketStar4,Vé Gacha ☆4+ (☆4以上確定ガチャチケット)
+
+WealthDF,31,LimitCandyTotori,Kẹo Giới hạn Totori (EXC=31)
+
+WealthDF,32,LimitCandyFragment,Mảnh Kẹo Giới hạn (限界キャンディの欠片)
+
+WealthDF,33,LimitCandyHazel,Kẹo Giới hạn Hazel (EXC=33)
+
+WealthDF,34,GachaTicketSpecial,Vé Gacha Đặc biệt (SPガチャチケット)
+
+WealthDF,35,LimitCandyAyesha,Kẹo Giới hạn Ayesha (EXC=35)
+
+WealthDF,36,LimitCandyWilbell,Kẹo Giới hạn Wilbell (EXC=36)
+
+WealthDF,37,LimitCandyRue,Kẹo Giới hạn Rue (EXC=37)
+
+WealthDF,40,LimitCandyEscha,Kẹo Giới hạn Escha (EXC=40)
+
+WealthDF,41,LimitCandyLogy,Kẹo Giới hạn Logy (EXC=41)
+
+WealthDF,42,LimitCandyRadiata,Kẹo Giới hạn Radiata (EXC=42)
+
+WealthDF,43,LimitCandyLycoris,Kẹo Giới hạn Lycoris (EXC=43)
+
+WealthDF,47,LimitCandyShunran,Kẹo Giới hạn Shunran (EXC=47)
+
+WealthDF,48,LimitCandyUme,Kẹo Giới hạn Ume (EXC=48)
+
+WealthDF,50,LimitCandySterk,Kẹo Giới hạn Sterk (EXC=50)
+
+WealthDF,51,LimitCandyMimi,Kẹo Giới hạn Mimi (EXC=51)
+
+WealthDF,56,LimitCandyLydie,Kẹo Giới hạn Lydie (EXC=56)
+
+WealthDF,57,LimitCandySuelle,Kẹo Giới hạn Suelle (EXC=57)
+
+WealthDF,58,LimitCandyNelke,Kẹo Giới hạn Nelke (EXC=58)
+
+WealthDF,59,AdventChallengeTicket,Vé Đột kích Giáng Lâm (降臨挑戦チケット)
+
+WealthDF,60,LimitCandyAmaryllis,Kẹo Giới hạn Amaryllis (EXC=60)
+
+WealthDF,61,LimitCandyVerbena,Kẹo Giới hạn Verbena (EXC=61)
+
+WealthDF,62,LimitCandySophie,Kẹo Giới hạn Sophie (EXC=62)
+
+WealthDF,63,LimitCandyRyza,Kẹo Giới hạn Ryza (EXC=63)
+
+WealthDF,67,LimitCandyLulua,Kẹo Giới hạn Lulua (EXC=67)
+
+WealthDF,68,LimitCandyAdultRorona,Kẹo Giới hạn Adult Rorona (EXC=68)
+
+WealthDF,69,LimitCandyMeruru,Kẹo Giới hạn Meruru (EXC=69)
+
+WealthDF,70,LimitCandyOseille,Kẹo Giới hạn Sorel Oseille (EXC=70)
+
+WealthDF,72,LimitCandyPhonic,Kẹo Giới hạn Anise Phonic (EXC=72)
+
+WealthDF,74,LimitCandyAurel,Kẹo Giới hạn Aurel (EXC=74)
+
+WealthDF,9000,AdventMedal,Huy chương Giáng Lâm (降臨メダル)
+
+DungeonKind,1,PartsProcedural,Dungeon sinh tầng tự động bằng DunGen (10001, 100001)
+
+DungeonKind,2,FieldDungeon,Dungeon dạng map cố định dùng SpawnList (100002, 100003)
+
+DungeonSpotRole,1,Gather,Điểm thu thập trong Dungeon (POS=1001..1003)
+
+DungeonSpotRole,2,Gimmick,Chướng ngại vật/cơ chế trong Dungeon (POS=3001..3002)
+
+DungeonSpotRole,3,NormalEnemy,Quái thường trong Dungeon (POS=2000..2004)
+
+DungeonSpotRole,4,FloorBoss,Boss tầng Dungeon (POS=2997..2999)
+
+DungeonSpotRole,5,QuestBoss,Boss nhiệm vụ trong Dungeon (POS>=100000000)
+
+DungeonSpotRole,6,QuestArea,Vòng sự kiện QuestArea trên tầng 5F (POS=4001)
+
+DungeonSpotRole,7,ExitPortal,Cổng chuyển tầng/thoát Dungeon (POS=99)
+
+WealthType,24,EnhanceQuestTicket,強化クエストチケット (vé vào 100002 黄金の果樹園 sau Ch.5)
+
+WealthType,25,SpoonQuestTicket,スプーンクエストチケット (vé vào 100003 キノコの大地 sau Ch.5)
+
+SpotKind,0,Egg,Ổ trứng (eSpawnItemKind.Egg)
+
+SpotKind,6,CatchNet,Lưới bắt côn trùng (eSpawnItemKind.CatchNet)
+
+SpotKind,7,Quest,Điểm nhặt nhiệm vụ (eSpawnItemKind.Quest)
+
+SpotKind,11,Grape,"Cây nho Area 2 リブルム (Pickup_Budou: マスカット, 完熟ブドウ)"
+
+SpotKind,18,Mouse,Chuột (eSpawnItemKind.Mouse)
+
+SpotKind,19,Gull,Hải âu (eSpawnItemKind.Gull)
+
+DegreeMetricKind,13,AcademyPoints,Điểm Học viện tích lũy (Wealth DF=9999 — Degrees 71..75)
+
+DegreeMetricKind,14,SpecificEnemyKillCount,Số lần hạ gục EnemyDF cụ thể (Stats.KillsByEnemyDf — Boss tầng 81/84/87/91/94/152/155/156)
+
+AreaUnlockMode,0,None,Không yêu cầu quest (chỉ xét Enabled trong AreaUnlockRule.csv)
+
+AreaUnlockMode,1,QuestCleared,Yêu cầu hoàn thành UnlockQuestDF hoặc đã có trong Areas.LIST
+
+AreaUnlockMode,2,QuestOrderedOrCleared,Yêu cầu đang làm hoặc đã xong UnlockQuestDF
+
 AreaUnlockMode,3,HardModeTitle,Yêu cầu đạt HardModeUnlockChapter (鏡界 / Hard Mode)
 DungeonAnchorKind,1,Boss,Ánh xạ POS Boss nhiệm vụ sang neo phòng Boss có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
 DungeonAnchorKind,2,QuestArea,Ánh xạ POS QuestArea nhiệm vụ sang neo QuestArea có sẵn trong prefab EN OBB (DungeonAnchorAlias.csv)
@@ -294,4 +556,6 @@ WealthDF,92,FashionMedal,ファッションメダル (Shop tab 12)
 WealthDF,103,TerrorMedal,テラーメダル (Shop tab 12)
 WealthDF,109,BattleMedal,バトルメダル (Shop tab 12)
 WealthDF,116,EmperorMedal,エンペラーメダル (Shop tab 12)
-WealthDF,122,EntaMedal,エンタメダル (Shop tab 12)
+WealthDF,122,EntaMedal,エンタメダル (Shop tab 12)
+DungeonAnchorKind,3,FloorQuestGate,Khóa hiển thị QuestArea theo đúng tầng Dungeon (cột FloorNo > 0) trong DungeonAnchorAlias.csv
+DungeonAnchorKind,4,ExtraBossAnchor,Đánh dấu neo Boss Extra/mẫu cần bỏ qua khi sinh tầng thường trong DungeonAnchorAlias.csv

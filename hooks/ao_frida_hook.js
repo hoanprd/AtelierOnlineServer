@@ -13,8 +13,10 @@
 
 "use strict";
 
-// Uses adb reverse tcp:18180 tcp:18180 -> works reliably without Windows Firewall issues!
-const LOCAL_SERVER_ORIGIN = "http://127.0.0.1:18180";
+// Uses adb reverse tcp:18180 tcp:18180 -> override dynamically via globalThis.__AO_SERVER_ORIGIN__ if needed!
+const LOCAL_SERVER_ORIGIN = (typeof globalThis !== "undefined" && globalThis.__AO_SERVER_ORIGIN__)
+  ? globalThis.__AO_SERVER_ORIGIN__
+  : "http://127.0.0.1:18180";
 const LOCAL_AUTH_ID = "LOCAL_MUMU_USER_001";
 
 function rewriteUrl(orig) {

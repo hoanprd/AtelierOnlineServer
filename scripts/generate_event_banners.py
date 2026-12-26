@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generates crisp JP event banners (512x128 PNG) into config/banners/ from EventSchedule.csv.
-Served by AOPrivateServer GET /banners/{fileName} for native UIBanner.Regist(http://...).
+Served by AOOfflineServer GET /banners/{fileName} for native UIBanner.Regist(http://...).
 
 Portable: accepts --font, --schedule, --out-dir, or searches repo/appsettings.Local.json/Windows fonts.
 """
@@ -14,6 +14,7 @@ import hashlib
 import json
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+from _ao_paths import windows_font_candidates
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCHEDULE = REPO_ROOT / "config" / "table" / "EventSchedule.csv"
@@ -44,7 +45,7 @@ def resolve_font_path(explicit: Path | None) -> Path | None:
     if explicit and explicit.exists():
         return explicit
     # Check optional local config for AssetRipper font hint (no hardcoded repo path required)
-    local_cfg = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+    local_cfg = REPO_ROOT / "src" / "AOOfflineServer" / "appsettings.Local.json"
     if local_cfg.exists():
         try:
             data = json.loads(local_cfg.read_text(encoding="utf-8-sig"))
@@ -64,14 +65,7 @@ def resolve_font_path(explicit: Path | None) -> Path | None:
                         return p
         except Exception:
             pass
-    for win_font in (
-        Path(r"C:\Windows\Fonts\meiryob.ttc"),
-        Path(r"C:\Windows\Fonts\YuGothB.ttc"),
-        Path(r"C:\Windows\Fonts\NotoSansJP-VF.ttf"),
-        Path(r"C:\Windows\Fonts\msgothic.ttc"),
-        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-        Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
-    ):
+    for win_font in windows_font_candidates("meiryob.ttc", "YuGothB.ttc", "NotoSansJP-VF.ttf", "msgothic.ttc"):
         if win_font.exists():
             return win_font
     return None

@@ -16,6 +16,10 @@ Thư mục này được tách riêng khỏi `config/table/` để dễ chỉnh 
 - **Giữ nguyên** các thẻ định dạng & placeholder: `{0}`, `{1}`, `[px]`, `[b]`, `[-]`, `[c][RRGGBBAA]`, `\n`, `\r`, `%s`, `%d`.
 - Nếu cột `EN` của dòng nào để trống, hệ thống tự fallback về cột `JP`.
 
+> **Lưu ý hiệu lực khi sửa tay trong bản Release (`H2`):**
+> - Sửa các dòng `LNC_*` (Launcher) và `SRV_*` (thông báo/tên động từ Server) có hiệu lực ngay sau khi khởi động lại Launcher/Server.
+> - Sửa các dòng `UI_*`, `MST_*`, `ADV_*`, `APK_*` (nhãn tĩnh/bundle/APK đã biên dịch sẵn) cần chạy lại `build_localization.py` và `build_patched_apk.py` trong repo Dev rồi phát hành bản vá mới.
+
 ## Tiền tố `IDText`
 | Tiền tố | Phạm vi | Nơi áp dụng |
 |---|---|---|

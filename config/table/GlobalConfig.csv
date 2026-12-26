@@ -118,3 +118,14 @@ Profile,ProfileCommentMaxLength,Độ dài tối đa của slogan / lời nhắn
 Event,EventDefaultTimeLimitJst,Giới hạn thời gian TL mặc định cho quest sự kiện (để trống = không hiển thị đếm ngược trên thanh quest),
 Event,EnableHomeEventBanners,Hiển thị banner sự kiện trên màn hình chính Học viện (HomeEnter.BNRS),1
 Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),0
+Tutorial,TutorialCompleteQuestDf,Mã QuestDF hoàn thành Tutorial mở khóa toàn bộ tính năng Học viện (mặc định OG = 100001001),100001001
+Tutorial,StarterPuniQuestDf,Mã Ủy thác diệt Puni đầu tiên ép đánh solo tại Area 1 (mặc định OG = 300001003),300001003
+Battle,ForceSoloEnemyDfs,Danh sách EnemyDF luôn ép đánh solo 1 con (ngăn cách bởi |),3112|1003112
+Gather,FairyPowderItemDf,ItemDF mặc định của Bột Tiên rắc ngoài bản đồ (mặc định OG = 10510001),10510001
+Alchemy,DefaultFallbackRecipeDf,RecipeDF dự phòng khi request điều chế không truyền DF (mặc định OG = 10490001),10490001
+Dungeon,DefaultFallbackDungeonId,DungeonID dự phòng khi không tìm thấy hầm ngục đang chạy,10001
+Gather,DefaultFallbackGatherItemDf,ItemDF dự phòng khi pool thu thập / gimmick trống,10010002
+Battle,DefaultFallbackBattleDropPool,Pool rơi rương dự phòng khi quái & areaDetail đều trống (ItemDF=Weight|...),10060001=70|10060002=30
+Gather,DefaultFallbackGimmickDropPool,Pool rơi đồ Gimmick dự phòng khi GimmickDropPool trống (ItemDF=Weight|...),10900001=25|10220001=20|10050002=20|10730001=20|10010002=15
+Event,AdventBossAnchorBasePos,POS neo gốc cho Boss Đột kích Giáng Lâm trên Area 90 (cộng +0..+4),810010001
+Event,AdventAreaLegacyEnemyNos,Danh sách Enemy NO debug cũ trong SpawnList_90_001 cần gỡ bỏ (ngăn cách bởi |),1103|1503|11504|10409|10306

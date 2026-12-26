@@ -1,0 +1,4 @@
+﻿//,QuestDF,MigrationToken,UnlockFlagDF,RewardKind,RewardDF,Quantity,TitleLocKey,TitleJp,MsgLocKey,MsgJp,ExpireJst,Note
+Gõ // hoặc # để ẩn dòng,Mã QuestDF kích hoạt thưởng khi hoàn thành,Mã migration một lần (tránh phát trùng),Cờ Tutorial/Flag mở khóa kèm (0 = không),Loại thưởng (AoRewardType: Wealth=2 / Item=1),Mã WealthDF hoặc ItemDF,Số lượng phát,Khóa dịch tiêu đề Present Box,Tiêu đề tiếng Nhật gốc,Khóa dịch nội dung Present Box,Nội dung tiếng Nhật gốc,Hạn nhận (JST),Ghi chú
+,100005005,ch5_clear_starter_tickets_v1,57,Wealth,24,3,SRV_TTL_CH5_REWARD,第5章クリア報酬,SRV_MSG_CH5_ENH_TKT,強化クエストチケット×3を受け取ってください。,2099-12-31 23:59:59,Thưởng qua Chương 5: mở Flag 57 (コンテナ) + 3 Vé Cường hóa (DF=24)
+,100005005,ch5_clear_starter_tickets_v1,57,Wealth,25,2,SRV_TTL_CH5_REWARD,第5章クリア報酬,SRV_MSG_CH5_SPN_TKT,スプーンクエストチケット×2を受け取ってください。,2099-12-31 23:59:59,Thưởng qua Chương 5: mở Flag 57 (コンテナ) + 2 Vé Muỗng (DF=25)

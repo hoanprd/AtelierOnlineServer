@@ -45,24 +45,23 @@ def download_bytes(url: str, label: str) -> bytes:
     return data
 
 
+from _ao_paths import program_files_roots
+
+
 def find_jdk_bin() -> Path | None:
     env_jh = os.environ.get("JAVA_HOME")
     if env_jh:
         p = Path(env_jh) / "bin"
         if (p / "javac.exe").exists() and (p / "keytool.exe").exists():
             return p
-    java_root = Path(r"C:\Program Files\Java")
-    if java_root.exists():
-        for cand in sorted(java_root.glob("jdk-*"), reverse=True):
-            p = cand / "bin"
-            if (p / "javac.exe").exists() and (p / "keytool.exe").exists():
-                return p
-    adoptium = Path(r"C:\Program Files\Eclipse Adoptium")
-    if adoptium.exists():
-        for cand in sorted(adoptium.glob("jdk-*"), reverse=True):
-            p = cand / "bin"
-            if (p / "javac.exe").exists() and (p / "keytool.exe").exists():
-                return p
+    for pf in program_files_roots():
+        for vendor in ("Java", "Eclipse Adoptium", "Microsoft", "Zulu"):
+            vendor_root = pf / vendor
+            if vendor_root.exists():
+                for cand in sorted(vendor_root.glob("jdk-*"), reverse=True):
+                    p = cand / "bin"
+                    if (p / "javac.exe").exists() and (p / "keytool.exe").exists():
+                        return p
     return None
 
 

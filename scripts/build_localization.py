@@ -209,7 +209,7 @@ BANNER_PALETTES = {
 def load_paths(args: argparse.Namespace) -> dict[str, Path | None]:
     ao: dict[str, Any] = {}
     for cfg_name in ("appsettings.json", "appsettings.Local.json"):
-        p = REPO_ROOT / "src" / "AOPrivateServer" / cfg_name
+        p = REPO_ROOT / "src" / "AOOfflineServer" / cfg_name
         if p.exists():
             try:
                 ao.update(json.loads(p.read_text(encoding="utf-8-sig")).get("AOServer", {}))
@@ -255,11 +255,8 @@ def load_paths(args: argparse.Namespace) -> dict[str, Path | None]:
                 font_path = fp
                 break
     if font_path is None:
-        for wf in (
-            Path(r"C:\Windows\Fonts\segoeuib.ttf"),
-            Path(r"C:\Windows\Fonts\arialbd.ttf"),
-            Path(r"C:\Windows\Fonts\meiryob.ttc"),
-        ):
+        from _ao_paths import windows_font_candidates
+        for wf in windows_font_candidates("segoeuib.ttf", "arialbd.ttf", "meiryob.ttc"):
             if wf.exists():
                 font_path = wf
                 break
@@ -661,15 +658,36 @@ def cmd_extract(args: argparse.Namespace) -> None:
         if en_master_dir and (en_master_dir / f"{tbl}.json").exists():
             _, en_list = get_master_records(json.loads((en_master_dir / f"{tbl}.json").read_text(encoding="utf-8")))
         en_by_id: dict[Any, dict[str, Any]] = {}
+        en_deg_norm: dict[tuple[Any, Any], dict[str, Any]] = {}
+        en_deg_daily: dict[tuple[Any, int, int], dict[str, Any]] = {}
+        en_map_4key: dict[tuple[Any, Any, Any, Any], dict[str, Any]] = {}
+        en_gate_4key: dict[tuple[Any, Any, Any, Any], dict[str, Any]] = {}
+        diverged_wealth_ids = set(range(64, 73)) | {103, 104, 105}
         id_counts: dict[Any, int] = {}
         for r in jp_list:
             if isinstance(r, dict):
                 v = r.get(id_key)
                 id_counts[v] = id_counts.get(v, 0) + 1
+        en_daily_occ: dict[Any, int] = {}
         for r in en_list:
-            if isinstance(r, dict) and id_key in r:
+            if not isinstance(r, dict):
+                continue
+            if id_key in r:
                 en_by_id.setdefault(r[id_key], r)
+            if tbl == "degree":
+                df_v, stp_v = r.get("DF"), r.get("STP")
+                if stp_v == 0 and isinstance(df_v, int) and 1 <= df_v <= 7:
+                    occ_i = en_daily_occ.get(df_v, 0)
+                    en_deg_daily[(df_v, 0, occ_i)] = r
+                    en_daily_occ[df_v] = occ_i + 1
+                else:
+                    en_deg_norm[(df_v, stp_v)] = r
+            elif tbl == "mapInfo":
+                en_map_4key[(r.get("iAreaID"), r.get("iStageID"), r.get("iDungeonID"), r.get("iDungeonFloor"))] = r
+            elif tbl == "gateInfo":
+                en_gate_4key.setdefault((r.get("iUnlockGateId"), r.get("iArea"), r.get("iStage"), r.get("iSpawnNo")), r)
 
+        jp_daily_occ: dict[Any, int] = {}
         tbl_hits = 0
         tbl_miss = 0
         for row_idx, r in enumerate(jp_list):
@@ -678,7 +696,22 @@ def cmd_extract(args: argparse.Namespace) -> None:
             rid = r.get(id_key, row_idx)
             use_row_suffix = id_counts.get(rid, 0) > 1 or rid is None
             id_tok = f"{rid}_r{row_idx}" if use_row_suffix else f"{rid}"
-            er = en_by_id.get(rid) if not use_row_suffix else (en_list[row_idx] if row_idx < len(en_list) else None)
+            if tbl == "degree":
+                df_v, stp_v = r.get("DF"), r.get("STP")
+                if stp_v == 0 and isinstance(df_v, int) and 1 <= df_v <= 7:
+                    occ_i = jp_daily_occ.get(df_v, 0)
+                    er = en_deg_daily.get((df_v, 0, occ_i))
+                    jp_daily_occ[df_v] = occ_i + 1
+                else:
+                    er = en_deg_norm.get((df_v, stp_v))
+            elif tbl == "mapInfo":
+                er = en_map_4key.get((r.get("iAreaID"), r.get("iStageID"), r.get("iDungeonID"), r.get("iDungeonFloor")))
+            elif tbl == "gateInfo" and use_row_suffix:
+                er = en_gate_4key.get((r.get("iUnlockGateId"), r.get("iArea"), r.get("iStage"), r.get("iSpawnNo")))
+            elif tbl == "wealth" and rid in diverged_wealth_ids:
+                er = None
+            else:
+                er = en_by_id.get(rid) if not use_row_suffix else (en_list[row_idx] if row_idx < len(en_list) else None)
             for fp, jv in walk_jp_strings(r):
                 ev = ""
                 if er is not None:
@@ -708,6 +741,32 @@ def cmd_extract(args: argparse.Namespace) -> None:
                     tbl_miss += 1
                     master_missing_texts.append(jv)
                 add_row(f"MST_{tbl}_{id_tok}_{fp}", jv, ev, "")
+        if tbl == "tips":
+            jp_obj = json.loads(jp_p.read_text(encoding="utf-8"))
+            en_battle_by_id: dict[Any, dict[str, Any]] = {}
+            if en_master_dir and (en_master_dir / f"{tbl}.json").exists():
+                en_obj = json.loads((en_master_dir / f"{tbl}.json").read_text(encoding="utf-8"))
+                for br in en_obj.get("BATTLE_LIST", []) if isinstance(en_obj, dict) else []:
+                    if isinstance(br, dict) and id_key in br:
+                        en_battle_by_id.setdefault(br[id_key], br)
+            for br in jp_obj.get("BATTLE_LIST", []) if isinstance(jp_obj, dict) else []:
+                if not isinstance(br, dict):
+                    continue
+                bid = br.get(id_key)
+                ebr = en_battle_by_id.get(bid)
+                for fp, jv in walk_jp_strings(br):
+                    ev = ""
+                    if ebr is not None:
+                        cand = get_by_field_path(ebr, fp)
+                        if isinstance(cand, str) and cand.strip() and not has_cjk(cand):
+                            ev = cand
+                    if ev:
+                        glossary.setdefault(jv, ev)
+                        tbl_hits += 1
+                    else:
+                        tbl_miss += 1
+                        master_missing_texts.append(jv)
+                    add_row(f"MST_tips_BATTLE_{bid}_{fp}", jv, ev, "")
         print(f"  [MST] {tbl:20}: EN_official={tbl_hits:5d}, miss={tbl_miss:4d}")
 
     # 5. Seed SRV_* from config/table/*.csv (using MasterData EN glossary when matching!)
@@ -1307,8 +1366,8 @@ def cmd_compile(args: argparse.Namespace) -> None:
                 break
         if matched_tbl is None:
             continue
-        # Split idToken and fieldPath (idToken is optional '-' + digits optionally followed by _r<digits>)
-        mm = re.match(r"^(-?\d+(?:_r\d+)?)_(.+)$", rem)
+        # Split idToken and fieldPath (idToken is BATTLE_<digits>, or optional '-' + digits optionally followed by _r<digits>)
+        mm = re.match(r"^(BATTLE_\d+|-?\d+(?:_r\d+)?)_(.+)$", rem)
         if not mm:
             continue
         mst_by_tbl.setdefault(matched_tbl, []).append((mm.group(1), mm.group(2), en))
@@ -1346,9 +1405,17 @@ def cmd_compile(args: argparse.Namespace) -> None:
         for idx, rec in enumerate(recs):
             by_id.setdefault(str(rec.get(id_key, idx)), rec)
 
+        battle_by_id: dict[str, dict[str, Any]] = {}
+        if tbl == "tips" and isinstance(tt.get("BATTLE_LIST"), list):
+            for rec in tt["BATTLE_LIST"]:
+                if isinstance(rec, dict):
+                    battle_by_id.setdefault(str(rec.get(id_key)), rec)
+
         applied = 0
         for id_tok, field_path, en_val in edits:
-            if "_r" in id_tok:
+            if id_tok.startswith("BATTLE_"):
+                rec = battle_by_id.get(id_tok[len("BATTLE_"):])
+            elif "_r" in id_tok:
                 row_i = int(id_tok.split("_r", 1)[1])
                 rec = recs[row_i] if row_i < len(recs) else None
             else:
@@ -1896,10 +1963,150 @@ def cmd_verify(args: argparse.Namespace) -> None:
             ("APK_LBL_level1_481", "Notice"),
             ("MST_shop_9_sName", "Tickets"),
             ("APK_SL_7364", "/"),
+            ("APK_SL_3989", '"'),
+            ("APK_SL_3990", '"\nTravel here?'),
+            ("APK_LBL_sharedassets0.assets_21532", "Alc"),
+            ("APK_SL_1747", "Enhance"),
+            ("APK_SL_8825", "Cultivate"),
+            ("MST_degree_2006_NAME", "Chapter 6 Key"),
+            ("MST_fieldName_34_strAreaName", "Ribrum Rd.1"),
+            ("SRV_DAILY_1_0_NAME", "All Daily Tasks"),
         ]:
             if row_en.get(gk) != expected:
                 errors.append(f"Regression guard failed: {gk}={row_en.get(gk)!r} (expected {expected!r})")
-        print("[VERIFY] Regression guards OK (Boy/Clear Cache/Notice/Tickets//)")
+        print("[VERIFY] Regression guards OK (Boy/Clear Cache/Notice/Tickets///Warp/Alc/Enhance/Cultivate/Ch6Key/Ribrum/Daily)")
+
+        # Invariant 10: Master/Tips/tips LOADING_LIST (39) & BATTLE_LIST (3) both 0 CJK
+        tips_entry = man["entries"].get("Master/Tips/tips")
+        if tips_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / tips_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict) and "LOADING_LIST" in tt and "BATTLE_LIST" in tt:
+                        ll = tt["LOADING_LIST"]
+                        bl = tt["BATTLE_LIST"]
+                        l_cjk = [r.get("iID") for r in ll if has_cjk(str(r.get("sTitle", ""))) or has_cjk(str(r.get("sContent", "")))]
+                        b_cjk = [r.get("iID") for r in bl if has_cjk(str(r.get("sTitle", ""))) or has_cjk(str(r.get("sContent", "")))]
+                        if len(ll) != 39 or l_cjk:
+                            errors.append(f"Tips LOADING_LIST invalid: count={len(ll)}, cjk_ids={l_cjk[:5]}")
+                        if len(bl) != 3 or b_cjk:
+                            errors.append(f"Tips BATTLE_LIST invalid: count={len(bl)}, cjk_ids={b_cjk[:5]}")
+                        if not l_cjk and not b_cjk and len(ll) == 39 and len(bl) == 3:
+                            print(f"[VERIFY] Tips EN OK: LOADING={len(ll)}/39 (0 CJK), BATTLE={len(bl)}/3 (0 CJK)")
+                        break
+        else:
+            errors.append("loc_manifest missing Master/Tips/tips")
+
+        # Invariant 11: P1-A/B/C & P2 integrity (degree, wealth, shop, mapInfo, gateInfo, LNC placeholders, micro-UI)
+        deg_entry = man["entries"].get("Master/Degree/degree")
+        if deg_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / deg_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict) and isinstance(tt.get("List"), list):
+                        recs = tt["List"]
+                        if "Anise" in recs[702].get("DESC", "") or "5" not in recs[702].get("DESC", ""):
+                            errors.append(f"degree r702 drift: {recs[702]}")
+                        if "Anise" in recs[703].get("DESC", "") or "10" not in recs[703].get("DESC", ""):
+                            errors.append(f"degree r703 drift: {recs[703]}")
+                        if "Sorel" not in recs[716].get("DESC", "") or "Cresson" in recs[716].get("DESC", ""):
+                            errors.append(f"degree r716 drift: {recs[716]}")
+                        if recs[74].get("NAME") != "Wolf Hunter" or recs[74].get("DESC") != "Defeat 50 Wolf monsters":
+                            errors.append(f"degree r74 mismatch: {recs[74]}")
+                        if recs[628].get("NAME") != "Mountain Lover" or "Bigtroit" not in recs[628].get("DESC", "") or "10" not in recs[628].get("DESC", ""):
+                            errors.append(f"degree r628 mismatch: {recs[628]}")
+                        if recs[1275].get("NAME") != "Cherry Blossom Rookie":
+                            errors.append(f"degree r1275 mismatch: {recs[1275]}")
+                        bad_ff = [i for i in range(1285, 1325) if "Fruit Festival" not in recs[i].get("DESC", "") or recs[i].get("DESC") == "Enhance gear 1 time(s)"]
+                        if bad_ff:
+                            errors.append(f"degree Fruit Festival drift rows: {bad_ff[:5]}")
+                        ch6_rec = next((r for r in recs if r.get("DF") == 2006), {})
+                        if ch6_rec.get("NAME") != "Chapter 6 Key":
+                            errors.append(f"degree DF=2006 NAME expected 'Chapter 6 Key', got {ch6_rec.get('NAME')!r}")
+                        print("[VERIFY] Degree alignment OK (r74/r628/r702/r703/r716/r1275/r1285..1324/DF=2006)")
+                        break
+        else:
+            errors.append("loc_manifest missing Master/Degree/degree")
+
+        wth_entry = man["entries"].get("Master/Wealth/wealth")
+        if wth_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / wth_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict):
+                        wlist = next((v for v in tt.values() if isinstance(v, list) and v and isinstance(v[0], dict)), None)
+                        if wlist is not None:
+                            wmap = {int(r["DF"]): r.get("NAME", "") for r in wlist if "DF" in r}
+                            for wid, exp in [
+                                (64, "Secret Base Point"), (65, "Ryza Coin"), (66, "VIP 10x Gacha Ticket"),
+                                (67, "Lulua's Limit Candy"), (68, "Adult Rorona's Limit Candy"), (69, "Meruru's Limit Candy"),
+                                (70, "Auseil's Limit Candy"), (71, "White Day Monster Ticket"), (72, "Phonic's Limit Candy"),
+                                (103, "Terror Medal"), (104, "Eternal Flower"), (105, "Nov. Co-op Points"),
+                            ]:
+                                if wmap.get(wid) != exp:
+                                    errors.append(f"wealth {wid} NAME expected {exp!r}, got {wmap.get(wid)!r}")
+                            print("[VERIFY] Wealth 64..72 & 103..105 EN names OK")
+                            break
+        else:
+            errors.append("loc_manifest missing Master/Wealth/wealth")
+
+        mi_entry = man["entries"].get("Master/Map/mapinfo") or next((v for k, v in man["entries"].items() if k.lower() == "master/map/mapinfo"), None)
+        if mi_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / mi_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict):
+                        mlist = next((v for v in tt.values() if isinstance(v, list) and v and isinstance(v[0], dict)), None)
+                        if mlist is not None:
+                            for ri, exp in [(11, "2F"), (13, "4F"), (14, "5F"), (21, "1F"), (22, "1F"), (27, "2F"), (52, "1F")]:
+                                got = mlist[ri].get("strFloorName") if ri < len(mlist) else None
+                                if got != exp:
+                                    errors.append(f"mapInfo r{ri} expected {exp!r}, got {got!r}")
+                            print("[VERIFY] MapInfo floor names OK (r11/13/14/21/22/27/52)")
+                            break
+        else:
+            errors.append("loc_manifest missing Master/MapInfo/mapInfo")
+
+        if gi_entry:
+            env = UnityPy.load((EN_BUNDLES_DIR / gi_entry["md5File"]).read_bytes())
+            for o in env.objects:
+                if o.type.name == "MonoBehaviour":
+                    tt = o.read_typetree()
+                    if isinstance(tt, dict) and isinstance(tt.get("List"), list):
+                        by_id = {int(x["iUnlockGateId"]): x for x in tt["List"] if "iUnlockGateId" in x}
+                        if by_id.get(33, {}).get("strName") != "Foot of Mt. Lorca":
+                            errors.append(f"gateinfo 33 expected 'Foot of Mt. Lorca', got {by_id.get(33, {}).get('strName')!r}")
+                        if by_id.get(35, {}).get("strName") != "Midway up Mt. Lorca":
+                            errors.append(f"gateinfo 35 expected 'Midway up Mt. Lorca', got {by_id.get(35, {}).get('strName')!r}")
+                        print("[VERIFY] GateInfo 33/35 EN OK")
+                        break
+
+        for gk, expected in [
+            ("SRV_SHOP_ITEM_403_NAME", "Adventure Support Pack"),
+            ("SRV_SHOP_ITEM_533_NAME", "Lulua's Limit Candy"),
+            ("SRV_SHOP_ITEM_535_NAME", "Meruru's Limit Candy"),
+            ("SRV_SHOP_ITEM_536_NAME", "Auseil's Limit Candy"),
+            ("SRV_SHOP_ITEM_537_NAME", "Phonic's Limit Candy"),
+            ("APK_LBL_sharedassets0.assets_29182", "  Reward"),
+            ("APK_LBL_sharedassets2.assets_3347", "  Reward"),
+            ("APK_LBL_sharedassets2.assets_3763", " Swap"),
+            ("MST_fieldName_35_strAreaName", "Ribrum Rd.2"),
+            ("MST_fieldName_36_strAreaName", "Ribrum Rd.3"),
+        ]:
+            if row_en.get(gk) != expected:
+                errors.append(f"Invariant 11 guard failed: {gk}={row_en.get(gk)!r} (expected {expected!r})")
+
+        upd_warn = row_en.get("LNC_UPD_APK_WARN_DEFAULT", "")
+        if "{0}" not in upd_warn or "{1}" in upd_warn:
+            errors.append(f"LNC_UPD_APK_WARN_DEFAULT placeholder mismatch: {upd_warn!r}")
+        guard_emu = row_en.get("LNC_GUARD_OTHER_EMU", "")
+        if "{0}" not in guard_emu or "{1}" not in guard_emu or "{2}" in guard_emu:
+            errors.append(f"LNC_GUARD_OTHER_EMU placeholder mismatch: {guard_emu!r}")
+        print("[VERIFY] Invariant 11 Shop/LNC/Micro-UI guards OK")
 
     if errors:
         print("[VERIFY FAILED]")

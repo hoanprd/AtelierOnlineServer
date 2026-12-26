@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unified Tier-2 MuMu Player 12 + Frida + AOPrivateServer E2E Test Runner.
+Unified Tier-2 MuMu Player 12 + Frida + AOOfflineServer E2E Test Runner.
 
 Replaces ad-hoc tap/screencap scripts with checkpoint DB swapping,
 persistent ADB/Frida/Server lifecycle management, server-log event sync,
@@ -27,8 +27,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 SETTINGS_PATH = ROOT_DIR / "launcher_settings.json"
 DEFAULT_LOG_DIR = ROOT_DIR / "tests" / "e2e_run"
 DEFAULT_CHECKPOINTS_DIR = ROOT_DIR / "tests" / "checkpoints"
-SMOKE_CSPROJ = ROOT_DIR / "tests" / "AOPrivateServer.SmokeTest" / "AOPrivateServer.SmokeTest.csproj"
-SERVER_CSPROJ = ROOT_DIR / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"
+SMOKE_CSPROJ = ROOT_DIR / "tests" / "AOOfflineServer.SmokeTest" / "AOOfflineServer.SmokeTest.csproj"
+SERVER_CSPROJ = ROOT_DIR / "src" / "AOOfflineServer" / "AOOfflineServer.csproj"
 
 
 def _find_default_adb() -> str:
@@ -67,7 +67,7 @@ def load_settings() -> dict:
 
 def get_active_db_path(cfg: dict) -> Path:
     build_cfg = cfg.get("ServerBuildConfig", "Debug")
-    data_dir = ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0" / "data"
+    data_dir = ROOT_DIR / "src" / "AOOfflineServer" / "bin" / build_cfg / "net9.0" / "data"
     legacy = data_dir / "ao_private.db"
     if legacy.exists():
         return legacy
@@ -76,7 +76,7 @@ def get_active_db_path(cfg: dict) -> Path:
 
 def get_server_exe_path(cfg: dict) -> Path:
     build_cfg = cfg.get("ServerBuildConfig", "Debug")
-    bin_dir = ROOT_DIR / "src" / "AOPrivateServer" / "bin" / build_cfg / "net9.0"
+    bin_dir = ROOT_DIR / "src" / "AOOfflineServer" / "bin" / build_cfg / "net9.0"
     new_exe = bin_dir / "AOOfflineServer.exe"
     if new_exe.exists():
         return new_exe
@@ -251,7 +251,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     server_exe = get_server_exe_path(cfg)
     if not server_exe.exists() or args.build:
         build_cfg = cfg.get("ServerBuildConfig", "Debug")
-        print(f"[E2E] Building AOPrivateServer ({build_cfg})...")
+        print(f"[E2E] Building AOOfflineServer ({build_cfg})...")
         bres = subprocess.run(
             ["dotnet", "build", str(SERVER_CSPROJ), "-c", build_cfg, "--no-restore"],
             cwd=str(ROOT_DIR),
@@ -294,7 +294,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         stderr=subprocess.STDOUT,
     )
 
-    # Launch AOPrivateServer
+    # Launch AOOfflineServer
     server_log_path = log_dir / "server.log"
     server_f = open(server_log_path, "wb")
     server_proc = subprocess.Popen(
@@ -304,7 +304,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         stderr=subprocess.STDOUT,
     )
     if not _wait_health(port, timeout_s=25.0):
-        print("[E2E] ERROR: AOPrivateServer /health failed to respond in 25s!", file=sys.stderr)
+        print("[E2E] ERROR: AOOfflineServer /health failed to respond in 25s!", file=sys.stderr)
         _kill_pid_tree(server_proc.pid)
         _kill_pid_tree(logcat_proc.pid)
         return 1
@@ -843,7 +843,7 @@ def cmd_reset_area_title(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="AOPrivateServer Unified Tier-2 MuMu E2E Runner")
+    p = argparse.ArgumentParser(description="AOOfflineServer Unified Tier-2 MuMu E2E Runner")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     p_cp = sub.add_parser("checkpoints", help="Generate deterministic SQLite checkpoints via SmokeTest")
@@ -853,7 +853,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--checkpoint", default=None, help="Checkpoint name (e.g. 02_post_ch1_albus) or path to .db")
     p_st.add_argument("--log-dir", default=str(DEFAULT_LOG_DIR))
     p_st.add_argument("--port", type=int, default=None)
-    p_st.add_argument("--build", action="store_true", help="Rebuild AOPrivateServer before starting")
+    p_st.add_argument("--build", action="store_true", help="Rebuild AOOfflineServer before starting")
     p_st.add_argument("--reset-area-title", type=str, default=None, help="Optionally clear seen ViArea title flag for AreaID(s) (comma-separated, e.g. 3,6,7) right after backing up PlayerPrefs")
 
     p_sp = sub.add_parser("stop", help="Kill Server + Frida + Logcat, force-stop APK, optionally restore DB")

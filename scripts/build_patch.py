@@ -28,7 +28,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BASE_SNAPSHOT = REPO_ROOT / "release_baselines" / "base_snapshot_v1.0.0.json.gz"
 DEFAULT_REPO = "hoanprd/AOOfflineServer-Updates"
-LOCAL_CFG_PATH = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+LOCAL_CFG_PATH = REPO_ROOT / "src" / "AOOfflineServer" / "appsettings.Local.json"
 
 HARD_BLACKLIST_EXACT = {
     "launcher_settings.json",
@@ -99,7 +99,7 @@ def publish_server(out_dir: Path) -> None:
     print("[PATCH BUILD] Publishing AOOfflineServer (win-x64 self-contained)...", flush=True)
     subprocess.check_call([
         "dotnet", "publish",
-        str(REPO_ROOT / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"),
+        str(REPO_ROOT / "src" / "AOOfflineServer" / "AOOfflineServer.csproj"),
         "-c", "Release",
         "-r", "win-x64",
         "--self-contained", "true",
@@ -114,7 +114,7 @@ def publish_launcher(out_dir: Path, informational_version: str | None = None) ->
     print("[PATCH BUILD] Publishing AOOfflineServer.Launcher (win-x64 single-file)...", flush=True)
     cmd = [
         "dotnet", "publish",
-        str(REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "AOPrivateServer.Launcher.csproj"),
+        str(REPO_ROOT / "src" / "AOOfflineServer.Launcher" / "AOOfflineServer.Launcher.csproj"),
         "-c", "Release",
         "-r", "win-x64",
         "--self-contained", "true",

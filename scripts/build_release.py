@@ -29,7 +29,7 @@ from build_patched_apk import build_patched_apk, resolve_og_apk_path
 from setup_release_tools import PLATFORM_TOOLS_DIR, ensure_all_tools
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LOCAL_CFG_PATH = REPO_ROOT / "src" / "AOPrivateServer" / "appsettings.Local.json"
+LOCAL_CFG_PATH = REPO_ROOT / "src" / "AOOfflineServer" / "appsettings.Local.json"
 DEFAULT_DIST = REPO_ROOT / "dist"
 
 # Exact mirror of AoAssetStore.IsEnObbAllowedRelativePath (v2)
@@ -229,66 +229,67 @@ HUONG DAN 3 BUOC CHOI NGAY
 --------------------------------------------------------------------
 BUOC 1: Mo "AOOfflineServer.Launcher.exe"
   - Lan dau mo Launcher se bat buoc ban:
-      * Tao tai khoan moi (co the tao nhieu tai khoan va doi qua lai)
+      * Tao tai khoan moi (co the tao nhieu tai khoan va doi qua lai o Account Popover)
       * HOAC Import file Save (*.ao-save.json / *.db) tu may khac!
-  - Bam nut "Bom Goi Bundle (.zip)" va chon file "AO_BundlePack.zip"
-    (hoac file "AO_BundlePack.zip.001" neu chia manh — Launcher tu ghep).
-    Cho thanh tien trinh chay den 100% (~19,200 files).
+  - Bam nut [✦ PLAY ✦] (hoac vao ☰ -> Game & Data -> "Import Bundle Pack (.zip)")
+    va chon file "AO_BundlePack.zip.001" (Launcher tu ghep file .002 neu chia manh).
+    Cho thanh tien trinh chay den 100% (~21,000 files).
 
 BUOC 2: Mo Gia lap Android & bat ADB Debugging
-  - MuMu Player 12 : Cai dat (Banh rang) -> Khac -> ADB Debugging: Bat (Khong can bat Root!)
+  - MuMu Player 12 : Cai dat (Banh rang) -> Khac -> ADB Debugging: Bat (Khong can Root!)
   - LDPlayer 4/5/9 : Cai dat -> Khac -> ADB Debugging: Mo ket noi cuc bo
   - BlueStacks 5/X : Cai dat -> Nang cao -> Bat Android Debug Bridge (ADB)
   - NoxPlayer      : Cai dat -> He thong -> Che do nha phat trien -> USB Debugging
   - MEmu Play      : Cai dat -> Tuy chon nha phat trien -> USB Debugging
-  - Bam "Quet" tren Launcher -> chon thiet bi hien ra -> bam "Cai APK" (chi can lam 1 lan!).
-    (Luu y: gia lap PC can ho tro chay ung dung ARM — da so gia lap deu bat san.)
+  - Vao ☰ -> Settings -> bam "Scan" -> chon thiet bi -> bam "Install APK" (Game & Data).
+    (Neu chua cai game, nut [✦ PLAY ✦] cung se tu hoi cai APK tuong ung.)
 
-BUOC 3: Bam nut "Start All & Play"
-  - Launcher se tu khoi dong server local, tao ket noi ADB Reverse (khong dung Firewall),
-    va mo game tu dong.
+BUOC 3: Bam nut [✦ PLAY ✦]
+  - Mac dinh server chi lang nghe o 127.0.0.1:18180 qua ADB Reverse
+    -> KHONG hien hop thoai Windows Firewall tren gia lap PC!
   - Lan dau vao game se tu tai ~380 MB du lieu khoi dau tu SERVER LOCAL (rat nhanh!).
 
 --------------------------------------------------------------------
 CHOI TREN DIEN THOAI ANDROID THAT QUA WI-FI (LAN)
 --------------------------------------------------------------------
-1. Cai file "client\\AO_JP_v3.15.3_Offline.apk" len dien thoai.
-2. Mo server tren PC, dam bao Windows Firewall mo TCP Port 18180.
-3. Bam nut "LAN / DT" tren Launcher de xem IP LAN (vd: http://192.168.1.10:18180)
-   va ghi vao "/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt"
-   (bang ADB hoac tu tao file tren dien thoai).
+1. Cai APK tu "client\\AO_EN_v3.15.3_Offline.apk" (hoac ban JP) len dien thoai.
+2. Vao ☰ -> Settings -> bam "LAN / Phone":
+   - Bat tuy chon "Bind server on 0.0.0.0 (Allow LAN / Phone)" (luc nay Windows
+     Firewall se hoi cap quyen TCP Port 18180 -> bam Allow tren mang Private).
+   - Bam "Push URL to Device" (hoac tu dat file "ao_server_url.txt" vao
+     "/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt").
+3. Bam "Reset ADB Reverse" de quay ve 127.0.0.1 khi choi lai tren gia lap PC.
 
 --------------------------------------------------------------------
 SAO LUU & CHUYEN SAVE SANG MAY KHAC
 --------------------------------------------------------------------
-- Tren Launcher -> Card 3 (Tai khoan & Save Data):
+- Bam khung ten tai khoan (goc trai duoi, duoi be Puni) de mo Account Popover:
   * "Export JSON" -> luu file *.ao-save.json (kem ma kiem tra SHA-256)
   * Mang sang may khac -> bam "Import Save" -> choi tiep dung tien do!
-  * "Tao moi" / chon dropdown de chuyen qua lai giua nhieu tai khoan rieng biet.
+  * "+ New" / chon tai khoan trong danh sach de chuyen qua lai.
 
 --------------------------------------------------------------------
-TUY CHINH NGON NGU (VI / EN / JP) & SU KIEN
+TUY CHINH NGON NGU IN-GAME (EN / JP) & SU KIEN
 --------------------------------------------------------------------
-- Chon ngon ngu ngay o thanh tren cung cua Launcher:
-    * Tieng Viet (Game: JP) | Tieng Viet (Game: EN)
-    * English (EN Full)     | Japanese (JP Original)
-- Khi doi ngon ngu, Launcher se tu dong tat Game, dung Server,
-  cai de APK tuong ung (giu nguyen save/cache) va khoi dong lai!
-- File ngon ngu tach rieng tai "localization\\Localization.csv" (4 cot: IDText,JP,EN,VI).
-- Cau hinh gameplay nam trong "config\\table\\*.csv" (mac dinh chi bat EV=14).
-- Bam "Reload CSV" tren Launcher de ap dung ma khong can khoi dong lai server.
+- Giao dien Launcher mac dinh English; doi ngon ngu trong game tai:
+    ☰ -> Settings -> In-Game Language: English / 日本語 (Japanese)
+- Khi doi ngon ngu, Launcher tu dong tat Game, dung Server, cai de APK cung
+  keystore (giu nguyen toan bo save/cache) va khoi dong lai!
+- File ngon ngu tai "localization\\Localization.csv" (4 cot: IDText,JP,EN,VI).
+- Cau hinh gameplay tai "config\\table\\*.csv" (mac dinh chi bat EV=14).
+- Bam "Reload CSV" (☰ -> Settings) de ap dung ma khong can khoi dong lai server.
 
 --------------------------------------------------------------------
 CAP NHAT GAME (HYBRID: GITHUB RELEASES + PATCH .ZIP QUA DISCORD)
 --------------------------------------------------------------------
-- Online (1-click): Bam nut "Check Update" tren Launcher de kiem tra va tai
-  goi va moi nhat (cong don tu ban goc v1.0.0, tu dong kiem tra SHA-256).
-- Offline / Discord: Tai file AO_Patch_vX.Y.Z.zip tu Discord, sau do bam
-  "Apply Patch (.zip)" tren Launcher va chon file .zip do.
+- Online (1-click): Bam "Updates" (goc tren phai) -> "Check Update" de tai goi va
+  moi nhat tu GitHub Releases (tu kiem tra SHA-256).
+- Offline / Discord: Tai AO_Patch_vX.Y.Z.zip tu Discord -> ☰ -> Game & Data ->
+  "Apply Patch (.zip)".
 - Luon tu dong backup file save (data\\ao_offline.db) vao data\\backups\\ truoc
   khi cap nhat va GIU NGUYEN cau hinh cong/ngon ngu ca nhan.
 - Client APK (neu co ban moi): Tai rieng tu Discord, chep vao "client\\"
-  (hoac keo-tha vao gia lap) va bam "Install APK".
+  va bam "Install APK".
 """
     (release_dir / "README_HUONG_DAN.txt").write_text(readme, encoding="utf-8-sig")
 
@@ -302,7 +303,7 @@ def run_publish(release_dir: Path, version: str, apk_version: str, update_feed_u
     print("[BUILD] Publishing AOOfflineServer (win-x64 self-contained)...", flush=True)
     subprocess.check_call([
         "dotnet", "publish",
-        str(REPO_ROOT / "src" / "AOPrivateServer" / "AOPrivateServer.csproj"),
+        str(REPO_ROOT / "src" / "AOOfflineServer" / "AOOfflineServer.csproj"),
         "-c", "Release",
         "-r", "win-x64",
         "--self-contained", "true",
@@ -312,10 +313,18 @@ def run_publish(release_dir: Path, version: str, apk_version: str, update_feed_u
         "-o", str(server_dir),
     ])
 
+    # R1: Strip debug/IIS/dev-example clutter while keeping split DLLs for tiny auto-update patches
+    for junk in ("createdump.exe", "web.config", "appsettings.Local.example.json"):
+        jp = server_dir / junk
+        if jp.exists():
+            jp.unlink()
+    for pdb in server_dir.rglob("*.pdb"):
+        pdb.unlink()
+
     print("[BUILD] Publishing AOOfflineServer.Launcher (win-x64 single-file self-contained)...", flush=True)
     subprocess.check_call([
         "dotnet", "publish",
-        str(REPO_ROOT / "src" / "AOPrivateServer.Launcher" / "AOPrivateServer.Launcher.csproj"),
+        str(REPO_ROOT / "src" / "AOOfflineServer.Launcher" / "AOOfflineServer.Launcher.csproj"),
         "-c", "Release",
         "-r", "win-x64",
         "--self-contained", "true",
@@ -385,13 +394,15 @@ def audit_release_cleanliness(release_dir: Path) -> None:
             bad_files.append(f"Sensitive 'private' path in release: {rel}")
         if not p.is_file():
             continue
-        if rel.endswith("appsettings.Local.json") or rel.endswith(".db") or rel.endswith(".db-wal") or rel.endswith(".db-shm"):
+        if rel.endswith("appsettings.Local.json") or rel.endswith("appsettings.Local.example.json") or rel.endswith(".db") or rel.endswith(".db-wal") or rel.endswith(".db-shm") or rel.endswith(".pdb"):
             bad_files.append(f"Forbidden file: {rel}")
+        if rel in ("server/createdump.exe", "server/web.config"):
+            bad_files.append(f"Forbidden debug/IIS clutter: {rel}")
         if "config/compiled/" in rel:
             bad_files.append(f"Forbidden compiled config: {rel}")
         if p.suffix.lower() in (".json", ".csv") and p.stat().st_size < 2_000_000:
             txt = p.read_text(encoding="utf-8", errors="ignore")
-            if re.search(r"[A-Za-z]:\\\\?PostGitHub|[A-Za-z]:\\\\?ProjectAO", txt, re.IGNORECASE):
+            if re.search(r"[A-Za-z]:\\\\?(?:PostGitHub|ProjectAO|Users\\\\|GiaiTri)", txt, re.IGNORECASE):
                 bad_files.append(f"Hardcoded dev path found in: {rel}")
     if bad_files:
         raise RuntimeError("Release cleanliness audit FAILED:\n  " + "\n  ".join(bad_files))
@@ -622,7 +633,7 @@ def main() -> None:
         write_base_snapshot(release_dir, args.version, args.apk_version, args.update_feed_url)
     zip_core_release(release_dir, dist_dir / "AOOfflineServer_Win64_v1.0.zip")
 
-    # Remove old AOPrivateServer_* release artifacts so dist/ stays clean and unambiguous
+    # Remove old AOOfflineServer_* release artifacts so dist/ stays clean and unambiguous
     old_rel_dir = dist_dir / "AOPrivateServer_Release"
     old_rel_zip = dist_dir / "AOPrivateServer_Win64_v1.0.zip"
     if old_rel_dir.exists():
