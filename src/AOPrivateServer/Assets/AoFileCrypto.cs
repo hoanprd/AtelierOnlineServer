@@ -424,18 +424,25 @@ public sealed class AoAssetStore
                 }
             }
 
-            // Build deterministic lastupdate string distinct from stock cache whenever CustomBundles exist
+            // Build deterministic lastupdate string distinct from stock cache whenever CustomBundles or loc bundles exist.
+            // Pick the newer timestamp between customManifest.versionTag and locManifest.versionTag so EN-only bundle
+            // patches still advance assetHeader.dat lastupdate and trigger Android client auto-download.
             string effectiveLastUpdate = HeaderLastUpdate ?? "2/21/2022 3:35:36 PM";
-            if (customManifest is not null && customByPath.Count > 0)
+            if (customByPath.Count > 0)
             {
-                if (DateTime.TryParseExact(customManifest.versionTag, "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsedDt))
+                DateTime? bestTagDt = null;
+                foreach (var tag in new[] { customManifest?.versionTag, locManifest?.versionTag })
                 {
-                    effectiveLastUpdate = parsedDt.ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture);
+                    if (!string.IsNullOrEmpty(tag)
+                        && DateTime.TryParseExact(tag, "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsedDt))
+                    {
+                        if (bestTagDt is null || parsedDt > bestTagDt.Value)
+                            bestTagDt = parsedDt;
+                    }
                 }
-                else
-                {
-                    effectiveLastUpdate = "12/8/2026 10:00:00 PM";
-                }
+                effectiveLastUpdate = bestTagDt.HasValue
+                    ? bestTagDt.Value.ToString("M/d/yyyy h:mm:ss tt", CultureInfo.InvariantCulture)
+                    : "12/8/2026 10:00:00 PM";
             }
 
             var filteredList = new JsonArray();

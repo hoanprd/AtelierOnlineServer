@@ -13,6 +13,7 @@ Never modifies any source archive or active developer database.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -100,6 +101,120 @@ def load_local_paths() -> dict[str, str]:
     return paths
 
 
+DEFAULT_UPDATE_FEED_URL = (
+    "https://github.com/hoanprd/AOOfflineServer-Updates/releases/latest/download/latest.json"
+)
+BASELINES_DIR = REPO_ROOT / "release_baselines"
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def write_version_json(release_dir: Path, version: str, apk_version: str, update_feed_url: str) -> None:
+    ver_obj = {
+        "product": "AOOfflineServer",
+        "version": version,
+        "baseVersion": version,
+        "apkVersion": apk_version,
+        "gameClientVersion": "3.15.3",
+        "builtUtc": datetime.now(timezone.utc).isoformat(),
+        "updateFeedUrl": update_feed_url,
+    }
+    ver_path = release_dir / "server" / "version.json"
+    ver_path.parent.mkdir(parents=True, exist_ok=True)
+    ver_path.write_text(json.dumps(ver_obj, indent=2), encoding="utf-8")
+
+
+def write_base_snapshot(release_dir: Path, version: str, apk_version: str, update_feed_url: str) -> Path:
+    """
+    Captures SHA-256 + size of every patchable file in the v<version> baseline (both
+    published Release binaries/configs and source bundle/master/spawn/loc-en trees) so
+    build_patch.py can always compute cumulative deltas even if dist/ is deleted.
+    """
+    paths = load_local_paths()
+    files: dict[str, dict[str, object]] = {}
+
+    def record(rel: str, src: Path) -> None:
+        norm = rel.replace("\\", "/").lstrip("/")
+        if not src.is_file():
+            return
+        files[norm] = {
+            "sha256": sha256_file(src),
+            "size": src.stat().st_size,
+        }
+
+    # 1) Release core files (server excluding appsettings*.json & version.json, config/, localization/, Launcher.exe, README)
+    launcher_exe = release_dir / "AOOfflineServer.Launcher.exe"
+    if launcher_exe.is_file():
+        record("AOOfflineServer.Launcher.exe", launcher_exe)
+    readme = release_dir / "README_HUONG_DAN.txt"
+    if readme.is_file():
+        record("README_HUONG_DAN.txt", readme)
+
+    server_dir = release_dir / "server"
+    if server_dir.is_dir():
+        for p in sorted(server_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(release_dir).as_posix()
+            low = rel.lower()
+            if low in ("server/appsettings.json", "server/appsettings.local.json", "server/version.json"):
+                continue
+            record(rel, p)
+
+    for sub in ("config/table", "config/banners", "config/master_override"):
+        d = release_dir / sub
+        if d.is_dir():
+            for p in sorted(d.rglob("*")):
+                if p.is_file():
+                    record(p.relative_to(release_dir).as_posix(), p)
+    if (release_dir / "config" / "README.md").is_file():
+        record("config/README.md", release_dir / "config" / "README.md")
+
+    for rel in ("localization/Localization.csv", "localization/README.md", "localization/compiled/loc_table.bin"):
+        p = release_dir / rel
+        if p.is_file():
+            record(rel, p)
+
+    # 2) Patchable bundle/master/spawnlist/loc-en sources
+    repo_sources = [
+        ("CustomBundles", REPO_ROOT / "CustomBundles"),
+        ("localization/compiled/bundles/en", REPO_ROOT / "localization" / "compiled" / "bundles" / "en"),
+        ("localization/compiled/banners/en", REPO_ROOT / "localization" / "compiled" / "banners" / "en"),
+        ("data/master", Path(paths["MasterDataDir"])),
+        ("data/SpawnList", Path(paths["SpawnListDir"])),
+    ]
+    for prefix, src_dir in repo_sources:
+        if not src_dir.is_dir():
+            continue
+        for p in sorted(src_dir.iterdir()):
+            if p.is_file():
+                record(f"{prefix}/{p.name}", p)
+
+    snapshot = {
+        "format": "AOOfflineServer.BaseSnapshot",
+        "schemaVersion": 1,
+        "version": version,
+        "apkVersion": apk_version,
+        "updateFeedUrl": update_feed_url,
+        "generatedUtc": datetime.now(timezone.utc).isoformat(),
+        "fileCount": len(files),
+        "files": dict(sorted(files.items())),
+    }
+    BASELINES_DIR.mkdir(parents=True, exist_ok=True)
+    out_path = BASELINES_DIR / f"base_snapshot_v{version}.json.gz"
+    raw = json.dumps(snapshot, separators=(",", ":")).encode("utf-8")
+    with gzip.open(out_path, "wb", compresslevel=6) as gz:
+        gz.write(raw)
+    print(f"[BASELINE] Saved {out_path} ({len(files):,} files, {out_path.stat().st_size / 1024:.1f} KB)")
+    return out_path
+
+
 def write_readme(release_dir: Path) -> None:
     readme = """====================================================================
   ATELIER ONLINE JP v3.15.3 — OFFLINE SERVER & CLIENT
@@ -162,11 +277,23 @@ TUY CHINH NGON NGU (VI / EN / JP) & SU KIEN
 - File ngon ngu tach rieng tai "localization\\Localization.csv" (4 cot: IDText,JP,EN,VI).
 - Cau hinh gameplay nam trong "config\\table\\*.csv" (mac dinh chi bat EV=14).
 - Bam "Reload CSV" tren Launcher de ap dung ma khong can khoi dong lai server.
+
+--------------------------------------------------------------------
+CAP NHAT GAME (HYBRID: GITHUB RELEASES + PATCH .ZIP QUA DISCORD)
+--------------------------------------------------------------------
+- Online (1-click): Bam nut "Check Update" tren Launcher de kiem tra va tai
+  goi va moi nhat (cong don tu ban goc v1.0.0, tu dong kiem tra SHA-256).
+- Offline / Discord: Tai file AO_Patch_vX.Y.Z.zip tu Discord, sau do bam
+  "Apply Patch (.zip)" tren Launcher va chon file .zip do.
+- Luon tu dong backup file save (data\\ao_offline.db) vao data\\backups\\ truoc
+  khi cap nhat va GIU NGUYEN cau hinh cong/ngon ngu ca nhan.
+- Client APK (neu co ban moi): Tai rieng tu Discord, chep vao "client\\"
+  (hoac keo-tha vao gia lap) va bam "Install APK".
 """
     (release_dir / "README_HUONG_DAN.txt").write_text(readme, encoding="utf-8-sig")
 
 
-def run_publish(release_dir: Path) -> None:
+def run_publish(release_dir: Path, version: str, apk_version: str, update_feed_url: str) -> None:
     if release_dir.exists():
         shutil.rmtree(release_dir)
     release_dir.mkdir(parents=True, exist_ok=True)
@@ -237,6 +364,7 @@ def run_publish(release_dir: Path) -> None:
     for empty_rel in ("data/Caches", "data/EnObb", "data/master", "data/SpawnList", "CustomBundles"):
         (release_dir / empty_rel).mkdir(parents=True, exist_ok=True)
 
+    write_version_json(release_dir, version, apk_version, update_feed_url)
     write_readme(release_dir)
 
 
@@ -276,7 +404,11 @@ def audit_release_cleanliness(release_dir: Path) -> None:
     loc_bin = release_dir / "localization" / "compiled" / "loc_table.bin"
     if not loc_csv.exists() or not loc_bin.exists():
         raise RuntimeError(f"Missing localization files in release: csv={loc_csv.exists()}, bin={loc_bin.exists()}")
-    print(f"[AUDIT] Cleanliness PASS (root={root_files}, 0 'private' paths, 0 appsettings.Local.json, 0 *.db, 0 compiled/, 0 dev paths, APK_JP={apk_jp.stat().st_size:,} B, APK_EN={apk_en.stat().st_size:,} B, loc_bin={loc_bin.stat().st_size:,} B)")
+    ver_json = release_dir / "server" / "version.json"
+    if not ver_json.exists():
+        raise RuntimeError(f"Missing server/version.json in release: {ver_json}")
+    json.loads(ver_json.read_text(encoding="utf-8"))
+    print(f"[AUDIT] Cleanliness PASS (root={root_files}, 0 'private' paths, 0 appsettings.Local.json, 0 *.db, 0 compiled/, 0 dev paths, version.json=OK, APK_JP={apk_jp.stat().st_size:,} B, APK_EN={apk_en.stat().st_size:,} B, loc_bin={loc_bin.stat().st_size:,} B)")
 
 
 def zip_core_release(release_dir: Path, out_zip: Path) -> None:
@@ -434,6 +566,10 @@ def main() -> None:
     ap.add_argument("--skip-bundles", action="store_true")
     ap.add_argument("--skip-apk", action="store_true")
     ap.add_argument("--split-mb", type=int, default=1900, help="Split AO_BundlePack.zip if larger than N MB (0=no split)")
+    ap.add_argument("--version", default="1.0.0", help="Server release version written to server/version.json")
+    ap.add_argument("--apk-version", default="1.0.0", help="Client APK version bundled in this release")
+    ap.add_argument("--update-feed-url", default=DEFAULT_UPDATE_FEED_URL, help="Default online latest.json feed URL")
+    ap.add_argument("--no-baseline", action="store_true", help="Skip generating release_baselines/base_snapshot_v<ver>.json.gz")
     args = ap.parse_args()
 
     if args.setup_tools:
@@ -459,7 +595,7 @@ def main() -> None:
             print(f"[APK] Temporarily preserved existing EN APK ({preserved_en.stat().st_size:,} B)")
 
     try:
-        run_publish(release_dir)
+        run_publish(release_dir, args.version, args.apk_version, args.update_feed_url)
 
         dst_jp = release_dir / "client" / "AO_JP_v3.15.3_Offline.apk"
         dst_en = release_dir / "client" / "AO_EN_v3.15.3_Offline.apk"
@@ -482,6 +618,8 @@ def main() -> None:
                 shutil.move(str(tmp_p), str(dst_p))
 
     audit_release_cleanliness(release_dir)
+    if not args.no_baseline:
+        write_base_snapshot(release_dir, args.version, args.apk_version, args.update_feed_url)
     zip_core_release(release_dir, dist_dir / "AOOfflineServer_Win64_v1.0.zip")
 
     # Remove old AOPrivateServer_* release artifacts so dist/ stays clean and unambiguous

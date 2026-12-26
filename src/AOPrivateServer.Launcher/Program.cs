@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace AOPrivateServer.Launcher;
 
@@ -24,13 +25,36 @@ internal static class Program
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     private static bool _restartRequested;
+    private static string? _externalSwapScriptPath;
 
     internal static void RequestRestartOnExit() => _restartRequested = true;
+
+    internal static void RequestExternalSwapOnExit(string swapScriptPath)
+    {
+        _externalSwapScriptPath = swapScriptPath;
+        _restartRequested = false;
+    }
+
+    private static string? GetArgValue(string[] args, string flag)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase))
+                return args[i + 1];
+        }
+        return null;
+    }
 
     [STAThread]
     private static void Main(string[] args)
     {
         bool waitRestart = args.Any(a => string.Equals(a, "--wait-restart", StringComparison.OrdinalIgnoreCase));
+        var postUpdateVersion = GetArgValue(args, "--post-update");
+        var headlessOnlineUrl = GetArgValue(args, "--online-update-headless");
+        var headlessPatchZip = GetArgValue(args, "--apply-patch-headless");
+        var headlessResultJson = GetArgValue(args, "--result-json");
+        bool isHeadless = !string.IsNullOrWhiteSpace(headlessOnlineUrl) || !string.IsNullOrWhiteSpace(headlessPatchZip);
+
         Mutex? mutex = null;
         bool createdNew = false;
 
@@ -48,7 +72,7 @@ internal static class Program
 
         if (!createdNew || mutex is null)
         {
-            ActivateExistingInstance();
+            if (!isHeadless) ActivateExistingInstance();
             return;
         }
 
@@ -58,8 +82,15 @@ internal static class Program
             var settings = Models.LauncherSettings.Load(appRoot);
             Services.Loc.Initialize(appRoot, settings.Language);
 
-            ApplicationConfiguration.Initialize();
-            Application.Run(new MainForm());
+            if (isHeadless)
+            {
+                RunHeadlessPatch(appRoot, settings, headlessOnlineUrl, headlessPatchZip, headlessResultJson);
+            }
+            else
+            {
+                ApplicationConfiguration.Initialize();
+                Application.Run(new MainForm(postUpdateVersion));
+            }
         }
         finally
         {
@@ -67,7 +98,20 @@ internal static class Program
             mutex.Dispose();
         }
 
-        if (_restartRequested)
+        if (!string.IsNullOrWhiteSpace(_externalSwapScriptPath) && File.Exists(_externalSwapScriptPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{_externalSwapScriptPath}\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = Path.GetDirectoryName(_externalSwapScriptPath) ?? Environment.CurrentDirectory
+                });
+            }
+            catch { }
+        }
+        else if (_restartRequested)
         {
             try
             {
@@ -83,6 +127,62 @@ internal static class Program
             }
             catch { }
         }
+    }
+
+    private static void RunHeadlessPatch(
+        string appRoot,
+        Models.LauncherSettings settings,
+        string? onlineFeedUrl,
+        string? localPatchZip,
+        string? resultJsonPath)
+    {
+        var patchSvc = new Services.PatchService();
+        var dbMgr = new Services.DatabaseManagerService();
+        var isRelease = settings.IsReleaseMode(appRoot);
+        var dbPath = settings.ReadServerAppConfig(appRoot).DatabaseFullPath;
+        Models.PatchApplyResult result;
+        string? tempDownloadedZip = null;
+
+        try
+        {
+            string zipPath;
+            if (!string.IsNullOrWhiteSpace(onlineFeedUrl))
+            {
+                var feed = patchSvc.CheckOnlineUpdateAsync(onlineFeedUrl).GetAwaiter().GetResult();
+                tempDownloadedZip = Path.Combine(Path.GetTempPath(), $"ao_patch_{Guid.NewGuid():N}.zip");
+                patchSvc.DownloadPatchAsync(feed, tempDownloadedZip).GetAwaiter().GetResult();
+                zipPath = tempDownloadedZip;
+            }
+            else
+            {
+                zipPath = localPatchZip!;
+            }
+
+            result = patchSvc.ApplyPatchZipAsync(zipPath, appRoot, dbMgr, dbPath, isRelease).GetAwaiter().GetResult();
+            if (result.ShouldCloseLauncherForSwap)
+            {
+                RequestExternalSwapOnExit(result.SwapScriptPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            result = new Models.PatchApplyResult { Ok = false, Message = ex.Message };
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(tempDownloadedZip) && File.Exists(tempDownloadedZip))
+            {
+                try { File.Delete(tempDownloadedZip); } catch { }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(resultJsonPath))
+        {
+            var dir = Path.GetDirectoryName(resultJsonPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(resultJsonPath, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        Environment.ExitCode = result.Ok ? 0 : 1;
     }
 
     private static void ActivateExistingInstance()

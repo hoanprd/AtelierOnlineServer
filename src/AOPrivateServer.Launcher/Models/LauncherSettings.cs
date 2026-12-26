@@ -25,6 +25,7 @@ public sealed class LauncherSettings
     public string ConnectionMode { get; set; } = "PatchedApk"; // "PatchedApk" | "LegacyFrida"
     public string LanServerIp { get; set; } = string.Empty;
     public string Language { get; set; } = "jp"; // In-game language: "jp" | "en" (Launcher UI is always EN)
+    public string UpdateFeedUrl { get; set; } = string.Empty; // Optional override for online update feed JSON
 
     private static string AutoDetectMuMuFile(string[] relativeCandidates, string exeFallback)
     {

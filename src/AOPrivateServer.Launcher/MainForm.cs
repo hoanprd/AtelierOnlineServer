@@ -36,6 +36,8 @@ public sealed class MainForm : Form
     private readonly UniversalEmulatorService _emu = new();
     private readonly BundlePackService _bundleSvc = new();
     private readonly DatabaseManagerService _dbMgr = new();
+    private readonly PatchService _patchSvc = new();
+    private readonly string? _postUpdateVersion;
     private readonly SemaphoreSlim _opLock = new(1, 1);
 
     private ManagedProcess? _serverProcess;
@@ -56,6 +58,7 @@ public sealed class MainForm : Form
     private Label _lblBridgeBadge = null!;
     private Label _lblBundleBadge = null!;
     private Label _lblAccountBadge = null!;
+    private Label _lblVersionBadge = null!;
     private ComboBox _cmbLanguage = null!;
     private Button _btnStartAll = null!;
     private Button _btnStopAll = null!;
@@ -66,6 +69,8 @@ public sealed class MainForm : Form
     private Label _lblBundleSummary = null!;
     private ProgressBar _prgBundle = null!;
     private Button _btnImportBundle = null!;
+    private Button _btnCheckUpdate = null!;
+    private Button _btnApplyPatch = null!;
     private NumericUpDown _numServerPort = null!;
     private ComboBox? _cmbBuildConfig;
     private CheckBox _chkSkipTutorial = null!;
@@ -123,8 +128,9 @@ public sealed class MainForm : Form
 
     private int S(int px) => LogicalToDeviceUnits(px);
 
-    public MainForm()
+    public MainForm(string? postUpdateVersion = null)
     {
+        _postUpdateVersion = postUpdateVersion;
         _appRoot = LauncherSettings.FindRepoRoot();
         _settings = LauncherSettings.Load(_appRoot);
         _isReleaseMode = _settings.IsReleaseMode(_appRoot);
@@ -132,6 +138,7 @@ public sealed class MainForm : Form
         InitializeLayout();
         LoadSettingsIntoUi();
         RefreshBundleStatus();
+        RefreshVersionBadge();
         RefreshAccountsUi();
         UpdateUiState();
 
@@ -167,6 +174,14 @@ public sealed class MainForm : Form
         AppendLauncherLog($"[Init] Server Exe: {_settings.GetServerExePath(_appRoot)}", FgMuted);
         AppendLauncherLog($"[Init] Save DB   : {cfg.DatabaseFullPath}", FgMuted);
         AppendLauncherLog($"[Init] ADB Tool  : {_settings.ResolveAdbExePath(_appRoot)}", FgMuted);
+
+        if (!string.IsNullOrWhiteSpace(_postUpdateVersion))
+        {
+            _patchSvc.CleanupStaging(_appRoot);
+            AppendLauncherLog(Loc.F("LNC_UPD_POST_OK_LOG", "[Update OK] Successfully updated to v{0}!", _postUpdateVersion), Color.LightGreen);
+            RefreshVersionBadge();
+            RefreshBundleStatus();
+        }
 
         // Mandatory onboarding when no accounts exist yet!
         if (_accounts.Count == 0)
@@ -348,7 +363,8 @@ public sealed class MainForm : Form
         _lblBundleBadge = CreateStatusBadge(Loc.T("LNC_BADGE_BUNDLE_CHECKING", "Bundle: Đang kiểm tra..."), BtnNeutral);
         _lblBridgeBadge = CreateStatusBadge(Loc.T("LNC_BADGE_DEV_NONE", "Thiết bị: Chưa kết nối"), BtnNeutral);
         _lblAccountBadge = CreateStatusBadge(Loc.T("LNC_BADGE_ACC_NONE", "Tài khoản: Chưa có"), AccentAmber);
-        badgePanel.Controls.AddRange([_lblServerBadge, _lblBundleBadge, _lblBridgeBadge, _lblAccountBadge]);
+        _lblVersionBadge = CreateStatusBadge("Ver: v1.0.0", BtnNeutral);
+        badgePanel.Controls.AddRange([_lblServerBadge, _lblBundleBadge, _lblBridgeBadge, _lblAccountBadge, _lblVersionBadge]);
 
         grid.Controls.Add(titleStack, 0, 0);
         grid.Controls.Add(heroButtons, 1, 0);
@@ -441,6 +457,8 @@ public sealed class MainForm : Form
 
         var btns = CreateCardFlowRow(marginTop: 2);
         _btnImportBundle = CreateButton(Loc.T("LNC_BTN_IMPORT_BUNDLE", "📦 Bơm Gói Bundle (.zip)"), AccentBlue, 30, FontStyle.Bold);
+        _btnCheckUpdate = CreateButton(Loc.T("LNC_UPD_BTN_CHECK", "🔄 Check Update"), AccentTeal, 30);
+        _btnApplyPatch = CreateButton(Loc.T("LNC_UPD_BTN_APPLY_ZIP", "🧩 Apply Patch (.zip)"), BtnNeutral, 30);
         _btnStartServer = CreateButton(Loc.T("LNC_BTN_START_SRV", "Start Server"), AccentGreen, 30);
         _btnStopServer = CreateButton(Loc.T("LNC_BTN_STOP", "Stop"), AccentRed, 30);
         _btnRestartServer = CreateButton(Loc.T("LNC_BTN_RESTART", "Restart"), AccentAmber, 30);
@@ -448,6 +466,8 @@ public sealed class MainForm : Form
         _btnReloadCsv = CreateButton(Loc.T("LNC_BTN_RELOAD_CSV", "🔄 Reload CSV"), AccentTeal, 30);
 
         _btnImportBundle.Click += async (_, _) => await RunExclusiveAsync(() => ImportBundlePackInteractiveAsync(null));
+        _btnCheckUpdate.Click += async (_, _) => await RunExclusiveAsync(CheckOnlineUpdateInteractiveAsync);
+        _btnApplyPatch.Click += (_, _) => _ = RunExclusiveAsync(() => { ApplyOfflinePatchInteractive(); return Task.CompletedTask; });
         _btnStartServer.Click += async (_, _) => await RunExclusiveAsync(() => StartServerCoreAsync((int)_numServerPort.Value));
         _btnStopServer.Click += async (_, _) => await RunExclusiveAsync(StopServerCoreAsync);
         _btnRestartServer.Click += async (_, _) => await RunExclusiveAsync(async () =>
@@ -458,7 +478,7 @@ public sealed class MainForm : Form
         _btnCheckHealth.Click += async (_, _) => await CheckHealthAsync();
         _btnReloadCsv.Click += async (_, _) => await RunExclusiveAsync(ReloadServerConfigActionAsync);
 
-        btns.Controls.AddRange([_btnImportBundle, _btnStartServer, _btnStopServer, _btnRestartServer, _btnCheckHealth, _btnReloadCsv]);
+        btns.Controls.AddRange([_btnImportBundle, _btnCheckUpdate, _btnApplyPatch, _btnStartServer, _btnStopServer, _btnRestartServer, _btnCheckHealth, _btnReloadCsv]);
 
         if (!_isReleaseMode)
         {
@@ -990,6 +1010,22 @@ public sealed class MainForm : Form
         _lblBundleBadge.BackColor = st.IsReady ? AccentGreen : AccentAmber;
     }
 
+    private void RefreshVersionBadge(string? availableVersion = null)
+    {
+        if (IsDisposed || _lblVersionBadge is null) return;
+        var inst = _patchSvc.ReadInstalledVersion(_appRoot);
+        if (!string.IsNullOrWhiteSpace(availableVersion) && SemVerUtil.Compare(availableVersion, inst.Version) > 0)
+        {
+            _lblVersionBadge.Text = Loc.F("LNC_UPD_BADGE_NEW_FMT", "Ver: v{0} (New: v{1})", inst.Version, availableVersion);
+            _lblVersionBadge.BackColor = AccentAmber;
+        }
+        else
+        {
+            _lblVersionBadge.Text = Loc.F("LNC_UPD_BADGE_FMT", "Ver: v{0}", inst.Version);
+            _lblVersionBadge.BackColor = BtnNeutral;
+        }
+    }
+
     private void RefreshAccountsUi(bool silent = false)
     {
         if (IsDisposed) return;
@@ -1108,7 +1144,7 @@ public sealed class MainForm : Form
     {
         var btns = new List<Button>
         {
-            _btnStartAll, _btnStopAll, _btnImportBundle,
+            _btnStartAll, _btnStopAll, _btnImportBundle, _btnCheckUpdate, _btnApplyPatch,
             _btnStartServer, _btnStopServer, _btnRestartServer, _btnCheckHealth, _btnReloadCsv,
             _btnScanDevices, _btnConnectManual, _btnInstallApk, _btnLaunchGame, _btnLanMode, _btnForceStopGame, _btnClearClientPrefs,
             _btnNewAccount, _btnImportSave, _btnExportSave, _btnRenameAccount, _btnResetAccount, _btnDeleteAccount,
@@ -1498,6 +1534,181 @@ public sealed class MainForm : Form
             : $"\"{scriptPath}\"";
         var res = await ManagedProcess.RunOneShotAsync(_settings.PythonExe, args, _appRoot, 120000);
         AppendLauncherLog(res.ExitCode == 0 ? "[Sync Master] Hoàn tất!" : $"[Sync Master ERR] exit={res.ExitCode}", res.ExitCode == 0 ? Color.LightGreen : Color.Salmon);
+    }
+
+    private async Task CheckOnlineUpdateInteractiveAsync()
+    {
+        var installed = _patchSvc.ReadInstalledVersion(_appRoot);
+        var feedUrl = _patchSvc.ResolveEffectiveFeedUrl(_appRoot, _settings);
+        AppendLauncherLog(Loc.F("LNC_UPD_CHECKING_LOG", "[Update] Checking {0} ...", feedUrl), Color.LightSkyBlue);
+
+        UpdateFeedManifest feed;
+        try
+        {
+            feed = await _patchSvc.CheckOnlineUpdateAsync(feedUrl);
+        }
+        catch (Exception ex)
+        {
+            AppendLauncherLog(Loc.F("LNC_UPD_CHECK_ERR_LOG", "[Update ERR] Failed to check update: {0}", ex.Message), Color.Salmon);
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_UPD_CHECK_ERR_MSG", "Could not check for updates:\n{0}\n\nYou can also download a .zip patch from Discord and use 'Apply Patch (.zip)'.", ex.Message),
+                Loc.T("LNC_UPD_TITLE", "Check Update"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
+        int cmp = SemVerUtil.Compare(feed.Version, installed.Version);
+        if (cmp <= 0)
+        {
+            RefreshVersionBadge();
+            AppendLauncherLog(Loc.F("LNC_UPD_UPTODATE_LOG", "[Update] Up to date (v{0}).", installed.Version), Color.LightGreen);
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_UPD_UPTODATE_MSG", "You are already on the latest version (v{0}).", installed.Version),
+                Loc.T("LNC_UPD_TITLE", "Check Update"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        RefreshVersionBadge(feed.Version);
+        if (string.IsNullOrWhiteSpace(feed.PatchUrl))
+        {
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_UPD_NO_URL_MSG", "Version v{0} was announced without a direct download link. Please check Discord for the patch.", feed.Version),
+                Loc.T("LNC_UPD_TITLE", "Update Available"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
+
+        bool requiresApk = SemVerUtil.Compare(feed.MinApkVersion, installed.ApkVersion) > 0
+            || !string.IsNullOrWhiteSpace(feed.ApkNotice);
+        var dbPath = _settings.ReadServerAppConfig(_appRoot).DatabaseFullPath;
+
+        using var dlg = new UpdateConfirmDialog(
+            isOnline: true,
+            installed,
+            feed.Version,
+            feed.SizeBytes,
+            fileCount: 0,
+            feed.IncludesLauncher,
+            requiresApk,
+            feed.MinApkVersion,
+            feed.ApkNotice,
+            feed.Changelog,
+            readOnlyPreview: !_isReleaseMode,
+            async (prog, ct) =>
+            {
+                await StopAllProcessesAsync(stopGameOnAdb: !string.IsNullOrWhiteSpace(_activeGameSerial));
+                var tempZip = Path.Combine(Path.GetTempPath(), $"AO_Patch_v{feed.Version}_{Guid.NewGuid():N}.zip");
+                try
+                {
+                    await _patchSvc.DownloadPatchAsync(feed, tempZip, prog, ct);
+                    return await _patchSvc.ApplyPatchZipAsync(tempZip, _appRoot, _dbMgr, dbPath, _isReleaseMode, prog, ct);
+                }
+                finally
+                {
+                    try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
+                }
+            });
+
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result is not null)
+        {
+            HandlePostPatchResult(dlg.Result);
+        }
+    }
+
+    private void ApplyOfflinePatchInteractive()
+    {
+        using var pick = new OpenFileDialog
+        {
+            Title = Loc.T("LNC_UPD_PICK_ZIP_TITLE", "Select AO_Patch_*.zip downloaded from Discord"),
+            Filter = "AO Patch (*.zip)|*.zip|All files (*.*)|*.*",
+            InitialDirectory = _appRoot
+        };
+        if (pick.ShowDialog(this) != DialogResult.OK) return;
+
+        var installed = _patchSvc.ReadInstalledVersion(_appRoot);
+        PatchInspectionResult inspection;
+        try
+        {
+            inspection = _patchSvc.InspectPatchZip(pick.FileName, installed);
+        }
+        catch (Exception ex)
+        {
+            AppendLauncherLog(Loc.F("LNC_UPD_INVALID_ZIP_LOG", "[Update ERR] Invalid patch: {0}", ex.Message), Color.Salmon);
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_UPD_INVALID_ZIP_MSG", "This patch file was rejected:\n{0}", ex.Message),
+                Loc.T("LNC_UPD_TITLE_OFFLINE", "Apply Patch"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return;
+        }
+
+        var m = inspection.Manifest;
+        var dbPath = _settings.ReadServerAppConfig(_appRoot).DatabaseFullPath;
+        using var dlg = new UpdateConfirmDialog(
+            isOnline: false,
+            installed,
+            m.Version,
+            inspection.ArchiveSizeBytes,
+            m.Files.Count,
+            m.IncludesLauncher,
+            inspection.RequiresApkUpdate,
+            m.MinApkVersion,
+            m.ApkNotice,
+            m.Changelog,
+            readOnlyPreview: !_isReleaseMode,
+            async (prog, ct) =>
+            {
+                await StopAllProcessesAsync(stopGameOnAdb: !string.IsNullOrWhiteSpace(_activeGameSerial));
+                return await _patchSvc.ApplyPatchZipAsync(pick.FileName, _appRoot, _dbMgr, dbPath, _isReleaseMode, prog, ct);
+            });
+
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Result is not null)
+        {
+            HandlePostPatchResult(dlg.Result);
+        }
+    }
+
+    private void HandlePostPatchResult(PatchApplyResult res)
+    {
+        AppendLauncherLog($"[Update OK] {res.Message}", Color.LightGreen);
+        if (!string.IsNullOrWhiteSpace(res.BackupDbPath))
+            AppendLauncherLog($"[Update] DB backup saved: {res.BackupDbPath}", FgMuted);
+
+        RefreshVersionBadge();
+        RefreshBundleStatus();
+
+        if (res.RequiresApkUpdate)
+        {
+            var msg = string.IsNullOrWhiteSpace(res.ApkNotice)
+                ? Loc.F("LNC_UPD_APK_WARN_DEFAULT", "This update requires Client APK v{0}. Download the new APK from Discord, put it in client\\ (or drag into your emulator), then click 'Install APK'.", res.MinApkVersion)
+                : res.ApkNotice;
+            MessageBox.Show(this, msg, Loc.T("LNC_UPD_APK_TITLE", "New Client APK Required"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        if (res.ShouldCloseLauncherForSwap)
+        {
+            MessageBox.Show(
+                this,
+                Loc.F("LNC_UPD_RESTART_POPUP", "Server updated to v{0}. The Launcher will now restart to finish updating itself.", res.NewVersion),
+                Loc.T("LNC_UPD_TITLE", "Update Complete"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            _shutdownCompleted = true;
+            Program.RequestExternalSwapOnExit(res.SwapScriptPath);
+            SafeUi(Close);
+        }
+        else if (!res.RequiresApkUpdate)
+        {
+            MessageBox.Show(this, res.Message, Loc.T("LNC_UPD_TITLE", "Update Complete"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     private async Task BuildLocalizationAsync()
@@ -2380,12 +2591,13 @@ public sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
             MinimizeBox = false,
-            ClientSize = new Size(S(680), S(265))
+            ClientSize = new Size(S(680), S(310))
         };
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 2, RowCount = 4 };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 2, RowCount = 5 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -2394,6 +2606,7 @@ public sealed class MainForm : Form
         var txtAdb = new TextBox { Dock = DockStyle.Top, Text = _settings.AdbExePath, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)), PlaceholderText = Loc.T("LNC_PATHS_ADB_PLACEHOLDER", "(Tự dùng tools/adb/adb.exe nếu để trống)") };
         var txtMuMu = new TextBox { Dock = DockStyle.Top, Text = _settings.MuMuManagerPath, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)) };
         var txtPkg = new TextBox { Dock = DockStyle.Top, Text = _settings.PackageName, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)) };
+        var txtFeed = new TextBox { Dock = DockStyle.Top, Text = _settings.UpdateFeedUrl, BackColor = BgInput, ForeColor = FgPrimary, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(S(6), S(4), 0, S(6)), PlaceholderText = PatchService.DefaultUpdateFeedUrl };
 
         grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_PATHS_LBL_ADB", "adb.exe (tuỳ chọn):")), 0, 0);
         grid.Controls.Add(txtAdb, 1, 0);
@@ -2401,6 +2614,8 @@ public sealed class MainForm : Form
         grid.Controls.Add(txtMuMu, 1, 1);
         grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_PATHS_LBL_PKG", "Package Name:")), 0, 2);
         grid.Controls.Add(txtPkg, 1, 2);
+        grid.Controls.Add(CreateInlineLabel(Loc.T("LNC_UPD_LBL_FEED_URL", "Update Feed URL:")), 0, 3);
+        grid.Controls.Add(txtFeed, 1, 3);
 
         var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0, S(10), 0, 0) };
         var btnSave = CreateButton(Loc.T("LNC_BTN_SAVE", "Lưu"), AccentGreen, 32, minWidth: 95);
@@ -2412,13 +2627,14 @@ public sealed class MainForm : Form
             _settings.AdbExePath = txtAdb.Text.Trim();
             _settings.MuMuManagerPath = txtMuMu.Text.Trim();
             _settings.PackageName = txtPkg.Text.Trim();
+            _settings.UpdateFeedUrl = txtFeed.Text.Trim();
             _settings.Save(_appRoot);
-            AppendLauncherLog("[Config] Đã lưu đường dẫn ADB.", Color.LightGreen);
+            AppendLauncherLog("[Config] Đã lưu đường dẫn ADB & Update Feed URL.", Color.LightGreen);
             dlg.DialogResult = DialogResult.OK;
         };
         btnCancel.Click += (_, _) => dlg.DialogResult = DialogResult.Cancel;
         btnPanel.Controls.AddRange([btnSave, btnCancel]);
-        grid.Controls.Add(btnPanel, 0, 3);
+        grid.Controls.Add(btnPanel, 0, 4);
         grid.SetColumnSpan(btnPanel, 2);
         dlg.Controls.Add(grid);
         dlg.AcceptButton = btnSave;

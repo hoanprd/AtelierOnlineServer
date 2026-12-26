@@ -86417,3 +86417,36 @@ SPL_SpawnList_10_001_Dun_11025,←　妖精王の玉座\r<br>→　キノコの�
 SPL_SpawnList_10_001_Dun_11026,←　黄金の果樹園<br>→　妖精王の玉座\r/4/2,←　Golden Orchard<br>→　Fairy King's Throne\r/4/2,
 SPL_SpawnList_10_101_Dun_11027,黄金の果樹園\r<br>「うに」の類のみ採取を許す/4/3\r\r,Gathering items within the terrirtor of Fairy King is forbidden/4/3\r\r,
 SPL_SpawnList_10_201_Dun_11031,妖精王直轄地のため採取を禁ず/4/3\r\r,Gathering items within the terrirtor of Fairy King is forbidden/4/3\r\r,
+LNC_UPD_BADGE_FMT,Ver: v{0},Ver: v{0},Phiên bản: v{0}
+LNC_UPD_BADGE_NEW_FMT,Ver: v{0} (新: v{1}),Ver: v{0} (New: v{1}),Ver: v{0} (Mới: v{1})
+LNC_UPD_BTN_CHECK,🔄 更新確認,🔄 Check Update,🔄 Check Update
+LNC_UPD_BTN_APPLY_ZIP,🧩 パッチ適用 (.zip),🧩 Apply Patch (.zip),🧩 Apply Patch (.zip)
+LNC_UPD_TITLE,アップデート確認,Check Update,Kiểm tra cập nhật
+LNC_UPD_TITLE_OFFLINE,パッチ適用,Apply Patch,Áp dụng bản vá
+LNC_UPD_DLG_TITLE_ONLINE,アップデートあり — v{0},Update Available — v{0},Có bản cập nhật — v{0}
+LNC_UPD_DLG_TITLE_OFFLINE,パッチ適用 — v{0},Apply Patch — v{0},Áp dụng bản vá — v{0}
+LNC_UPD_SRC_ONLINE,配布元: GitHub Releases,Source: GitHub Releases,Nguồn: GitHub Releases
+LNC_UPD_SRC_OFFLINE,配布元: ローカル .zip,Source: Local .zip Patch,Nguồn: File .zip cục bộ
+LNC_UPD_SIZE_FMT,サイズ: {0},Size: {0},Dung lượng: {0}
+LNC_UPD_FILES_FMT,ファイル数: {0},Files: {0},Số file: {0}
+LNC_UPD_RESTART_NOTE,ランチャー更新を含む (自動再起動),Includes Launcher update (auto-restart),Có cập nhật Launcher (tự mở lại)
+LNC_UPD_APK_TITLE,新しいクライアントAPKが必要です,New Client APK Required,Cần tải Client APK mới
+LNC_UPD_APK_WARN_DEFAULT,この更新にはクライアントAPK v{0} が必要です。Discordから最新APKをダウンロードして client\ へ配置（またはエミュレータへ導入）し、「Install APK」を押してください。,"This update requires Client APK v{0} (installed: v{1}). Download the new APK from Discord, put it in client\ (or drag into your emulator), then click Install APK.","Bản cập nhật này cần APK v{0}. Hãy tải APK mới từ Discord, bỏ vào thư mục client\ rồi bấm Install APK."
+LNC_UPD_NO_CHANGELOG,(変更点の記載なし),(No changelog notes provided.),(Không có ghi chú thay đổi.)
+LNC_UPD_DEV_READONLY,開発モード: プレビューのみ (開発フォルダへの適用は無効)。,Dev Repo Mode: preview only (installing patches onto the dev workspace is disabled).,Dev Repo Mode: chỉ xem trước (chặn ghi đè mã nguồn).
+LNC_UPD_SAFETY_NOTE,適用前にセーブDB (ao_offline.db) を自動バックアップします。,Your player database (ao_offline.db) will be automatically backed up before applying.,Save DB (ao_offline.db) sẽ được tự động backup trước khi vá.
+LNC_UPD_BTN_DL_INSTALL,ダウンロードして適用,Download & Install,Tải & Cập nhật
+LNC_UPD_BTN_INSTALL,パッチを適用,Install Patch,Cài bản vá
+LNC_UPD_CANCELLED,アップデートをキャンセルしました。,Update cancelled.,Đã hủy cập nhật.
+LNC_UPD_CHECKING_LOG,[Update] {0} を確認中...,[Update] Checking {0} ...,[Update] Đang kiểm tra {0} ...
+LNC_UPD_CHECK_ERR_LOG,[Update ERR] 更新確認に失敗: {0},[Update ERR] Failed to check update: {0},[Update ERR] Lỗi kiểm tra update: {0}
+LNC_UPD_CHECK_ERR_MSG,更新の確認に失敗しました:\n{0}\n\nDiscordで配布された .zip パッチを「Apply Patch (.zip)」から適用することもできます。,Could not check for updates:\n{0}\n\nYou can also download a .zip patch from Discord and use Apply Patch (.zip).,Không thể kiểm tra cập nhật:\n{0}\n\nBạn có thể tải file .zip từ Discord rồi bấm Apply Patch (.zip).
+LNC_UPD_UPTODATE_LOG,[Update] 最新版です (v{0})。,[Update] Up to date (v{0}).,[Update] Đang ở bản mới nhất (v{0}).
+LNC_UPD_UPTODATE_MSG,すでに最新版です (v{0})。,You are already on the latest version (v{0}).,Bạn đang ở phiên bản mới nhất (v{0}).
+LNC_UPD_NO_URL_MSG,v{0} は告知済みですがダウンロードURLが未設定です。Discordをご確認ください。,Version v{0} was announced without a direct download link. Please check Discord for the patch.,Bản v{0} chưa gắn link tải trực tiếp. Hãy xem trên Discord.
+LNC_UPD_PICK_ZIP_TITLE,Discordからダウンロードした AO_Patch_*.zip を選択,Select AO_Patch_*.zip downloaded from Discord,Chọn file AO_Patch_*.zip tải từ Discord
+LNC_UPD_INVALID_ZIP_LOG,[Update ERR] 不正なパッチ: {0},[Update ERR] Invalid patch: {0},[Update ERR] File vá không hợp lệ: {0}
+LNC_UPD_INVALID_ZIP_MSG,このパッチファイルは拒否されました:\n{0},This patch file was rejected:\n{0},File vá bị từ chối:\n{0}
+LNC_UPD_RESTART_POPUP,サーバーを v{0} へ更新しました。ランチャー自身の更新を完了するため再起動します。,Server updated to v{0}. The Launcher will now restart to finish updating itself.,Đã cập nhật lên v{0}. Launcher sẽ tự khởi động lại để hoàn tất cập nhật.
+LNC_UPD_POST_OK_LOG,[Update OK] v{0} への更新が完了しました！,[Update OK] Successfully updated to v{0}!,[Update OK] Đã cập nhật thành công lên v{0}!
+LNC_UPD_LBL_FEED_URL,Update Feed URL:,Update Feed URL:,Update Feed URL:
