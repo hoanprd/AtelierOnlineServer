@@ -1,0 +1,10 @@
+﻿//,ItemDF,ItemCateg,BonusEther,ReturnItemDF,ReturnItemCnt,ReturnItemQty,Enabled
+Gõ // hoặc # để ẩn dòng,ItemDF cụ thể (0=áp dụng theo ItemCateg),Loại vật phẩm CATEG (11..40; 0=dùng ItemDF),Ether cộng thêm trên mức OG item.json RST.MN,ItemDF nguyên liệu hoàn trả thêm (0=không),Số lượng hoàn trả thêm,Phẩm chất vật phẩm hoàn trả,"1=bật, 0=tắt"
+,0,11,0,0,0,50,1
+,0,12,0,0,0,50,1
+,0,13,0,0,0,50,1
+,0,20,0,0,0,50,1
+,0,21,0,0,0,50,1
+,0,31,0,0,0,50,1
+,0,32,0,0,0,50,1
+,0,40,0,0,0,50,1

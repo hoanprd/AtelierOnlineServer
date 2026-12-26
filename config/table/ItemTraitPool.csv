@@ -1,0 +1,30 @@
+﻿//,Scope,AreaLvMin,AreaLvMax,ItemDF,TraitFamily,TraitName,Weight
+Gõ // hoặc # để ẩn dòng,Gather (theo từng ItemDF) | GatherExtra (trộn thêm ở AreaLv>=6) | Enemy (rương quái),Cấp khu vực tối thiểu áp dụng,Cấp khu vực tối đa áp dụng,Mã ItemDF cụ thể (0 = áp dụng mặc định cho mọi item),Mã dòng Trait (vd 1001=品質上昇 -> ra ID 100101..100115),Tên dòng Trait tham khảo,"Trọng số bốc (với GatherExtra, dòng gốc có trọng số nền = 60)"
+,Gather,1,100,10200001,1002,破壊力増加 (うに),100
+,Gather,1,100,10010002,1002,破壊力増加 (鉄鉱石),100
+,Gather,1,100,10010003,1002,破壊力増加 (黒曜石),100
+,Gather,1,100,10710001,1003,回復力増加 (ヒース草),100
+,Gather,1,100,10090005,1010,眠り回復 (睡蓮花),100
+,Gather,1,100,0,1001,品質上昇 (Mặc định các nguyên liệu khác Area 1),100
+,GatherExtra,6,100,0,1005,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1006,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1007,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1008,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1009,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1011,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1015,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1016,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1017,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1018,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1019,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1020,Trait bổ sung khu vực cấp cao,6
+,GatherExtra,6,100,0,1021,Trait bổ sung khu vực cấp cao,6
+,Enemy,1,100,0,1001,品質上昇,20
+,Enemy,1,100,0,1002,破壊力増加,20
+,Enemy,1,100,0,1015,攻撃上昇系,10
+,Enemy,1,100,0,1016,防御上昇系,10
+,Enemy,1,100,0,1017,素早さ/魔攻系,10
+,Enemy,1,100,0,1018,属性/耐性系,10
+,Enemy,1,100,0,1019,ステータス系,10
+,Enemy,1,100,0,1020,上級特性1,5
+,Enemy,1,100,0,1021,上級特性2,5

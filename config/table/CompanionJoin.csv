@@ -1,0 +1,9 @@
+﻿//,CharaDF,Name,Icon,Gender,Desc,JoinQuestDF,HeadDF,WeaponDF,BodyDF,AccDF,HeadVisible,InitLv,LvCap,Grade,InitQty
+Gõ // hoặc # để ẩn dòng,"CharaDF nhân vật đồng đội (3=Sorel, 4=Anise, 5=Cresson, 6=Angelica)",Tên hiển thị của nhân vật,Đường dẫn icon (./chara.png),"Giới tính (1=Nam, 2=Nữ)",Mô tả nhân vật,QuestDF kích hoạt gia nhập tổ đội khi hoàn thành/giao nộp,ItemDF nón mặc sẵn (0=không; đồng đội mới mặc đồ tân thủ không đội mũ),ItemDF vũ khí mặc sẵn (0=không),ItemDF áo mặc sẵn (30029999=Áo thun & quần short tân thủ OG),ItemDF phụ kiện mặc sẵn (0=không),"1=hiện nón trên model 3D, 0=ẩn",Cấp độ khi mới gia nhập,Giới hạn cấp độ (LVCAP),Số sao (GRD),Phẩm chất đồ khởi đầu mặc sẵn
+,3,ソレル,./chara.png,2,ソレルの説明。,200001009,0,20050017,30029999,0,0,1,20,2,20
+,4,アニスヒソップ,./chara.png,2,アニスヒソップの説明。,200001016,0,20050018,30029999,0,0,1,20,2,20
+,5,クレソン,./chara.png,1,クレソンの説明。,200002003,0,20010023,30029999,0,0,1,20,2,20
+,6,アンゼリカ,./chara.png,2,アンゼリカの説明。,200010007,0,20040018,30029999,0,0,1,20,2,20
+,7,ヴァレリアン,./chara.png,1,ヴァレリアンの説明。,200016006,0,20010023,30029999,0,0,1,20,2,20
+,3012,ラジアータ,./chara.png,2,ラジアータの説明。,800014005,0,20010023,30029999,0,0,1,20,2,20
+,3013,リコリス,./chara.png,2,リコリスの説明。,800014013,0,20010023,30029999,0,0,1,20,2,20

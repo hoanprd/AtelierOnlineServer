@@ -1,0 +1,3 @@
+﻿//,AreaID,Level,ItemIDList,EnemyIDList
+BỎ '//' nếu muốn kích hoạt ghi đè lên Client+Server (mặc định '//' là TẮT),ID khu vực bản đồ (areaDetail.json / Master/Field/Area/areadetail),"Cấp độ khu vực (iLevel, trống = giữ OG)","Danh sách ItemDF hiển thị drop map trên WorldMap (ngăn cách |, trống = giữ OG)","Danh sách EnemyDF hiển thị trên map (ngăn cách |, trống = giữ OG)"
+//,1,1,10200001|10150001|10910001|10920001|10100001|10170002|10010003|10010002|10020002|10310002,3101|201|301|401

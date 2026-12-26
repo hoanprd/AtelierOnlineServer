@@ -1,0 +1,4 @@
+﻿//,PresentID,TriggerKey,Title,Message,Icon,ExpireDate,Items,Wealth
+Gõ // hoặc # để ẩn dòng,ID thư quà duy nhất,Sự kiện phát quà (Starter | Ch1Clear | Manual),Tiêu đề hộp quà,Lời nhắn trong hộp quà,Mã icon hộp quà (1),Ngày hết hạn (yyyy-MM-dd HH:mm:ss),Danh sách vật phẩm tặng kèm (ItemDF=Cnt=Qty=Trt|...),Danh sách tiền tệ tặng kèm (WealthDF=Amount|...)
+,1001,Starter,入学祝いプレゼント,アカデミー入学おめでとうございます！,1,2099-12-31 23:59:59,50010001=1=50=0,1=1000
+,1002,Ch1Clear,第1章クリア記念プレゼント,第1章「オルビュースの探索」クリアおめでとうございます！,1,2099-12-31 23:59:59,50010001=1=50=0,1=500

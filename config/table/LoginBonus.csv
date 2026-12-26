@@ -1,0 +1,9 @@
+﻿//,BonusID,BonusType,SheetID,DayCnt,IsRepeat,OpenDate,CloseDate,CharaDF,Adv,RewardType,RewardDF,RewardCnt,RewardQty,RewardTrt,Desc,Enabled
+Gõ // hoặc # để ẩn dòng,Mã chiến dịch Login Bonus,Loại (Normal=1/Event=2/Special=3),Số trang sheet (mặc định 1),Ngày thứ N trong chu kỳ (1..7),"1=lặp lại chu kỳ, 0=một lần",Ngày bắt đầu (YYYY-MM-DD HH:mm:ss),Ngày kết thúc,CharaDF nhân vật xuất hiện (3=Sorel có sẵn asset),Tên ADV nếu có (để trống nếu dùng mặc định),Loại quà (Item=1/Wealth=2/Chara=3),Mã ItemDF hoặc WealthDF,Số lượng thưởng,Phẩm chất (nếu là Item),TraitID (nếu là Item),Mô tả hiển thị,"1=bật, 0=tắt"
+,1,Normal,1,1,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Wealth,1,300,0,0,1日目ログインボーナス：コール×300,1
+,1,Normal,1,2,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Wealth,2,1000,0,0,2日目ログインボーナス：エーテル×1000,1
+,1,Normal,1,3,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Item,10510001,2,50,0,3日目ログインボーナス：妖精の粉×2,1
+,1,Normal,1,4,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Wealth,4,3,0,0,4日目ログインボーナス：妖精スプーン×3,1
+,1,Normal,1,5,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Wealth,11,2,0,0,5日目ログインボーナス：復活チケット×2,1
+,1,Normal,1,6,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_001,Wealth,55,2,0,0,6日目ログインボーナス：即帰還チケット×2,1
+,1,Normal,1,7,1,2020-01-01 00:00:00,2099-12-31 23:59:59,3,LG_0003_002,Wealth,19,1,0,0,7日目ログインボーナス：ガチャチケット×1,1

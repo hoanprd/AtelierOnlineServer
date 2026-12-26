@@ -10,12 +10,22 @@
 *.db-shm
 *.db-wal
 data/
+tests/checkpoints/
+tests/e2e_run/
 
 # Python cache
 __pycache__/
 *.py[cod]
 
+# Local launcher & machine-specific settings
+launcher_settings.json
+src/AOOfflineServer/appsettings.Local.json
+config/compiled/
+localization/compiled/
+
 # Reproducible / oversized binaries (>100MB GitHub limit)
 CustomBundles/
 tools/frida/
 tools/dump_arm64/
+tools/release_tools/
+dist/

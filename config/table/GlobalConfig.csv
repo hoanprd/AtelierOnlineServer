@@ -1,0 +1,131 @@
+﻿Category,Name,Comment,Value
+Phân nhóm chức năng (chỉ để dễ tra cứu trong Excel),Tên khóa cấu hình (KHÔNG ĐỔI tên khóa này vì server tra cứu theo tên),Giải thích tác dụng của thông số và đơn vị / cú pháp nhập,"Giá trị cấu hình (số nguyên, số thực, chuỗi hoặc danh sách ngăn cách bởi dấu '|')"
+Tutorial,ForceTutorialDfs,Danh sách ID cờ tutorial bắt buộc hoàn thành (ngăn cách bởi |) từ Opening tới kết thúc Học viện,1|2|3|43|4|5|6|7|8|9|10|11|12|13|14|50|15|51|52|16|17|18|19|42|20|22|23|24|25|26|44
+Hero,DefaultHeroName,Tên mặc định của nhân vật chính nếu chưa đặt,アトリエ
+Hero,DefaultHeroIcon,Đường dẫn icon mặc định của nhân vật chính,./hero.png
+Hero,DefaultHeroDesc,Mô tả mặc định của nhân vật chính,主人公である
+Hero,DefaultHeroLvCap,Giới hạn cấp độ khởi đầu (LVCAP) của nhân vật chính,20
+Hero,DefaultHeroGrade,Cấp sao khởi đầu (GRD) của nhân vật chính,2
+Hero,DefaultHeroWeaponDF,ItemDF vũ khí mặc định khởi đầu (20090001 = Trượng tân thủ),20090001
+Hero,DefaultHeroBodyDF,ItemDF trang phục tân thủ mặc định (30029999 = Áo thun & quần short tân thủ OG),30029999
+Home,HomeLvLimitMin,Cấp nhân vật tối thiểu trong HomeEnter.LV_LIMIT,1
+Home,HomeLvLimitMax,Cấp nhân vật tối đa giai đoạn hiện tại trong HomeEnter.LV_LIMIT (chỉ là mốc cap UI/chương),10
+Home,HomeExpCoefG,Hệ số đường cong EXP Home (G),1.0
+Home,HomeExpCoefM,Hệ số đường cong EXP Home (M),1
+Home,HomeExpCoefR,Hệ số đường cong EXP Home (R),1
+Home,HomeExpCoefB,Hệ số đường cong EXP Home (B),100
+Inventory,ContainerSize,Sức chứa rương chứa đồ tại Học viện (CON.SZ),500
+Inventory,RucksackSize,Sức chứa ba-lô mang theo (RCK.SZ),100
+Inventory,RuckExpandStep,Số ô Ba-lô (RCK.SZ) tăng thêm mỗi lần mở rộng bằng Cole (mặc định OG = 50),50
+Inventory,RuckExpandCostCole,Phí Cole (DF=1) cho mỗi lần mở rộng Ba-lô (mặc định OG = 10),10
+Inventory,RuckExpandMaxCount,"Số lần mở rộng Ba-lô tối đa (mặc định OG = 28, mở 100 -> 1500 ô)",28
+Inventory,ContainerExpandStep,Số ô Kho Học viện (CON.SZ) tăng thêm mỗi lần mở rộng bằng Cole (mặc định OG = 100),100
+Inventory,ContainerExpandCostCole,Phí Cole (DF=1) cho mỗi lần mở rộng Kho Học viện (mặc định OG = 100),100
+Inventory,ContainerExpandMaxCount,"Số lần mở rộng Kho Học viện tối đa (mặc định OG = 25, mở 500 -> 3000 ô)",25
+Inventory,ContainerAutoMoveMinChapter,"Chương chính đã hoàn thành tối thiểu để tự chuyển nguyên liệu (CATEG=11) từ RCK -> CON khi về Học viện (mặc định OG = 5 khi mở khóa コンテナ)",5
+Inventory,AllowDeliverFromContainerAtHome,"Cho phép nộp vật phẩm trực tiếp từ Kho đồ (コンテナ) khi cống nạp nhiệm vụ tại Học viện (1=bật, 0=chỉ nộp từ Ba-lô; Field/Village luôn chỉ nộp từ Ba-lô)",1
+Inventory,ManualItemSlotLimit,Số ô sử dụng item thủ công trong chiến đấu lúc mở đầu (MANU.LIM = 2),2
+Inventory,EquipFavMax,Số bộ trang bị yêu thích tối đa lưu mỗi nhân vật (EquipFavoList.MAX),10
+Inventory,SubEquipBaseSlots,Số ô trang bị phụ (SubEquip) nền tảng ở Grade chuẩn,5
+Inventory,SubEquipBaseGrade,Grade nền tảng tương ứng với SubEquipBaseSlots (từ grade > mốc này mỗi bậc +1 ô),2
+Inventory,DefaultQualityLimit,Giới hạn phẩm chất mặc định (QTYLM = 100),100
+Inventory,DefaultEquipLvCap,Giới hạn cấp cường hóa trang bị mặc định bậc ☆1 OG (LVCAP = 20; tự đồng bộ theo EquipQualityTier.csv),20
+Inventory,DisposeColePerItem,Số Cole (DF=1) nhận được khi vứt/bán hủy 1 vật phẩm,20
+Social,MaxFriends,Giới hạn số bạn bè tối đa (FriendLimit.FRND),50
+Social,MaxIgnore,Giới hạn danh sách chặn tối đa (FriendLimit.IGNR),50
+Social,MaxRecent,Giới hạn danh sách gặp gần đây (FriendLimit.RCNT),30
+Alchemy,InitAlchemyLv,Cấp giả kim khởi đầu của tài khoản mới,1
+Alchemy,InitAlchemyExn,EXP giả kim cần để lên cấp 2 lúc mới tạo (EXN = LV * 20),20
+Alchemy,AlchemyExpPerCraft,EXP giả kim dự phòng nếu công thức không có ALT.EXP trong item.json,2
+Alchemy,AlchemyNextExpMultiplier,Công thức EXN lên cấp giả kim tiếp theo = LV * hệ số này (20),20
+Alchemy,AlchemyDefaultQty,Phẩm chất mặc định khi gọi điều chế không truyền nguyên liệu MAT,50
+Alchemy,AlchemyDefaultConfirmSkill,SkillDF mặc định dự phòng nếu thiếu skill.json,300102
+Alchemy,RecipeUnlockMode,Chế độ tự mở công thức giả kim khi nhặt đủ nguyên liệu (Disabled=0/AllMaterials=1/AnyMaterial=2),AllMaterials
+Alchemy,AlchemySpoonMultiplier,Hệ số nhân chi phí Muỗng Tiên (DF=4) khi kế thừa Trait ở 調合 = skillLV * rarity * hệ số này (chuẩn OG = 1),1
+Alchemy,AlchemyMaxQuality,Giới hạn phẩm chất tối đa khi điều chế (chuẩn OG = 100),100
+Alchemy,AlchemyUseMasterExp,Bật (1) dùng ALT.EXP thật từ item.json; tắt (0) dùng AlchemyExpPerCraft,1
+Alchemy,AlchemyUseMasterEtherCost,Bật (1) trừ Ether theo ALT.CST trong item.json; tắt (0) miễn phí Ether điều chế,1
+Alchemy,AlchemyGreatSuccessRate,Tỉ lệ (%) Đại Thành Công (GRT=1) khi điều chế ngoài Tutorial (chốt = 20%),20
+Alchemy,AlchemyGreatSuccessBonusLe59,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 1..59 (chuẩn OG = +15),15
+Alchemy,AlchemyGreatSuccessBonusLe79,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 60..79 (chuẩn OG = +10),10
+Alchemy,AlchemyGreatSuccessBonusGe80,Điểm phẩm chất thưởng thêm khi Đại Thành Công ở phẩm dự kiến 80..100 (chuẩn OG = +5),5
+Alchemy,AlchemyEnableTraitRankUp,Bật (1) tiến hóa cấp Trait (+1 Lv EV=1) khi đủ 2 (hoặc 3 từ Lv13+) nguyên liệu trùng Trait theo chuẩn OG,1
+Alchemy,AlchemyRankUp3MatMinLv,Cấp Trait tối thiểu yêu cầu 3 nguyên liệu trùng Trait để Rank Up thay vì 2 (chuẩn OG = Lv13),13
+Alchemy,AlchemyEnableTraitCombo,Bật (1) ghép 10 họ Trait tổ hợp (cat=7 từ combSkillList skill.json) khi đủ nguyên liệu thành phần,1
+Forge,ForgeMag,Hệ số hiển thị trong Forge Info (INFO.MAG),1.0
+Forge,ForgeExpPerMaterial,EXP cộng thêm cho trang bị với mỗi nguyên liệu cường hóa (30),30
+Forge,ForgeDefaultLvCap,Giới hạn cấp cường hóa tối thiểu khi mở Forge/Quality (25),25
+Forge,ForgeMaxLv,Mốc cấp tối đa của ForgeLevelInfo (MAX_LV = 60),60
+Forge,ForgeColeCost,Phí Cole (DF=1) cho mỗi lần cường hóa trang bị / phẩm chất,100
+Forge,ForgeQualityStep,Số điểm phẩm chất (QTY) tăng mỗi lần cường hóa phẩm chất,5
+Forge,ForgeQualityExpStep,Số QTEXP tăng mỗi lần cường hóa phẩm chất,50
+Forge,ForgeExpCoefG,Hệ số đường cong EXP cường hóa (G),3.0
+Forge,ForgeExpCoefM,Hệ số đường cong EXP cường hóa (M),20000
+Forge,ForgeExpCoefR,Hệ số đường cong EXP cường hóa (R),60
+Forge,ForgeExpCoefB,Hệ số đường cong EXP cường hóa (B),10
+Forge,QualityExpCoefG,Hệ số đường cong EXP phẩm chất OG (G = 6.5 dùng chung Forge & Respire),6.5
+Forge,QualityExpCoefM,Hệ số đường cong EXP phẩm chất OG (M = 2500000 tại QTY=100),2500000
+Forge,QualityExpCoefR,Hệ số đường cong EXP phẩm chất OG (R = 100),100
+Forge,QualityExpCoefB,Hệ số đường cong EXP phẩm chất OG (B = 10),10
+Forge,ForgeEtherPerFeedLv,Phí Ether (DF=2) cho mỗi cấp của phôi trong 装備強化 (Clamp(LV.1..100) * giá trị này),100
+Forge,RespireEtherDivisor,Mẫu số tính phí Ether (DF=2) trong 材料強化: (Tổng QTEXP cộng thêm / RespireEtherDivisor) + RespireEtherBase,16
+Forge,RespireEtherBase,Phí Ether (DF=2) nền cộng thêm trong 材料強化 (mặc định OG = 100),100
+Forge,OverwriteColeCost,Phí Cole (DF=1) cũ (không dùng nếu trừ Ether/Spoon theo OG),100
+Forge,OverwriteSpoonMultiplier,Hệ số nhân chi phí Muỗng Tiên (DF=4) khi chuyển Trait: skillLV * rarity * hệ số này (chuẩn OG = 2),2
+Forge,OverwriteEtherBase,Phí Ether (DF=2) nền cộng thêm khi chuyển Trait (chuẩn OG = 0),0
+Forge,OverwriteEtherPerPoint,Phí Ether (DF=2) theo mỗi điểm (skillLV * rarity) khi chuyển Trait (chuẩn OG = 500),500
+Forge,OverwriteEnabledTraits,Danh sách Trait ID dự phòng khi thiếu skill.json (ngăn cách bởi |),300102
+Forge,LimitFloodCost,Số lượng リミットフラッド (Wealth DF=86) tiêu hao cho 1 lần 品質上限突破 (chuẩn OG = 1),1
+Forge,LimitFloodTargetQualityLimit,Giới hạn phẩm chất (QTYLM) mới sau khi 品質上限突破 (chuẩn OG = 120),120
+Forge,LimitFloodMinQty,Phẩm chất (QTY) tối thiểu để mở khóa 品質上限突破 (chuẩn OG = 100),100
+Forge,LimitFloodMinLv,Cấp độ trang bị (STT.LV) tối thiểu để mở khóa 品質上限突破 (chuẩn OG = 60),60
+Forge,LimitFloodMinEquipCharaLv,Cấp nhân vật tối thiểu mới được mặc trang bị đã 品質上限突破 QTYLM > 100 (chuẩn OG = 50),50
+Gather,FairyPowderBonusLe79,Bột tiên cộng phẩm chất khi phẩm gốc <= 79,15
+Gather,FairyPowderBonusLe89,Bột tiên cộng phẩm chất khi phẩm gốc 80..89,10
+Gather,FairyPowderBonusLe99,Bột tiên cộng phẩm chất khi phẩm gốc 90..99,5
+Gather,FairyToolExtraDropCount,Số nguyên liệu rớt thêm khi dùng Dụng cụ tiên (Skill 313301 = +2),2
+Gather,GatherDropCountWeights,Tỉ lệ số lượng nguyên liệu rớt mỗi lần nhặt thường (số_lượng=trọng_số|...),1=45|2=40|3=15
+Gather,GatherTraitChanceNone,Tỉ lệ (%) xuất hiện Trait khi không có Bột tiên & không có Dụng cụ tiên,35
+Gather,GatherTraitChanceOneBuff,Tỉ lệ (%) xuất hiện Trait khi có 1 trong 2 buff (Dụng cụ hoặc Bột tiên),55
+Gather,GatherTraitChanceBothBuff,Tỉ lệ (%) xuất hiện Trait khi có cả Dụng cụ tiên + Bột tiên,75
+Gather,CarriageDropCount,Số nguyên liệu cố định mỗi lần nhặt điểm Xe ngựa hỏng (SpotKind=14),3
+Gather,CarriageBaseQuality,"Phẩm chất nền cố định của điểm Xe ngựa hỏng (SpotKind=14, ☆3 = 70)",70
+Gather,CarriageFixedTraitLv,"Cấp Trait nền cố định của điểm Xe ngựa hỏng (SpotKind=14, Lv3)",3
+Battle,ChestTierRareRate,Tỉ lệ (%) quái thường rớt Rương Vàng (DropTier=3),12
+Battle,ChestTierWoodRate,Tỉ lệ (%) quái thường rớt Rương Gỗ (DropTier=1); phần còn lại là không rớt (0),63
+Battle,CompanionMixChance,Tỉ lệ (%) quái đi cùng (từ con thứ 2) bị trộn sang loại khác cùng khu vực,30
+Battle,BattleEtherBase,Ether (DF=2) cơ bản mỗi quái tiêu diệt,10
+Battle,BattleEtherPerLv,Ether (DF=2) cộng thêm theo mỗi cấp độ quái,10
+Battle,EnemyWoodChestTraitChance,Tỉ lệ (%) rương gỗ của quái có Trait khi không buff Bột tiên,30
+Battle,EnemyWoodChestTraitChancePowder,Tỉ lệ (%) rương gỗ của quái có Trait khi đang buff Bột tiên,50
+Battle,EnemyGoldChestTraitChance,Tỉ lệ (%) rương vàng của quái có Trait khi không buff Bột tiên,65
+Battle,EnemyGoldChestTraitChancePowder,Tỉ lệ (%) rương vàng của quái có Trait khi đang buff Bột tiên,80
+Battle,EnemyWoodChestPowderBonus,Điểm phẩm chất cộng thêm cho rương gỗ quái khi dùng Bột tiên,20
+Battle,EnemyGoldChestPowderBonus,Điểm phẩm chất cộng thêm cho rương vàng quái khi dùng Bột tiên,15
+Battle,BattleExpUpMaxBonusRate,Trần tổng hệ số (+) EXP thưởng từ các skill 181 戦闘経験値増加 / 若き秀才の手腕,2.0
+Battle,BattleExpUpMinBonus,Sàn EXP thưởng tối thiểu nếu baseExp > 0 && rate > 0 (0 = thuần Math.Floor theo chốt 1A),0
+Battle,StealEtherRate,Tỉ lệ Ether trộm được so với Ether rớt của quái bị skill 117 スティール (chốt = 0.5),0.5
+Battle,StealEtherMinAmount,Lượng Ether trộm tối thiểu mỗi quái bị skill 117 スティール (chốt = 5),5
+Treasure,TreasureMaxSlots,Số lượng đội Thám hiểm (トレジャー) tối đa hoạt động song song (mặc định OG = 3),3
+Treasure,TreasureTimeScale,Hệ số nhân thời gian thám hiểm (1.0 = chuẩn OG; giảm vd 0.05 để test nhanh),1.0
+Economy,GachaDuplicateCandyCount,Số Kẹo Giới hạn (DF=chara.EXC) cộng khi quay Gacha trùng nhân vật (mặc định 1),1
+Economy,UnlockGachaEquipRecipeOnKeep,"Quay Gacha ra trang bị có công thức (Keep hoặc Disassemble) sẽ tự mở khóa công thức chế tạo (1=bật, 0=chỉ mở khi đủ nguyên liệu)",1
+Economy,BattleReviveTicketCost,Số Vé Hồi sinh (DF=11) tiêu tốn khi hồi sinh trong trận (chuẩn OG = 1),1
+Economy,BattleReviveColeCost,Số Cole (DF=1) tiêu tốn khi hồi sinh bằng Cole trong trận (chuẩn OG BattleContinue = 10),10
+Economy,FairyPickTicketCost,Số Vé Tiên (DF=3) tiêu tốn mỗi lượt nhờ Tiên thu thập (chuẩn OG = 1),1
+Economy,RestoreEtherMultiplier,Hệ số nhân lượng Ether hoàn nguyên (還元) so với item.json RST.MN (chuẩn OG = 1.0),1.0
+Profile,ProfileCommentMaxLength,Độ dài tối đa của slogan / lời nhắn hồ sơ (com/profile/Comment),60
+Event,EventDefaultTimeLimitJst,Giới hạn thời gian TL mặc định cho quest sự kiện (để trống = không hiển thị đếm ngược trên thanh quest),
+Event,EnableHomeEventBanners,Hiển thị banner sự kiện trên màn hình chính Học viện (HomeEnter.BNRS),1
+Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),0
+Tutorial,TutorialCompleteQuestDf,Mã QuestDF hoàn thành Tutorial mở khóa toàn bộ tính năng Học viện (mặc định OG = 100001001),100001001
+Tutorial,StarterPuniQuestDf,Mã Ủy thác diệt Puni đầu tiên ép đánh solo tại Area 1 (mặc định OG = 300001003),300001003
+Battle,ForceSoloEnemyDfs,Danh sách EnemyDF luôn ép đánh solo 1 con (ngăn cách bởi |),3112|1003112
+Gather,FairyPowderItemDf,ItemDF mặc định của Bột Tiên rắc ngoài bản đồ (mặc định OG = 10510001),10510001
+Alchemy,DefaultFallbackRecipeDf,RecipeDF dự phòng khi request điều chế không truyền DF (mặc định OG = 10490001),10490001
+Dungeon,DefaultFallbackDungeonId,DungeonID dự phòng khi không tìm thấy hầm ngục đang chạy,10001
+Gather,DefaultFallbackGatherItemDf,ItemDF dự phòng khi pool thu thập / gimmick trống,10010002
+Battle,DefaultFallbackBattleDropPool,Pool rơi rương dự phòng khi quái & areaDetail đều trống (ItemDF=Weight|...),10060001=70|10060002=30
+Gather,DefaultFallbackGimmickDropPool,Pool rơi đồ Gimmick dự phòng khi GimmickDropPool trống (ItemDF=Weight|...),10900001=25|10220001=20|10050002=20|10730001=20|10010002=15
+Event,AdventBossAnchorBasePos,POS neo gốc cho Boss Đột kích Giáng Lâm trên Area 90 (cộng +0..+4),810010001
+Event,AdventAreaLegacyEnemyNos,Danh sách Enemy NO debug cũ trong SpawnList_90_001 cần gỡ bỏ (ngăn cách bởi |),1103|1503|11504|10409|10306

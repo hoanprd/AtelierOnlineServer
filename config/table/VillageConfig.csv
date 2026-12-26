@@ -1,0 +1,10 @@
+﻿//,TownID,Name,AreaID,InnCostCole,ShopCategMask,Enabled
+Gõ // hoặc # để ẩn dòng,Mã TownID (townInfo.json 1..8),Tên làng/trạm (fieldName.json),AreaID gốc của làng (townInfo.json),Phí ngủ Nhà trọ (VillageInfo.CNT — Cole; 0=miễn phí),Mặt nạ tab cửa hàng (0=mặc định),1=mở cửa làng, 0=tạm tắt
+,1,ルフナ,1,10,0,1
+,2,ウーファ,2,20,0,1
+,3,商館,3,30,0,1
+,4,ラクタス,5,40,0,1
+,5,ピスク,5,40,0,1
+,6,アルダ,6,50,0,1
+,7,ギド,7,60,0,1
+,8,オ・ジェーロ,7,60,0,1

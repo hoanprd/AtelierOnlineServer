@@ -1,0 +1,4 @@
+﻿//,AreaID,DungeonID,ItemsPerTicket,QualityRuleKey,MinAreaUnlockChapter,Enabled
+Gõ // hoặc # để ẩn dòng,"Mã AreaID dã ngoại (1=Albus, 10=Fairy Land)",Mã DungeonID nếu là hầm ngục (0=Field),Số vật phẩm mỗi 1 Vé Tiên (DF=3),Khóa bảng phẩm chất trong DropQualityRule.csv,Chương chính tối thiểu (0=chỉ cần mở khóa Area),"1=bật, 0=tắt"
+,1,0,5,GatherUnbuffed,0,1
+,10,0,5,GatherUnbuffed,0,1

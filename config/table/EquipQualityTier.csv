@@ -1,0 +1,10 @@
+﻿//,Tier,MinQty,MaxQty,StarCount,EquipLvCap,LvBreakIndex,RequiresLimitFlood
+Gõ // hoặc # để ẩn dòng,Số thứ tự bậc phẩm chất,Phẩm chất tối thiểu (bao gồm),Phẩm chất tối đa (bao gồm),Số sao ☆ (chỉ để tra cứu; không ghi đè field QUA),Trần cấp trang bị LVCAP chuẩn OG,Chỉ số mốc đột phá cấp (LVBRK),1 nếu cần 品質上限突破 (QTYLM >= 120) mới lên mốc này
+,1,1,29,1,20,0,0
+,2,30,59,2,30,1,0
+,3,60,79,3,40,2,0
+,4,80,89,4,50,3,0
+,5,90,100,5,60,4,0
+,6,101,109,6,60,4,1
+,7,110,119,6,70,5,1
+,8,120,120,7,80,6,1

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>AOOfflineServer</AssemblyName>
+    <RootNamespace>AOOfflineServer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MessagePack" Version="4.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.10" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Remove="appsettings.Local.json;appsettings.Development.json" Condition="'$(PublishReleasePackage)' == 'true'" />
+    <None Remove="appsettings.Local.json;appsettings.Development.json" Condition="'$(PublishReleasePackage)' == 'true'" />
+    <None Include="appsettings.Local.json" Condition="Exists('appsettings.Local.json') And '$(PublishReleasePackage)' != 'true'" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AOOfflineServer.Core\AOOfflineServer.Core.csproj" />
+  </ItemGroup>
+
+</Project>

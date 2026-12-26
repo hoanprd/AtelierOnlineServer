@@ -4,11 +4,16 @@ import time
 import frida
 
 
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1:27042")
     ap.add_argument("--pkg", default="jp.nhnpa.SJAO")
-    ap.add_argument("--script", default=r"E:\PostGitHub\AOPrivateServer\hooks\ao_frida_hook.js")
+    ap.add_argument("--script", default=str(REPO_ROOT / "hooks" / "ao_frida_hook.js"))
     ap.add_argument("--attach", action="store_true", help="Attach to running process instead of spawn")
     ap.add_argument("--diag", action="store_true", help="Run quick Java/Module diagnostic on running process")
     ap.add_argument("--seconds", type=int, default=30, help="0 = run until Ctrl+C")

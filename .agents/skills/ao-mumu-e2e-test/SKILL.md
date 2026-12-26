@@ -1,0 +1,76 @@
+---
+name: ao-mumu-e2e-test
+description: >-
+  Run automated Tier-2 live verification on MuMu Player 12 + Frida + AOOfflineServer
+  using scripts/ao_e2e.py and deterministic SQLite checkpoints. Use whenever testing,
+  debugging, or visually verifying client UI/VFX/cutscenes/audio/gameplay on the emulator.
+---
+
+# AO MuMu 12 Automated E2E Testing Runbook
+
+**Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build AOOfflineServer.sln` + `AOOfflineServer.SmokeTest` + `verify_bundle.py`).
+**QA Model Rule (Global Rule §3):** If delegating E2E test runs to a subagent/worker, use **`Gemini 4 Hydrogen (Low)`** (`gemini-4-hydrogen-low`) and let scripts execute the test flow rather than manual tap loops.
+
+## 1. Never Manual-Loop Tap/Screenshot
+
+- **DO NOT** run ad-hoc `tap -> wait -> screencap -> read image` loops via AI turns.
+- **ALWAYS** use [scripts/ao_e2e.py](../../../../scripts/ao_e2e.py) + checkpoints in `tests/checkpoints/` + event-synced `wait-api` / `battle-auto` / `audit`.
+- Reference UI coordinates and ADB/MuMu pitfalls in [mumu_coords.md](./references/mumu_coords.md).
+
+## 2. Standard Live Test Workflow
+
+### A. Quick Built-In Scenario
+```powershell
+python scripts\ao_e2e.py run smoke_login
+```
+Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_battle`, `side_quest_verify`.
+
+### B. Custom Targeted Feature Verification
+1. **(If checkpoints missing or outdated)** Generate clean DB checkpoints:
+   ```powershell
+   python scripts\ao_e2e.py checkpoints
+   ```
+   Checkpoints available:
+   - `00_fresh_newgame` (CharaCreate + `00_Field_Title` Academy Splash)
+   - `01_field_tutorial_area99` (Area 99 Puni/Wolf Tutorial)
+   - `02_post_ch1_albus` (Ch.1 clear, Gate 1 stamped, Area 1 ready, `妖精の粉`, Gacha/Shop equip)
+   - `03_female_newgame` (Female `GEN=2` rookie parity)
+2. **Start synchronized daemon** (ensures `frida-server` is running inside MuMu, backs up user's active DB to `tests/e2e_run/ao_private.db.pre_e2e.bak` when `--checkpoint` is provided, backs up `PlayerPrefs`, sets `adb reverse`/`forward`, clears `logcat`, starts server & Frida):
+   ```powershell
+   python scripts\ao_e2e.py start --checkpoint 02_post_ch1_albus
+   ```
+   - **Pre-flight `frida-server` check:** `ao_e2e.cmd_start` starts `frida-server` automatically via `ao_e2e.load_settings()["AdbExePath"]` (`su -c 'pidof frida-server || nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'`). Never invoke raw `adb` from shell PATH; always resolve via `AdbExePath`.
+   - **Testing on a copy of the user's real save (`ao_private.db`):** Copy `ao_private.db` to a temp path (e.g. `tests/e2e_run/cypha_e2e_copy.db`) and pass it via `--checkpoint <copy_path>` — `ao_e2e.py start` ONLY creates `ao_private.db.pre_e2e.bak` and backs up Android `PlayerPrefs` when `--checkpoint` is provided! Record `Get-FileHash -Algorithm SHA256` on `ao_private.db` before and after `stop --restore-db` to guarantee byte-for-byte preservation.
+   - **Area Splash re-test (`ViArea`):** Client caches seen Area titles in Android `PlayerPrefs` (`ViArea`). Use `--reset-area-title <AreaId>` (or `python scripts\ao_e2e.py reset-area-title <AreaId>`) when testing first-visit area splashes without losing user prefs (`stop --restore-db` restores `PlayerPrefs` automatically).
+3. **Sync on Server API Events** (exact sync, zero guesswork):
+   ```powershell
+   python scripts\ao_e2e.py wait-api "\[RESP\] HomeEnter" --timeout 75 --from-start
+   ```
+4. **Automate Real-Time ATB Battles** (never pause mid-battle to inspect PNGs!):
+   ```powershell
+   python scripts\ao_e2e.py battle-auto --timeout 90
+   ```
+5. **Capture ONLY 1–4 Keyframe Proof PNGs** (binary-safe `exec-out screencap -p`):
+   ```powershell
+   python scripts\ao_e2e.py cap tests\e2e_run\proof.png
+   ```
+6. **Mandatory Automated Log Audit** (`0 [CATCH-ALL]`, `0` HTTP 5xx, `0` Unity Exceptions, `Frida Patch OK : True`):
+   ```powershell
+   python scripts\ao_e2e.py audit
+   ```
+7. **Mandatory Clean Teardown** (always restore active DB unless intentionally keeping test state):
+   ```powershell
+   python scripts\ao_e2e.py stop --restore-db
+   ```
+
+## 3. Cross-Feature Live Smoke Matrix (Mandatory)
+- Never test only the single primary screen/button in isolation! Every Tier-2 live verification run MUST also smoke-check the directly coupled / adjacent flows on the isolated DB copy:
+  - **Economy / Shop / Present edits:** Shop tab icons + purchase + adjacent existing rows + Present Box claim/close (no black screen) + Backpack/Container item count.
+  - **Quest / Chapter edits:** Academy `HomeEnter` + `QuestMainListView` & `QuestListView` padlocks (no Ch.(N+1) leak) + downstream reward/flag unlock + Academy UI stays responsive on exit.
+  - **World / Village / Dungeon edits:** `Field ↔ Village ↔ Dungeon` transition + shader/texture visual check (zero pink/black screen) + JP text parity (no untranslated EN labels) + combat & spot pick + `ao_e2e.py audit` (`0 [CATCH-ALL]`, `0` unexpected 404).
+
+## 4. Scripted Execution & Windows Process Pitfalls
+
+- **Single-process `run` for automated flows:** Always put multi-step live verification inside `ao_e2e.py run <scenario>` (`NotificationTimeoutSeconds=180`) rather than calling `start` in one shell command and tapping in later commands — Windows `run_command` terminates non-daemon child processes spawned by finished commands.
+- **Post-Ch.1 Guide (`First_UnlockChapter`):** The `02_post_ch1_albus` checkpoint triggers Peppermint's unlock-condition tutorial, which closes its 2-page LESSON popup (`次へ>` `(745, 324)` -> `閉じる` `(905, 508)`) by sending `com/tuto/Finish` with `finishedDF=45` (not `46`).
+- **Always inspect proof PNGs visually** via `read_file` alongside `audit` — `EXIT=0` alone does not verify UI state if an ADB tap landed slightly off-timing.

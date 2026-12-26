@@ -1,0 +1,8 @@
+﻿//,Key,Value,Note
+Gõ // hoặc # để ẩn dòng,Tên khóa cấu hình hệ thống Tăng trưởng Nhân vật (キャラ育成),Giá trị cấu hình (0/1 hoặc số nguyên/số thực),Mô tả tác dụng & cách bật/tắt không cần sửa C#
+,UnlockFoodTutorialEarly,0,"0=giữ nguyên khóa OG của tab Food theo TutorialManager.GetFlag(52); 1=bật sớm cờ 52 để mở thử tab Food"
+,ExpPotionMultiplier,1.0,Hệ số nhân EXP cộng thêm khi dùng EXP Potion (1.0=chuẩn OG từ item.json VAL 10/100/1000)
+,BlazeMateriaMultiplier,1.0,Hệ số nhân EXP cộng thêm khi dùng Blaze Materia (1.0=chuẩn OG từ item.json VAL 50/125/200)
+,ExceedStoneCostMultiplier,1.0,Hệ số nhân số lượng Kẹo/Đá Giới hạn tiêu hao khi Limit Break (1.0=chuẩn OG từ chara.json GROW.STONE)
+,ExceedColeCost,0,Số Cole (DF=1) tiêu hao thêm khi thực hiện Limit Break (0=miễn phí Cole)
+,EnableMaxLvOverflow,0,"0=chặn EXP ở mức LVCAP hiện tại theo chuẩn OG; 1=cho phép tràn qua LVCAP"

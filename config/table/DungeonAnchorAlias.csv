@@ -1,0 +1,19 @@
+﻿//,DungeonID,LogicalPOS,PrefabAnchorPOS,Kind,FloorNo,Note
+Gõ // hoặc # để ẩn dòng,Mã DungeonID,POS logic từ quest.json / QuestEnemySpawn.csv / ExtraBoss,POS neo thật có sẵn trong prefab EN OBB,"Loại neo (AoDungeonAnchorKind: Boss=1 / QuestArea=2 / FloorQuestGate=3 / ExtraBossAnchor=4)","Số tầng áp dụng (0 = mọi tầng, >0 = chỉ tầng chỉ định)",Ghi chú kỹ thuật đối chiếu EN OBB
+,70003,100041004,502007,Boss,0,EN OBB 70003 Flow 8 dùng neo 502007_Boss cho Ch.41 Boss 100041004
+,70002,100042003,402007,Boss,0,EN OBB 70002 Flow 1/8 dùng neo 402007_Boss cho Ch.42 Boss 100042003
+,70002,200049001,402007,Boss,0,EN OBB 70002 Flow 8 dùng neo 402007_Boss cho Side Ch.49 Boss 200049001
+,10001,100044004,2999,Boss,0,EN OBB 10001 Flow 1/8 dùng neo 00002999_Spawner_Enemy cho Ch.44 Boss 100044004
+,10001,200044001,2999,Boss,0,EN OBB 10001 Flow 8 dùng neo 00002999_Spawner_Enemy cho Side Ch.44 Boss 200044001
+,70003,100041002,100034002,QuestArea,0,EN OBB 70003 Flow 2 có 100034002_QuestArea
+,70003,100041003,100034004,QuestArea,0,EN OBB 70003 Flow 2 có 100034004_QuestArea
+,70002,100042002,100034002,QuestArea,0,EN OBB 70002 Flow 2 có 100034002_QuestArea (dùng cho 100042002 & 100048002)
+,70002,200040003,100034004,QuestArea,0,EN OBB 70002 Flow 2 có 100034004_QuestArea (Side 200040003)
+,10001,100044003,4001,QuestArea,0,EN OBB 10001 Flow 2 có 00004001_QuestArea (giống OG tái dùng 4001 ở Ch.47)
+,10002,800014007,800014000,FloorQuestGate,1,EV=14 Hoa Tiên 10002 1F: chỉ hiện 800014000_QuestArea khi 800014007 đang thực hiện
+,10002,800014009,800014000,FloorQuestGate,3,EV=14 Hoa Tiên 10002 3F: chỉ hiện 800014000_QuestArea khi 800014009 đang thực hiện
+,10002,800014012,800014000,FloorQuestGate,5,EV=14 Hoa Tiên 10002 5F: chỉ hiện 800014000_QuestArea khi 800014012 đang thực hiện
+,8020001,850000000,850000000,ExtraBossAnchor,0,Extra Dungeon 8020001 neo Fafnir (bơm qua EnsureActiveDungeonQuestBossesLocked)
+,8020001,850000001,850000001,ExtraBossAnchor,0,Extra Dungeon 8020001 neo Onodrim (bơm qua EnsureActiveDungeonQuestBossesLocked)
+,8020001,1001,1001,ExtraBossAnchor,0,Extra Dungeon 8020001 bỏ qua neo mẫu 1001 mặc định
+,8020001,1002,1002,ExtraBossAnchor,0,Extra Dungeon 8020001 bỏ qua neo mẫu 1002 mặc định

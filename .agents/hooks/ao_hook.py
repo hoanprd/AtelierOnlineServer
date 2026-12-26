@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""
+Antigravity Workspace Lifecycle Hook for AOPrivateServer.
+
+1) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
+   automatically to the relevant .agents/skills/<skill>/SKILL.md files based on task context.
+2) pre-tool: Fail-safe safety guard blocking destructive shell operations against
+   jp.nhnpa.SJAO/files/Caches (3,946 read-only JP cache files) and
+   com.boltrend.atelieren-1.0.0.6 (33,427 read-only EN OBB archive files).
+
+Contract note: Antigravity strictly parses stdout as protojson camelCase;
+any extra stdout breaks parsing, so catch all exceptions and emit valid JSON only.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+
+from pathlib import Path
+
+SKILL_ROOT = str(Path(__file__).resolve().parent.parent / "skills")
+
+SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
+    (
+        "ao-og-research",
+        "Investigate OG client/data/story/quest/drop/MessagePack flow via 5 JP sources & re_lookup.py",
+        re.compile(
+            r"(chuong\s*\d+|chương\s*\d+|chapter\s*\d+|ch\.?\s*\d+|quest|nhiem vu|nhiệm vụ|"
+            r"cot truyen|cốt truyện|chiêu mộ|chieu mo|recruit|sorel|anise|cresson|angelica|"
+            r"bergamot|og|ban goc|bản gốc|chuẩn gốc|chuan goc|data nguon|data nguồn|master\s*data|"
+            r"ghidra|exportaojp|dump\.cs|formatter|key\(|field\s*flow|client\s*flow|drop\s*pool|"
+            r"ty le|tỷ lệ|công thức|cong thuc|gacha|alchemy|gia kim|giả kim|điều chế|dieu che|"
+            r"shop|dungeon|cường hóa|cuong hoa|enhance|forge|respire|overwrite|limit\s*flood|"
+            r"trait|đặc tính|dac tinh|passive|skill|kỹ năng|ky nang|equip|trang bị|trang bi|"
+            r"daily|mission|treasure|hunt|raid|grow|tăng trưởng|tang truong|kho đồ|túi đồ|"
+            r"container|ruck|spawn|level|cấp độ|cap do|fairy\s*land|妖精郷|"
+            r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|en\s*obb|boltrend|"
+            r"town\s*map|village|làng|lang|hầm ngục|ham nguc|thế giới gương|the gioi guong|"
+            r"鏡界|hard\s*mode|login\s*bonus|fairy\s*pick|restore|hoàn nguyên|hoan nguyen|"
+            r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-server-implement",
+        "Edit/implement .NET 9 Endpoints, PlayerStateService partials, Protocol & run Tier-1 SmokeTest",
+        re.compile(
+            r"(endpoint|api|route|server|playerstateservice|starterstatebuilder|protocol|"
+            r"messagepack|msgpack|sqlite|ao_private\.db|c#|dotnet|smoke\s*test|smoketest|"
+            r"catch-all|response|request|trien khai|triển khai|code|fix\s*bug|sua loi|sửa lỗi|"
+            r"csv|config|enum|globalconfig|migrate|migration|cường hóa|cuong hoa|điều chế|dieu che|"
+            r"passive|trait|daily|treasure|túi đồ|kho đồ|"
+            r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|shop|gacha|login\s*bonus|"
+            r"fairy\s*pick|restore|village|townmap|dungeon|鏡界|hard\s*mode|advent|ranking|revive|profile)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-bundle-builder",
+        "Edit/build/verify CustomBundles (--only + verify_bundle.py) & UnityPy visual parity",
+        re.compile(
+            r"(bundle|custombundles|assetbundle|unitypy|build_tutorial_bundles|fx_aura|"
+            r"00_field_title|splash|aura|vfx|particle|effect|shader|sprite|texture|adv|"
+            r"spawnlist|maparea|voice|bgm|audio|icon|prefab|animation|"
+            r"en\s*obb|boltrend|town\s*map|townmap|dungeon|field_title|banner|gimmick)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "ao-mumu-e2e-test",
+        "Run Tier-2 automated MuMu 12 + Frida verification via ao_e2e.py & checkpoints",
+        re.compile(
+            r"(mumu|gia lap|giả lập|emulator|frida|adb|logcat|e2e|ao_e2e|checkpoint|"
+            r"screencap|screenshot|live\s*test|kiem thu|kiểm thử|test\s*thuc te|test\s*thực tế|"
+            r"nghiệm thu|nghiem thu|video|cap\s*anh)",
+            re.IGNORECASE,
+        ),
+    ),
+]
+
+DESTRUCTIVE_RE = re.compile(
+    r"(remove-item|\brm\b|\bdel\b|\berase\b|\brmdir\b|\brd\b|clear-content|"
+    r"move-item|rename-item|set-content|out-file|\bunlink\b|\brmtree\b|\btruncate\b)",
+    re.IGNORECASE,
+)
+
+ROADMAP_RE = re.compile(
+    r"(roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|"
+    r"shop|gacha|login\s*bonus|fairy\s*pick|restore|revive|village|townmap|"
+    r"dungeon|hard\s*mode|鏡界|event|sự kiện|advent|giáng lâm|ranking|"
+    r"chương\s*(?:[4-9]|[1-5]\d)|chapter\s*(?:[4-9]|[1-5]\d)|ch\.?\s*(?:[4-9]|[1-5]\d))",
+    re.IGNORECASE,
+)
+
+ROADMAP_PATH = str(Path(__file__).resolve().parent.parent.parent / "docs" / "feature_roadmap.md")
+
+
+def handle_pre_invocation(payload: dict) -> dict:
+    # Only inject once at the start of a user turn to avoid cluttering tool loops.
+    if payload.get("invocationNum", 0) != 0:
+        return {}
+
+    user_input = (payload.get("lastUserInput") or "").strip()
+    if not user_input:
+        return {}
+
+    matched: list[str] = []
+    for name, purpose, pat in SKILL_ROUTES:
+        if pat.search(user_input):
+            matched.append(f"- {name} ({SKILL_ROOT}\\{name}\\SKILL.md): {purpose}")
+
+    if not matched:
+        return {}
+
+    msg = (
+        "[AO Auto-Skill Router] Context matched the following mandatory workspace skill(s). "
+        "Read their SKILL.md BEFORE researching, editing code/bundles, or testing on MuMu:\n"
+        + "\n".join(matched)
+    )
+    if ROADMAP_RE.search(user_input):
+        msg += (
+            f"\n[AO Roadmap Sync] Read {ROADMAP_PATH} BEFORE planning/implementing "
+            "and update feature statuses inside it upon completion."
+        )
+    return {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": msg,
+                }
+            }
+        ],
+        "terminationBehavior": "",
+    }
+
+
+def handle_pre_tool(payload: dict) -> dict:
+    tool_call = payload.get("toolCall") or {}
+    args = tool_call.get("args") or {}
+    cmd = str(args.get("CommandLine") or "")
+    low = cmd.lower()
+
+    if "jp.nhnpa.sjao" in low and "caches" in low and DESTRUCTIVE_RE.search(cmd):
+        return {
+            "decision": "deny",
+            "reason": (
+                "Blocked by AO workspace policy: "
+                "jp.nhnpa.SJAO/files/Caches (3,946 original JP cache files) is strictly READ-ONLY."
+            ),
+        }
+    if "com.boltrend.atelieren" in low and DESTRUCTIVE_RE.search(cmd):
+        return {
+            "decision": "deny",
+            "reason": (
+                "Blocked by AO workspace policy: "
+                "com.boltrend.atelieren-1.0.0.6 (33,427 EN OBB archive files) is strictly READ-ONLY."
+            ),
+        }
+    return {"decision": "allow"}
+
+
+def main() -> int:
+    try:
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        print('{"decision": "allow"}' if mode == "pre-tool" else "{}")
+        return 0
+
+    try:
+        if mode == "pre-invocation":
+            out = handle_pre_invocation(payload)
+        elif mode == "pre-tool":
+            out = handle_pre_tool(payload)
+        else:
+            out = {}
+    except Exception:
+        out = {"decision": "allow"} if mode == "pre-tool" else {}
+
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

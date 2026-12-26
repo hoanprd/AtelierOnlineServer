@@ -1,0 +1,3 @@
+﻿//,ItemDF,Name,Desc,Rar,SATK_B,SATK_M,MATK_B,MATK_M,SDEF_B,SDEF_M,MDEF_B,MDEF_M,SPD_B,SPD_M
+BỎ '//' nếu muốn kích hoạt ghi đè lên Client+Server (mặc định '//' là TẮT),Mã vật phẩm ItemDF (item.json / Master/Item/item),Tên vật phẩm mới (trống = giữ OG),Mô tả vật phẩm mới (trống = giữ OG),Độ hiếm 1..5 sao (trống = giữ OG),EQU.SATK.B,EQU.SATK.M,EQU.MATK.B,EQU.MATK.M,EQU.SDEF.B,EQU.SDEF.M,EQU.MDEF.B,EQU.MDEF.M,EQU.SPD.B,EQU.SPD.M
+//,20090001,,,2,58,585,,,,,,,,

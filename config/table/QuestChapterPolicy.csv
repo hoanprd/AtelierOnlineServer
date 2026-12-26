@@ -1,0 +1,10 @@
+﻿//,Key,Value,Note
+Gõ // hoặc # để ẩn dòng,Tên khóa chính sách hệ thống nhiệm vụ,Giá trị cấu hình (số nguyên hoặc true/false),Mô tả tác dụng & cách bật/tắt theo tiến độ server
+,MaxImplementedMainChapter,52,Chương Chính tuyến tối đa đã triển khai (Main 1..52; Hoàn tất GĐ 3)
+,MaxImplementedSideChapter,52,Chương Nhiệm vụ Phụ tối đa đã triển khai (Side Ch.1..52; Hoàn tất GĐ 3)
+,EnableCharaQuests,true,Tự động mở Quest Nhân vật (CATEG=5) theo đồng đội sở hữu & Degree 3010..3042
+,MaxActiveCommissions,5,Số lượng Nhiệm vụ Ủy thác (CATEG=3 GROUP=5) tối đa được nhận cùng lúc (STT=3)
+,AllowSoloOnlineBoss,true,Cho phép solo boss online OG (200002012 & 900000001..900000002); đổi false khi có Photon Multiplayer
+,EnableOfficialExams,true,Bật/tắt bảng Khảo thí Học viện (CATEG=4; 400004001 & 400005001 reset 1 lần/ngày JST)
+,DailyResetHourJst,0,Giờ reset ủy thác hàng ngày theo giờ Nhật Bản (JST 0..23)
+,HardModeUnlockChapter,31,Chương chính tối thiểu phải hoàn thành để cấp danh hiệu DF=1001 & mở 鏡界 (kết Season 1 thực tế — chốt 5M-A)

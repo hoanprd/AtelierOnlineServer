@@ -1,0 +1,19 @@
+﻿//,FactorID,RewardKind,RankMin,RankMax,ScoreThreshold,RewardType,RewardDF,RewardCnt,RewardQty,NpcName,NpcScore,NpcCharaDF,NpcTitleDF,Note
+Gõ // hoặc # để ẩn dòng,0=áp dụng mọi mùa Advent,Score / Rank / Npc,Hạng tối thiểu (Rank),Hạng tối đa (Rank),Ngưỡng điểm (Score),AoRewardType (Item=1/Wealth=2/None=0),Mã thưởng DF (vd 9000=降臨メダル),Số lượng thưởng,Phẩm chất nếu Item,Tên NPC Offline (RewardKind=Npc),Điểm NPC Offline,CharaDF đại diện NPC,TitleDF NPC,Ghi chú [Server-Only]
+,0,Score,0,0,1000,Wealth,9000,50,0,,0,0,1,"[Server-Only] Mốc điểm 1,000 -> 降臨メダル×50"
+,0,Score,0,0,3000,Wealth,9000,100,0,,0,0,1,"[Server-Only] Mốc điểm 3,000 -> 降臨メダル×100"
+,0,Score,0,0,5000,Wealth,59,2,0,,0,0,1,"[Server-Only] Mốc điểm 5,000 -> 降臨挑戦チケット×2"
+,0,Score,0,0,10000,Wealth,9000,200,0,,0,0,1,"[Server-Only] Mốc điểm 10,000 -> 降臨メダル×200"
+,0,Score,0,0,20000,Wealth,1,500,0,,0,0,1,"[Server-Only] Mốc điểm 20,000 -> コール×500"
+,0,Score,0,0,50000,Wealth,86,1,0,,0,0,1,"[Server-Only] Mốc điểm 50,000 -> リミットフラッド×1"
+,0,Rank,1,1,40000,Wealth,9000,500,0,,0,0,1,[Server-Only] Hạng 1 -> 降臨メダル×500
+,0,Rank,2,3,25000,Wealth,9000,300,0,,0,0,1,[Server-Only] Hạng 2-3 -> 降臨メダル×300
+,0,Rank,4,10,10000,Wealth,9000,150,0,,0,0,1,[Server-Only] Hạng 4-10 -> 降臨メダル×150
+,0,Rank,11,50,1000,Wealth,19,1,0,,0,0,1,[Server-Only] Hạng 11-50 -> ガチャチケット×1
+,0,Npc,0,0,0,None,0,0,0,ヘーゼル,42000,2001,1,[Server-Only] NPC Offline rival #1
+,0,Npc,0,0,0,None,0,0,0,ベルガモット,34500,1002,1,[Server-Only] NPC Offline rival #2
+,0,Npc,0,0,0,None,0,0,0,マジョラム,27800,1003,1,[Server-Only] NPC Offline rival #3
+,0,Npc,0,0,0,None,0,0,0,タンドリオン,21000,1005,1,[Server-Only] NPC Offline rival #4
+,0,Npc,0,0,0,None,0,0,0,ソレル,14500,3,1,[Server-Only] NPC Offline rival #5
+,0,Npc,0,0,0,None,0,0,0,アニスヒソップ,8900,4,1,[Server-Only] NPC Offline rival #6
+,0,Npc,0,0,0,None,0,0,0,クレソン,4200,5,1,[Server-Only] NPC Offline rival #7
