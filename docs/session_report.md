@@ -1417,3 +1417,35 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - Ảnh đã kiểm tra trực tiếp: `f01_ch6_lock.png` (`Chapter 6 Key` + `Peppermint's Trust Lv.2 — The Protagonist reaches Lv.10`), `f03_shop_packs_clean.png` (`Adventure Support Pack`), `f04b_shop_candy_final.png` (`Adult Rorona's / Meruru's / Auseil's / Phonic's / Aurel's Limit Candy`), `f06_synth_clean.png` (`Alc Lv 10`), `f07_container_final.png` (` Swap`), `f08_worldmap_final.png` (`Ribrum Rd.1`, hết chồng chữ), `f05_gacha_clean.png` (`(Paid: ) 0`). *(Ghi chú nhỏ giữ nguyên theo NGUI prefab gốc: `★Reward` chạm nhẹ sao trên `f02_quest_special_clean.png`, dấu `)` sau `31,869` trên `f05`.)*
 - Audit: `455` dòng server (`catch_all=0, asset_miss=0, http_404=0, http_5xx=0, srv_ex=0, AO/Unity errors=0`; `11` dòng logcat đều là nhiễu `GmsIntent`/`Nearby`/`Finsky` của giả lập).
 - Teardown & An toàn: VM #2 đã xóa sạch (`info -v all` chỉ còn `"0"`, `"1"`), `E:\ao_final_verify_sandbox` đã xóa, Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*
+
+## 44. Audit & Polish Cuối `P1` (5 mục) + `P2` (5 mục) Trước Chốt Bản v1.0.0 (2026-12-26)
+
+### 1. Các thay đổi đã triển khai (giữ mặc định In-Game `jp`)
+- **`P1-1` & `P2-5` (Active game poll, Reset-Prefs & Pending APK Lang Sync):**
+  - `src/AOOfflineServer.Launcher/MainForm.cs` & `MainForm.StateSync.cs`: thêm `PollActiveGameAliveAsync()` (kiểm tra mỗi `2.5s` sau `6s` khởi chạy) tự nhả nút `■ STOP` khi game/giả lập tự đóng.
+  - `src/AOOfflineServer.Launcher/MainForm.AccountAndUpdates.cs`: xóa `_activeGameSerial = null` khi `SignalDeviceResetPrefsIfConnectedAsync()` force-stop game; lưu `PendingApkLangSync` khi đổi EN/JP lúc chưa gắn giả lập.
+  - `src/AOOfflineServer.Launcher/MainForm.ServerAndEmulator.cs`: ghi `_gameLaunchedUtc` khi launch và tự đồng bộ + xóa `PendingApkLangSync` khi bấm `PLAY` hoặc `Install / Reinstall APK`.
+  - `src/AOOfflineServer.Launcher/Models/LauncherSettings.cs`: giữ `Language = "jp"`, thêm `PendingApkLangSync`, dọn comment & fallback `AOPrivateServer_Release`.
+- **`P1-5` & `P2-2` (LAN Dialog Validation & Safe Async Handlers):**
+  - `src/AOOfflineServer.Launcher/MainForm.DialogsAndCapture.cs`: kiểm tra URL `http://`/`https://`, kiểm tra `serial`/`adb` tồn tại và phân biệt log xanh/vàng thực tế cho `RESET`/`PUSH`.
+  - `src/AOOfflineServer.Launcher/MainForm.cs` & `MainForm.Layout.cs`: bọc `RunSafeAsync` cho các event lambda của `Popover`, `_cmbLanguage.SelectionChangeCommitted` và `_btnCheckHealth.Click`.
+- **`P1-4` & `P2-4` (EN-Only Services/Core & Single-Open DB Poll):**
+  - Dịch sạch `47` chuỗi tiếng Việt còn sót sang tiếng Anh (`UniversalEmulatorService`, `BundlePackService`, `MuMuAdbService`, `ManagedProcess`, `DatabaseManagerService`, `AccountSaveModels`, `PlayerDatabase`).
+  - Thêm `DatabaseManagerService.InspectWithAccounts()` để `_uiTimer` chỉ mở SQLite 1 lần mỗi tick thay vì 2 lần.
+- **`P1-2`, `P1-3`, `P2-1`, `P2-3` (Packager, README, `.idsig`, CSV Quotes):**
+  - `scripts/build_patch.py`: bổ sung strip & blacklist cho `createdump.exe`, `web.config`, `appsettings.Local.example.json`, `*.pdb` đồng nhất với `build_release.py`.
+  - `scripts/build_patched_apk.py`: thêm `--v4-signing-enabled false` và xóa file `.idsig` sau khi ký.
+  - `scripts/build_release.py`: cấm `*.idsig` trong `audit_release_cleanliness()`, sửa `README_HUONG_DAN.txt` (`[✦ BUNDLES ✦]`, `Updates -> Apply Offline Patch (.zip from Discord)`, hướng dẫn sync APK khi đổi ngôn ngữ offline).
+  - Bọc ngoặc kép cột ghi chú chứa dấu `,` tại `config/table/FieldEnemyZone.csv` L20 & `config/table/EnumReference.csv` L481/L483.
+
+### 2. Kiểm chứng & Artifacts Release v1.0.0 cập nhật
+- Static audit: `VI strings in Launcher/Core = 0`, `CSV column issues = 0`, `py_compile OK`.
+- `dotnet build AOOfflineServer.sln --no-restore` → **`0 Warning(s), 0 Error(s)`**.
+- `AOOfflineServer.SmokeTest` → **`PASS=204, FAIL=0 (58.43s)`**.
+- `python scripts/build_release.py --version 1.0.0 --skip-apk --skip-bundles` → **`[AUDIT] Cleanliness PASS`**, `client/` chỉ còn 2 `.apk` (`0` `.idsig`), `Win64` zip `0` `.idsig`/`0` junk, README khớp UI:
+  - `dist/AOOfflineServer_Win64_v1.0.zip`: `293,866,153 B` (`280.25 MB`, `489` files), `SHA-256 = E15BD2F6FB96EDDAD21D2FE6561BD3957A436FE78DD44FA79B6519C358620047`.
+  - `release_baselines/base_snapshot_v1.0.0.json.gz`: `627,648 B` (`10,513` files), `SHA-256 = 33C3CF7FE9621A2D70F161AD6802C320E34297E3ED38E92CB3549A170126820C`.
+  - *(Không đổi)* `AO_EN_v3.15.3_Offline.apk` (`87E3CC61...`), `AO_JP_v3.15.3_Offline.apk` (`048FDC25...`), `AO_BundlePack.zip.001` (`21E14E4F...`), `AO_BundlePack.zip.002` (`56692EEA...`).
+- `python scripts/test_hybrid_updater.py` → **exit `0`, ALL CASES PASS**; smoke-check `build_patch.py --version 1.0.1 --skip-launcher` → **`0` file thay đổi, `1` entry `patch_manifest.json` (`358 B`), `junks=[]`** (đã xóa thư mục tạm `dist/patches/v1.0.1`).
+- Release Launcher `--capture-ui` (`ui_showcase_v100_final/`): `5/5` PNG sạch đẹp, `avgPaintMs=3.54–5.10`, giữ nguyên `日本語 (Japanese)` mặc định và ẩn `Dev Tools`.
+- Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*

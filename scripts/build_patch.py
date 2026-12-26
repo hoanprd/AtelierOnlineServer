@@ -34,6 +34,9 @@ HARD_BLACKLIST_EXACT = {
     "launcher_settings.json",
     "server/appsettings.json",
     "server/appsettings.local.json",
+    "server/appsettings.local.example.json",
+    "server/createdump.exe",
+    "server/web.config",
     "appsettings.json",
     "appsettings.local.json",
     "server/version.json",
@@ -61,7 +64,7 @@ def sha256_file(path: Path) -> str:
 
 def is_blacklisted(rel: str) -> bool:
     low = rel.replace("\\", "/").lstrip("/").lower()
-    if low.endswith(".db") or low.endswith(".db-wal") or low.endswith(".db-shm"):
+    if low.endswith(".db") or low.endswith(".db-wal") or low.endswith(".db-shm") or low.endswith(".pdb"):
         return True
     if low in HARD_BLACKLIST_EXACT:
         return True
@@ -108,6 +111,12 @@ def publish_server(out_dir: Path) -> None:
         "-p:DebugSymbols=false",
         "-o", str(out_dir),
     ])
+    for junk in ("createdump.exe", "web.config", "appsettings.Local.example.json"):
+        jp = out_dir / junk
+        if jp.exists():
+            jp.unlink()
+    for pdb in out_dir.rglob("*.pdb"):
+        pdb.unlink()
 
 
 def publish_launcher(out_dir: Path, informational_version: str | None = None) -> Path:

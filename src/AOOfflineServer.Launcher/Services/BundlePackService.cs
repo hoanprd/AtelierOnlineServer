@@ -90,16 +90,16 @@ public sealed class BundlePackService
         string summary;
         if (ready)
         {
-            summary = Loc.F("LNC_BUNDLE_READY_FMT", "Sẵn sàng ({0} files | Custom={1}, Cache={2}, EnObb={3}, Master={4}{5})",
+            summary = Loc.F("LNC_BUNDLE_READY_FMT", "Ready ({0} files | Custom={1}, Cache={2}, EnObb={3}, Master={4}{5})",
                 currentTotal.ToString("N0"), customCount.ToString("N0"), cacheCount.ToString("N0"), enObbCount.ToString("N0"), masterCount, enTag);
         }
         else if (currentTotal == 0 || !hasHeader)
         {
-            summary = Loc.T("LNC_BUNDLE_MISSING_FMT", "Chưa bơm gói Bundle! Hãy bấm 'Bơm Gói Bundle (.zip)' để nạp dữ liệu cho server local.");
+            summary = Loc.T("LNC_BUNDLE_MISSING_FMT", "No bundle pack imported yet. Click 'Import Bundle Pack (.zip)' first.");
         }
         else
         {
-            summary = Loc.F("LNC_BUNDLE_PARTIAL_FMT", "Thiếu dữ liệu (Hiện có {0} files | Header={1}, Custom={2}, Master={3})",
+            summary = Loc.F("LNC_BUNDLE_PARTIAL_FMT", "Incomplete bundle data ({0} files | Header={1}, Custom={2}, Master={3})",
                 currentTotal.ToString("N0"), hasHeader, customCount.ToString("N0"), masterCount);
         }
 
@@ -133,7 +133,7 @@ public sealed class BundlePackService
         CancellationToken ct = default)
     {
         if (!File.Exists(packPath))
-            throw new FileNotFoundException("Không tìm thấy file Bundle Pack.", packPath);
+            throw new FileNotFoundException("Bundle pack file not found.", packPath);
 
         var parts = ResolveArchiveParts(packPath);
         Directory.CreateDirectory(targetRoot);
@@ -167,12 +167,12 @@ public sealed class BundlePackService
                     && !normName.StartsWith("localization/", StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(normName, ManifestFileName, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new InvalidOperationException($"Gói Bundle chứa đường dẫn không hợp lệ: '{entry.FullName}'");
+                    throw new InvalidOperationException($"Bundle pack contains invalid entry path: '{entry.FullName}'");
                 }
 
                 var destPath = Path.GetFullPath(Path.Combine(targetRoot, normName.Replace('/', Path.DirectorySeparatorChar)));
                 if (!destPath.StartsWith(targetFull, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Chặn Zip-Slip: '{entry.FullName}'");
+                    throw new InvalidOperationException($"Blocked Zip-Slip path: '{entry.FullName}'");
 
                 var destDir = Path.GetDirectoryName(destPath);
                 if (!string.IsNullOrEmpty(destDir))
@@ -210,7 +210,7 @@ public sealed class BundlePackService
                 try { File.Delete(staleIdx); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[BundlePackService] " + ex.Message); }
             }
 
-            var finalProg = new BundleImportProgress(filesDone, totalFiles, bytesDone, totalBytes, "Hoàn tất!");
+            var finalProg = new BundleImportProgress(filesDone, totalFiles, bytesDone, totalBytes, "Complete!");
             progress?.Report(finalProg);
             return finalProg;
         }, ct).ConfigureAwait(false);
@@ -229,7 +229,7 @@ public sealed class BundlePackService
                 parts.Add(p);
             }
             if (parts.Count == 0)
-                throw new FileNotFoundException("Không tìm thấy mảnh .001 của gói Bundle.", selectedPath);
+                throw new FileNotFoundException("Bundle pack part .001 not found.", selectedPath);
             return parts;
         }
         return [selectedPath];

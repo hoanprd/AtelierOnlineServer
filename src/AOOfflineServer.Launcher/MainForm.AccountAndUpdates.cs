@@ -177,6 +177,7 @@ public sealed partial class MainForm
         await RunExclusiveAsync(async () =>
         {
             await StopAllProcessesAsync(stopGameOnAdb: true);
+            bool apkSynced = false;
             if (apkNeedsSwap)
             {
                 var adb = _settings.ResolveAdbExePath(_appRoot);
@@ -186,10 +187,11 @@ public sealed partial class MainForm
                     && string.Equals(Path.GetFileName(targetApk), expectedApkName, StringComparison.OrdinalIgnoreCase)
                     && !string.IsNullOrWhiteSpace(targetSerial) && File.Exists(adb) && _devices.Count > 0)
                 {
-                    await InstallApkCoreAsync(adb, targetSerial, targetApk, newGameLang);
+                    apkSynced = await InstallApkCoreAsync(adb, targetSerial, targetApk, newGameLang);
                 }
             }
             _settings.Language = selectedMode;
+            _settings.PendingApkLangSync = (apkNeedsSwap && !apkSynced) ? newGameLang : string.Empty;
             _settings.Save(_appRoot);
             _settings.WriteServerLanguage(_appRoot, newGameLang);
             _shutdownCompleted = true;
@@ -319,9 +321,17 @@ public sealed partial class MainForm
         var adb = _settings.ResolveAdbExePath(_appRoot);
         if (string.IsNullOrWhiteSpace(serial) || !File.Exists(adb)) return;
         if (!_isReleaseMode && string.Equals(_settings.ConnectionMode, "LegacyFrida", StringComparison.OrdinalIgnoreCase))
+        {
             await _mumuAdb.ClearClientPlayerPrefsAsync(adb, serial, _settings.PackageName);
+            _activeGameSerial = null;
+            UpdateUiState();
+        }
         else if (_bridgeReady)
+        {
             await _emu.ClearClientPrefsNoRootAsync(adb, serial, _settings.PackageName);
+            _activeGameSerial = null;
+            UpdateUiState();
+        }
     }
 
     private void BackupDatabase()

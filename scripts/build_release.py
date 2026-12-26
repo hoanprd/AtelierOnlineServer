@@ -231,7 +231,7 @@ BUOC 1: Mo "AOOfflineServer.Launcher.exe"
   - Lan dau mo Launcher se bat buoc ban:
       * Tao tai khoan moi (co the tao nhieu tai khoan va doi qua lai o Account Popover)
       * HOAC Import file Save (*.ao-save.json / *.db) tu may khac!
-  - Bam nut [✦ PLAY ✦] (hoac vao ☰ -> Game & Data -> "Import Bundle Pack (.zip)")
+  - Bam nut [✦ BUNDLES ✦] (hoac vao ☰ -> Game & Data -> "Import Bundle Pack (.zip)")
     va chon file "AO_BundlePack.zip.001" (Launcher tu ghep file .002 neu chia manh).
     Cho thanh tien trinh chay den 100% (~21,000 files).
 
@@ -275,6 +275,8 @@ TUY CHINH NGON NGU IN-GAME (EN / JP) & SU KIEN
     ☰ -> Settings -> In-Game Language: English / 日本語 (Japanese)
 - Khi doi ngon ngu, Launcher tu dong tat Game, dung Server, cai de APK cung
   keystore (giu nguyen toan bo save/cache) va khoi dong lai!
+  (Neu ban doi ngon ngu luc chua bat gia lap, lan bam [✦ PLAY ✦] tiep theo
+  hoac "Install / Reinstall APK" se tu dong dong bo APK khop ngon ngu.)
 - File ngon ngu tai "localization\\Localization.csv" (4 cot: IDText,JP,EN,VI).
 - Cau hinh gameplay tai "config\\table\\*.csv" (mac dinh chi bat EV=14).
 - Bam "Reload CSV" (☰ -> Settings) de ap dung ma khong can khoi dong lai server.
@@ -284,8 +286,8 @@ CAP NHAT GAME (HYBRID: GITHUB RELEASES + PATCH .ZIP QUA DISCORD)
 --------------------------------------------------------------------
 - Online (1-click): Bam "Updates" (goc tren phai) -> "Check Update" de tai goi va
   moi nhat tu GitHub Releases (tu kiem tra SHA-256).
-- Offline / Discord: Tai AO_Patch_vX.Y.Z.zip tu Discord -> ☰ -> Game & Data ->
-  "Apply Patch (.zip)".
+- Offline / Discord: Tai AO_Patch_vX.Y.Z.zip tu Discord -> Bam "Updates"
+  (goc tren phai) -> "Apply Offline Patch (.zip from Discord)".
 - Luon tu dong backup file save (data\\ao_offline.db) vao data\\backups\\ truoc
   khi cap nhat va GIU NGUYEN cau hinh cong/ngon ngu ca nhan.
 - Client APK (neu co ban moi): Tai rieng tu Discord, chep vao "client\\"
@@ -398,6 +400,8 @@ def audit_release_cleanliness(release_dir: Path) -> None:
             bad_files.append(f"Forbidden file: {rel}")
         if rel in ("server/createdump.exe", "server/web.config"):
             bad_files.append(f"Forbidden debug/IIS clutter: {rel}")
+        if rel_low.endswith(".idsig"):
+            bad_files.append(f"Forbidden signature sidecar: {rel}")
         if "config/compiled/" in rel:
             bad_files.append(f"Forbidden compiled config: {rel}")
         if p.suffix.lower() in (".json", ".csv") and p.stat().st_size < 2_000_000:

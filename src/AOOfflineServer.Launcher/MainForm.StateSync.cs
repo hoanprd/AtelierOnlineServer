@@ -117,7 +117,7 @@ public sealed partial class MainForm
     {
         if (IsDisposed) return;
         var dbPath = _settings.ReadServerAppConfig(_appRoot).DatabaseFullPath;
-        var (activeId, accounts) = _dbMgr.ListAccounts(dbPath);
+        var (activeId, accounts, info) = _dbMgr.InspectWithAccounts(dbPath);
         _accounts = accounts;
         _activeAccountId = activeId;
 
@@ -137,7 +137,6 @@ public sealed partial class MainForm
             _hero.State.AccountInitial = shown[0].ToString().ToUpperInvariant();
             _hero.State.AccountLabel = shown;
 
-            var info = _dbMgr.Inspect(dbPath);
             var kb = Math.Max(1, info.FileSizeBytes / 1024);
             _lblDbSummary.Text = $"DB: {Path.GetFileName(dbPath)} ({kb} KB)\n{info.PlayerSummary}";
             _lblDbSummary.ForeColor = AtelierPalette.Mist;
@@ -196,6 +195,39 @@ public sealed partial class MainForm
             if (_btnStopHook is not null) _btnStopHook.Enabled = legacyMode && fridaRunning;
         }
         _hero.Invalidate();
+    }
+
+    private async Task PollActiveGameAliveAsync()
+    {
+        try
+        {
+            var serial = _activeGameSerial;
+            if (string.IsNullOrWhiteSpace(serial) || IsDisposed) return;
+            var adb = _settings.ResolveAdbExePath(_appRoot);
+            if (!File.Exists(adb)) return;
+            var pkg = _settings.PackageName;
+            var (running, _) = await _emu.IsGameRunningAsync(adb, serial, pkg).ConfigureAwait(false);
+            if (!running && !IsDisposed)
+            {
+                SafeUi(() =>
+                {
+                    if (string.Equals(_activeGameSerial, serial, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _activeGameSerial = null;
+                        AppendLauncherLog($"[Game] Game process on '{serial}' closed.", AtelierPalette.Mist);
+                        UpdateUiState();
+                    }
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("[MainForm.PollGame] " + ex.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _gamePollInFlight, 0);
+        }
     }
 
     private async Task RunExclusiveAsync(Func<Task> action)

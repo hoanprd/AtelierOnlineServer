@@ -478,9 +478,9 @@ WealthDF,74,LimitCandyAurel,Kẹo Giới hạn Aurel (EXC=74)
 
 WealthDF,9000,AdventMedal,Huy chương Giáng Lâm (降臨メダル)
 
-DungeonKind,1,PartsProcedural,Dungeon sinh tầng tự động bằng DunGen (10001, 100001)
+DungeonKind,1,PartsProcedural,"Dungeon sinh tầng tự động bằng DunGen (10001, 100001)"
 
-DungeonKind,2,FieldDungeon,Dungeon dạng map cố định dùng SpawnList (100002, 100003)
+DungeonKind,2,FieldDungeon,"Dungeon dạng map cố định dùng SpawnList (100002, 100003)"
 
 DungeonSpotRole,1,Gather,Điểm thu thập trong Dungeon (POS=1001..1003)
 

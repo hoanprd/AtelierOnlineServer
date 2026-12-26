@@ -85,7 +85,7 @@ public sealed class MuMuAdbService
     {
         if (!File.Exists(muMuManagerPath))
         {
-            return (false, $"Không tìm thấy MuMuManager.exe tại: {muMuManagerPath}");
+            return (false, $"MuMuManager.exe not found at: {muMuManagerPath}");
         }
 
         var (code, stdout, stderr) = await ManagedProcess.RunOneShotAsync(
@@ -109,7 +109,7 @@ public sealed class MuMuAdbService
     {
         if (!File.Exists(adbPath))
         {
-            return (false, $"Không tìm thấy adb.exe tại: {adbPath}");
+            return (false, $"adb.exe not found at: {adbPath}");
         }
 
         var adbDir = Path.GetDirectoryName(adbPath);
@@ -124,7 +124,7 @@ public sealed class MuMuAdbService
         if (state.ExitCode != 0 || !state.StdOut.Contains("device", StringComparison.OrdinalIgnoreCase))
         {
             var err = string.IsNullOrWhiteSpace(state.StdErr) ? state.StdOut : state.StdErr;
-            return (false, $"MuMu ({serial}) chưa sẵn sàng: {err}");
+            return (false, $"MuMu ({serial}) is not ready: {err}");
         }
 
         // 2. Reverse server port (MuMu -> PC Private Server)
@@ -133,7 +133,7 @@ public sealed class MuMuAdbService
         LogCommandResult("reverse", rev, log);
         if (rev.ExitCode != 0)
         {
-            return (false, $"adb reverse thất bại: {rev.StdErr}");
+            return (false, $"adb reverse failed: {rev.StdErr}");
         }
 
         // 3. Forward Frida port (PC -> MuMu frida-server)
@@ -142,11 +142,11 @@ public sealed class MuMuAdbService
         LogCommandResult("forward", fwd, log);
         if (fwd.ExitCode != 0)
         {
-            return (false, $"adb forward thất bại: {fwd.StdErr}");
+            return (false, $"adb forward failed: {fwd.StdErr}");
         }
 
         // 4. Start frida-server inside MuMu if not already running
-        log("[ADB] Kiểm tra / khởi chạy frida-server trong MuMu...");
+        log("[ADB] Checking / starting frida-server inside MuMu...");
         var startCmd = $"-s {serial} shell \"su -c 'pidof frida-server || nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'\"";
         var startRes = await ManagedProcess.RunOneShotAsync(adbPath, startCmd, adbDir, 8000, ct).ConfigureAwait(false);
         LogCommandResult("frida-server", startRes, log);
@@ -156,7 +156,7 @@ public sealed class MuMuAdbService
         var pid = pidRes.StdOut.Trim();
         if (pidRes.ExitCode != 0 || string.IsNullOrWhiteSpace(pid))
         {
-            return (false, "frida-server chưa chạy được (hãy kiểm tra Root trong MuMu Settings -> Other và file /data/local/tmp/frida-server).");
+            return (false, "frida-server failed to start (check Root in MuMu Settings -> Other and /data/local/tmp/frida-server).");
         }
 
         return (true, $"ADB OK ({serial}) | reverse:{serverPort} | forward:{fridaPort} | frida PID={pid}");
@@ -192,7 +192,7 @@ public sealed class MuMuAdbService
     {
         if (!File.Exists(adbPath))
         {
-            return (false, $"Không tìm thấy adb.exe: {adbPath}");
+            return (false, $"adb.exe not found: {adbPath}");
         }
 
         var adbDir = Path.GetDirectoryName(adbPath);
@@ -203,7 +203,7 @@ public sealed class MuMuAdbService
             8000,
             ct).ConfigureAwait(false);
 
-        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Đã force-stop {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
+        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Force-stopped {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
     }
 
     /// <summary>
@@ -218,12 +218,12 @@ public sealed class MuMuAdbService
     {
         if (!File.Exists(adbPath))
         {
-            return (false, $"Không tìm thấy adb.exe: {adbPath}");
+            return (false, $"adb.exe not found: {adbPath}");
         }
 
         if (string.IsNullOrWhiteSpace(serial) || string.IsNullOrWhiteSpace(packageName))
         {
-            return (false, "Thiếu ADB Serial hoặc PackageName.");
+            return (false, "Missing ADB serial or package name.");
         }
 
         var adbDir = Path.GetDirectoryName(adbPath);
@@ -233,7 +233,7 @@ public sealed class MuMuAdbService
         if (state.ExitCode != 0 || !state.StdOut.Contains("device", StringComparison.OrdinalIgnoreCase))
         {
             var err = string.IsNullOrWhiteSpace(state.StdErr) ? state.StdOut : state.StdErr;
-            return (false, $"MuMu ({serial}) chưa kết nối ADB: {err}");
+            return (false, $"MuMu ({serial}) is not connected via ADB: {err}");
         }
 
         await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell am force-stop {packageName}", adbDir, 8000, ct).ConfigureAwait(false);
@@ -248,7 +248,7 @@ public sealed class MuMuAdbService
 
         if (rm.ExitCode != 0)
         {
-            return (false, $"Không xóa được PlayerPrefs ({prefsPath}): {rm.StdOut} {rm.StdErr}".Trim());
+            return (false, $"Failed deleting PlayerPrefs ({prefsPath}): {rm.StdOut} {rm.StdErr}".Trim());
         }
 
         var verify = await ManagedProcess.RunOneShotAsync(
@@ -260,10 +260,10 @@ public sealed class MuMuAdbService
 
         if (!verify.StdOut.Contains("REMOVED", StringComparison.OrdinalIgnoreCase))
         {
-            return (false, $"Xóa PlayerPrefs chưa xác nhận được ({verify.StdOut} {verify.StdErr}).");
+            return (false, $"Could not verify PlayerPrefs deletion ({verify.StdOut} {verify.StdErr}).");
         }
 
-        return (true, $"Đã xóa {packageName}.v2.playerprefs.xml (reset FIRST_GEN_CHOOSED & USERID/UUID, giữ nguyên Caches).");
+        return (true, $"Deleted {packageName}.v2.playerprefs.xml (reset FIRST_GEN_CHOOSED & USERID/UUID, kept Caches intact).");
     }
 
     public async Task<(bool Ok, string Detail)> CheckServerHealthAsync(int port, CancellationToken ct = default)

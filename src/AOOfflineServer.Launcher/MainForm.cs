@@ -38,6 +38,8 @@ public sealed partial class MainForm : Form
     private bool _bridgeReady;
     private string _bridgeInfo = "Disconnected";
     private string? _activeGameSerial;
+    private DateTime _gameLaunchedUtc = DateTime.MinValue;
+    private int _gamePollInFlight;
     private string? _availableUpdateVersion;
     private bool _suppressSettingEvents;
     private bool _isClosing;
@@ -130,6 +132,13 @@ public sealed partial class MainForm : Form
         {
             UpdateUiState();
             RefreshAccountsUi(silent: true);
+            if (!string.IsNullOrWhiteSpace(_activeGameSerial)
+                && _opLock.CurrentCount > 0
+                && (DateTime.UtcNow - _gameLaunchedUtc).TotalSeconds >= 6
+                && Interlocked.CompareExchange(ref _gamePollInFlight, 1, 0) == 0)
+            {
+                _ = PollActiveGameAliveAsync();
+            }
         };
         _uiTimer.Start();
     }
@@ -284,42 +293,42 @@ public sealed partial class MainForm : Form
             _drawer.AddTab("dev", "Dev Tools", BuildDevToolsTab());
 
         _popover = new AccountPopoverPanel(S);
-        _popover.AccountSelected += async acc =>
+        _popover.AccountSelected += async acc => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             if (acc.Id != _activeAccountId)
                 await RunExclusiveAsync(() => SwitchActiveAccountAsync(acc));
-        };
-        _popover.NewAccountRequested += async () =>
+        }, "Popover.AccountSelected");
+        _popover.NewAccountRequested += async () => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             await RunExclusiveAsync(() => EnsureAtLeastOneAccountAsync(isMandatory: false));
-        };
-        _popover.ImportSaveRequested += async () =>
+        }, "Popover.NewAccount");
+        _popover.ImportSaveRequested += async () => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             await RunExclusiveAsync(ImportSaveFileDialogAsync);
-        };
+        }, "Popover.ImportSave");
         _popover.ExportSaveRequested += () =>
         {
             CloseOverlays();
             ExportActiveAccountJson();
         };
-        _popover.RenameRequested += async () =>
+        _popover.RenameRequested += async () => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             await RunExclusiveAsync(RenameActiveAccountAsync);
-        };
-        _popover.ResetRequested += async () =>
+        }, "Popover.Rename");
+        _popover.ResetRequested += async () => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             await RunExclusiveAsync(ResetActiveAccountAsync);
-        };
-        _popover.DeleteRequested += async () =>
+        }, "Popover.Reset");
+        _popover.DeleteRequested += async () => await RunSafeAsync(async () =>
         {
             CloseOverlays();
             await RunExclusiveAsync(DeleteActiveAccountAsync);
-        };
+        }, "Popover.Delete");
 
         Controls.Add(_popover);
         Controls.Add(_drawer);

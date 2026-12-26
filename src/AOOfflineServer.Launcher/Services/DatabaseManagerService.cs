@@ -29,7 +29,7 @@ public sealed record LauncherAccountInfo(
             var shownLabel = string.IsNullOrWhiteSpace(Label)
                 ? (string.IsNullOrWhiteSpace(Name) ? $"Acc #{Id}" : Name)
                 : Label;
-            var stage = Gender == 0 ? Loc.T("LNC_ACC_STAGE_NEW", "Chưa tạo NV") : $"Lv.{Level} | Ch.{MainChapter}";
+            var stage = Gender == 0 ? Loc.T("LNC_ACC_STAGE_NEW", "New") : $"Lv.{Level} | Ch.{MainChapter}";
             return $"{tag}[#{Id}] {shownLabel} ({stage})";
         }
     }
@@ -86,26 +86,28 @@ public sealed class DatabaseManagerService
         }
     }
 
-    public DatabaseSummary Inspect(string dbPath)
+    public (long ActiveId, List<LauncherAccountInfo> Accounts, DatabaseSummary Summary) InspectWithAccounts(string dbPath)
     {
         if (!File.Exists(dbPath))
         {
-            return new DatabaseSummary(false, 0, null, 0, Loc.T("LNC_DB_EMPTY_FMT", "No accounts yet — create one or import a save!"), 0, 0);
+            return (0, [], new DatabaseSummary(false, 0, null, 0, Loc.T("LNC_DB_EMPTY_FMT", "No accounts yet — create one or import a save!"), 0, 0));
         }
 
         var fi = new FileInfo(dbPath);
         var (activeId, accounts) = ListAccounts(dbPath);
         if (accounts.Count == 0)
         {
-            return new DatabaseSummary(true, fi.Length, fi.LastWriteTime, 0, Loc.T("LNC_DB_EMPTY_FMT", "No accounts yet — create one or import a save!"), 0, 0);
+            return (activeId, accounts, new DatabaseSummary(true, fi.Length, fi.LastWriteTime, 0, Loc.T("LNC_DB_EMPTY_FMT", "No accounts yet — create one or import a save!"), 0, 0));
         }
 
         var cur = accounts.FirstOrDefault(a => a.Id == activeId) ?? accounts.Last();
         var displayName = string.IsNullOrWhiteSpace(cur.Name) ? Loc.T("LNC_ACC_UNNAMED", "<Unnamed>") : cur.Name;
         var stage = cur.Gender == 0 ? Loc.T("LNC_ACC_STAGE_NEW_GEN0", "New (GEN=0)") : $"Lv.{cur.Level} | Ch.{cur.MainChapter} | GEN={cur.Gender}";
         var summary = Loc.F("LNC_DB_SUMMARY_FMT", "[{0}] {1} ({2}) | {3}\nTutorial: {4} flags | Quests: {5} | Total: {6} acc", cur.Label, displayName, cur.Code, stage, cur.TutorialCount, cur.QuestCount, accounts.Count);
-        return new DatabaseSummary(true, fi.Length, fi.LastWriteTime, accounts.Count, summary, cur.TutorialCount, cur.QuestCount);
+        return (activeId, accounts, new DatabaseSummary(true, fi.Length, fi.LastWriteTime, accounts.Count, summary, cur.TutorialCount, cur.QuestCount));
     }
+
+    public DatabaseSummary Inspect(string dbPath) => InspectWithAccounts(dbPath).Summary;
 
     public LauncherAccountInfo CreateAccount(string dbPath, string label, bool setActive = true)
     {

@@ -5,7 +5,7 @@ namespace AOOfflineServer.Launcher.Models;
 
 /// <summary>
 /// Persisted settings for the WinForms launcher supporting both:
-/// - Release Player Mode (standalone folder with server/AOPrivateServer.exe, no .sln)
+/// - Release Player Mode (standalone folder with server/AOOfflineServer.exe, no .sln)
 /// - Dev Repo Mode (inside AOOfflineServer.sln workspace, supports Patched APK & Legacy Frida)
 /// </summary>
 public sealed class LauncherSettings
@@ -26,6 +26,7 @@ public sealed class LauncherSettings
     public bool EnableLanBind { get; set; } = false; // false => 127.0.0.1 (no Firewall prompt); true => 0.0.0.0 (LAN / Phone)
     public string LanServerIp { get; set; } = string.Empty;
     public string Language { get; set; } = "jp"; // In-game language: "jp" | "en" (Launcher UI is always EN)
+    public string PendingApkLangSync { get; set; } = string.Empty; // Deferred APK language swap when switched without an emulator attached
     public string UpdateFeedUrl { get; set; } = string.Empty; // Optional override for online update feed JSON
 
     private static string AutoDetectMuMuFile(string[] relativeCandidates, string exeFallback)
@@ -174,7 +175,7 @@ public sealed class LauncherSettings
             var jpFallback = Path.Combine(appRoot, "client", "AO_JP_v3.15.3_Offline.apk");
             if (File.Exists(jpFallback)) return jpFallback;
         }
-        return Path.Combine(appRoot, "dist", "AOPrivateServer_Release", "client", fileName);
+        return releaseApk;
     }
 
     public void WriteServerLanguage(string appRoot, string gameLang)

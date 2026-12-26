@@ -103,7 +103,7 @@ public sealed partial class MainForm
             Loc.T("LNC_LANG_OPT_EN", "English"),
             Loc.T("LNC_LANG_OPT_JP", "日本語 (Japanese)")
         ]);
-        _cmbLanguage.SelectionChangeCommitted += async (_, _) => await OnLanguageSelectionChangedAsync();
+        _cmbLanguage.SelectionChangeCommitted += async (_, _) => await RunSafeAsync(OnLanguageSelectionChangedAsync, "LanguageChange");
         stack.Controls.Add(_cmbLanguage);
 
         stack.Controls.Add(MakeSectionHeader("Emulator / Android Device"));
@@ -224,7 +224,7 @@ public sealed partial class MainForm
             await StartServerCoreAsync((int)_numServerPort.Value);
         });
         _btnReloadCsv.Click += async (_, _) => await RunExclusiveAsync(ReloadServerConfigActionAsync);
-        _btnCheckHealth.Click += async (_, _) => await CheckHealthAsync();
+        _btnCheckHealth.Click += async (_, _) => await RunSafeAsync(CheckHealthAsync, "CheckHealth");
         _btnForceStopGame.Click += async (_, _) => await RunExclusiveAsync(ForceStopGameAsync);
         var srvBtns = MakeUniformButtonGrid(2, _btnRestartServer, _btnReloadCsv, _btnCheckHealth, _btnForceStopGame);
         stack.Controls.AddRange([portRow, _chkSkipTutorial, srvBtns]);

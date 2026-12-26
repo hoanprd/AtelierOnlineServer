@@ -104,8 +104,18 @@ public sealed partial class MainForm
         {
             _settings.EnableLanBind = false;
             _settings.Save(_appRoot);
-            await _emu.WriteLanServerUrlAsync(adb, serial, _settings.PackageName, null);
-            AppendLauncherLog("[LAN] Reset to ADB Reverse (127.0.0.1 bind, no Firewall prompt).", AtelierPalette.EmeraldBright);
+            if (!string.IsNullOrWhiteSpace(serial) && File.Exists(adb))
+            {
+                var r = await _emu.WriteLanServerUrlAsync(adb, serial, _settings.PackageName, null);
+                if (r.Ok)
+                    AppendLauncherLog("[LAN] Reset to ADB Reverse (127.0.0.1 bind, no Firewall prompt).", AtelierPalette.EmeraldBright);
+                else
+                    AppendLauncherLog($"[LAN WARN] Server bind reset to 127.0.0.1 locally, but failed to remove {UniversalEmulatorService.ServerUrlFileName} on '{serial}': {r.Message}", Color.Gold);
+            }
+            else
+            {
+                AppendLauncherLog($"[LAN WARN] Server bind reset to 127.0.0.1 locally, but no ADB device was connected to remove {UniversalEmulatorService.ServerUrlFileName}.", Color.Gold);
+            }
             if (_serverProcess?.IsRunning == true && prevLanBind)
             {
                 await StopServerCoreAsync();
@@ -114,12 +124,27 @@ public sealed partial class MainForm
         }
         else if (action.StartsWith("PUSH:"))
         {
-            var url = action["PUSH:".Length..];
+            var url = action["PUSH:".Length..].Trim();
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps))
+            {
+                AppendLauncherLog($"[LAN ERR] Invalid URL: '{url}'. Must start with http:// or https://.", AtelierPalette.CrimsonBright);
+                MessageBox.Show(this, $"Invalid server URL:\n{url}\n\nPlease enter a valid http:// or https:// URL (for example: http://192.168.1.10:{port}).", "Invalid LAN URL", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
             _settings.EnableLanBind = true;
-            if (Uri.TryCreate(url, UriKind.Absolute, out var u)) _settings.LanServerIp = u.Host;
+            _settings.LanServerIp = u.Host;
             _settings.Save(_appRoot);
-            var r = await _emu.WriteLanServerUrlAsync(adb, serial, _settings.PackageName, url);
-            AppendLauncherLog($"[LAN] {r.Message}", r.Ok ? AtelierPalette.EmeraldBright : AtelierPalette.CrimsonBright);
+            if (string.IsNullOrWhiteSpace(serial) || !File.Exists(adb))
+            {
+                var warnMsg = $"Server bind has been enabled on 0.0.0.0 (port {port}), but no ADB device is connected to push {UniversalEmulatorService.ServerUrlFileName}.\n\nConnect your device via ADB or create '/sdcard/Android/data/{_settings.PackageName}/files/{UniversalEmulatorService.ServerUrlFileName}' manually containing:\n{url}";
+                AppendLauncherLog($"[LAN WARN] {warnMsg.Replace('\n', ' ')}", Color.Gold);
+                MessageBox.Show(this, warnMsg, "LAN Bind Enabled (No ADB Device)", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                var r = await _emu.WriteLanServerUrlAsync(adb, serial, _settings.PackageName, url);
+                AppendLauncherLog($"[LAN] {r.Message}", r.Ok ? AtelierPalette.EmeraldBright : AtelierPalette.CrimsonBright);
+            }
             if (_serverProcess?.IsRunning == true && !prevLanBind)
             {
                 await StopServerCoreAsync();

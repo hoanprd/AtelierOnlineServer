@@ -109,7 +109,7 @@ public sealed class ManagedProcess : IDisposable
         if (!proc.Start())
         {
             proc.Dispose();
-            throw new InvalidOperationException($"Không thể khởi chạy process '{name}' ({fileName}).");
+            throw new InvalidOperationException($"Failed to start process '{name}' ({fileName}).");
         }
 
         proc.BeginOutputReadLine();
@@ -213,7 +213,7 @@ public sealed class ManagedProcess : IDisposable
 
         if (!proc.Start())
         {
-            return (-1, string.Empty, $"Không thể khởi chạy {fileName}");
+            return (-1, string.Empty, $"Failed to start {fileName}");
         }
 
         proc.BeginOutputReadLine();

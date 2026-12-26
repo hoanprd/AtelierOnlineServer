@@ -126,11 +126,11 @@ public sealed class AoAccountSavePackage
 
     public static void Validate(AoAccountSavePackage pkg)
     {
-        if (pkg is null) throw new InvalidOperationException("Dữ liệu save rỗng.");
+        if (pkg is null) throw new InvalidOperationException("Save data is empty.");
         if (!IsSupportedFormat(pkg.Format))
-            throw new InvalidOperationException($"Sai định dạng file save: '{pkg.Format}' (cần '{CurrentFormat}').");
+            throw new InvalidOperationException($"Invalid save file format: '{pkg.Format}' (expected '{CurrentFormat}').");
         if (pkg.SchemaVersion != CurrentSchemaVersion)
-            throw new InvalidOperationException($"Phiên bản schema không tương thích: {pkg.SchemaVersion}.");
+            throw new InvalidOperationException($"Incompatible schema version: {pkg.SchemaVersion}.");
 
         var profile = pkg.Account ?? new AoAccountProfileSnapshot();
         var tutos = (pkg.CompletedTutorialDfs ?? []).Distinct().OrderBy(x => x).ToList();
@@ -138,7 +138,7 @@ public sealed class AoAccountSavePackage
         {
             var expected = ComputeHash(pkg.Format, pkg.SchemaVersion, profile, tutos, pkg.State);
             if (!string.Equals(pkg.Sha256.Trim(), expected, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("File save bị hỏng hoặc đã bị chỉnh sửa (SHA-256 không khớp).");
+                throw new InvalidOperationException("Save file is corrupted or tampered with (SHA-256 mismatch).");
         }
     }
 }

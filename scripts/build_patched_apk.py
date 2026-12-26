@@ -588,9 +588,13 @@ def build_patched_apk(og_apk: Path, out_apk: Path, keep_work: bool = False, lang
             "--v1-signing-enabled", "true",
             "--v2-signing-enabled", "true",
             "--v3-signing-enabled", "true",
+            "--v4-signing-enabled", "false",
             "--out", str(out_apk),
             str(aligned_apk),
         ])
+        idsig_path = Path(str(out_apk) + ".idsig")
+        if idsig_path.exists():
+            idsig_path.unlink()
 
         # Verify signatures
         verify_out = subprocess.check_output(

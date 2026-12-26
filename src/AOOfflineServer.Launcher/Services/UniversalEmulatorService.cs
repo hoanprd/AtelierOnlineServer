@@ -21,7 +21,7 @@ public sealed record EmulatorDeviceInfo(
         get
         {
             var arm = SupportsArm ? "ARM OK" : "NO ARM!";
-            var apk = ApkInstalled ? "APK OK" : Loc.T("LNC_DEV_NO_APK", "Chưa cài APK");
+            var apk = ApkInstalled ? "APK OK" : Loc.T("LNC_DEV_NO_APK", "No APK");
             var ver = string.IsNullOrWhiteSpace(AndroidVersion) ? "?" : AndroidVersion;
             return $"{EmulatorGuess} ({Serial}) — Android {ver} | {arm} | {apk}";
         }
@@ -62,7 +62,7 @@ public sealed class UniversalEmulatorService
     {
         if (!File.Exists(adbPath))
         {
-            log?.Invoke($"[ADB ERR] Không tìm thấy adb.exe tại: {adbPath}");
+            log?.Invoke($"[ADB ERR] adb.exe not found at: {adbPath}");
             return [];
         }
 
@@ -225,7 +225,7 @@ public sealed class UniversalEmulatorService
         CancellationToken ct = default)
     {
         if (!File.Exists(adbPath))
-            return (false, $"Không tìm thấy adb.exe: {adbPath}");
+            return (false, $"adb.exe not found: {adbPath}");
         var adbDir = Path.GetDirectoryName(adbPath);
         var res = await ManagedProcess.RunOneShotAsync(adbPath, $"connect {serial.Trim()}", adbDir, 8000, ct).ConfigureAwait(false);
         var msg = $"{res.StdOut} {res.StdErr}".Trim();
@@ -241,9 +241,9 @@ public sealed class UniversalEmulatorService
         CancellationToken ct = default)
     {
         if (!File.Exists(adbPath))
-            return (false, false, $"Không tìm thấy adb.exe: {adbPath}");
+            return (false, false, $"adb.exe not found: {adbPath}");
         if (!File.Exists(apkPath))
-            return (false, false, $"Không tìm thấy file APK: {apkPath}");
+            return (false, false, $"APK file not found: {apkPath}");
 
         var adbDir = Path.GetDirectoryName(adbPath);
         log?.Invoke($"[APK] adb -s {serial} install -r \"{apkPath}\"");
@@ -256,7 +256,7 @@ public sealed class UniversalEmulatorService
 
         var combined = $"{res.StdOut}\n{res.StdErr}".Trim();
         if (res.ExitCode == 0 && combined.Contains("Success", StringComparison.OrdinalIgnoreCase))
-            return (true, false, "Đã cài đặt APK thành công!");
+            return (true, false, "APK installed successfully!");
 
         bool sigConflict = combined.Contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE", StringComparison.OrdinalIgnoreCase)
             || combined.Contains("INSTALL_FAILED_SIGNATURE_MISMATCH", StringComparison.OrdinalIgnoreCase);
@@ -283,7 +283,7 @@ public sealed class UniversalEmulatorService
         CancellationToken ct = default)
     {
         if (!File.Exists(adbPath))
-            return (false, $"Không tìm thấy adb.exe: {adbPath}");
+            return (false, $"adb.exe not found: {adbPath}");
 
         var adbDir = Path.GetDirectoryName(adbPath);
         log?.Invoke($"[ADB] reverse tcp:{ClientBakedPort} tcp:{serverPort}");
@@ -295,7 +295,7 @@ public sealed class UniversalEmulatorService
             ct).ConfigureAwait(false);
 
         if (rev.ExitCode != 0)
-            return (false, $"adb reverse thất bại: {rev.StdOut} {rev.StdErr}".Trim());
+            return (false, $"adb reverse failed: {rev.StdOut} {rev.StdErr}".Trim());
 
         if (serverPort != ClientBakedPort)
         {
@@ -324,7 +324,7 @@ public sealed class UniversalEmulatorService
         if (string.IsNullOrWhiteSpace(originUrl))
         {
             var rm = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell rm -f \"{remoteFile}\"", adbDir, 8000, ct).ConfigureAwait(false);
-            return (rm.ExitCode == 0, rm.ExitCode == 0 ? "Đã chuyển về mặc định USB/ADB Reverse (127.0.0.1:18180)." : $"{rm.StdOut} {rm.StdErr}".Trim());
+            return (rm.ExitCode == 0, rm.ExitCode == 0 ? "Reset to default USB/ADB Reverse (127.0.0.1:18180)." : $"{rm.StdOut} {rm.StdErr}".Trim());
         }
 
         var tmp = Path.GetTempFileName();
@@ -333,7 +333,7 @@ public sealed class UniversalEmulatorService
             File.WriteAllText(tmp, originUrl.Trim().TrimEnd('/') + "\n", Encoding.UTF8);
             await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell mkdir -p \"{extDir}\"", adbDir, 8000, ct).ConfigureAwait(false);
             var push = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} push \"{tmp}\" \"{remoteFile}\"", adbDir, 8000, ct).ConfigureAwait(false);
-            return (push.ExitCode == 0, push.ExitCode == 0 ? $"Đã cấu hình URL LAN: {originUrl}" : $"{push.StdOut} {push.StdErr}".Trim());
+            return (push.ExitCode == 0, push.ExitCode == 0 ? $"Configured LAN URL: {originUrl}" : $"{push.StdOut} {push.StdErr}".Trim());
         }
         finally
         {
@@ -354,7 +354,7 @@ public sealed class UniversalEmulatorService
             adbDir,
             10000,
             ct).ConfigureAwait(false);
-        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Đã mở {packageName}!" : $"{res.StdOut} {res.StdErr}".Trim());
+        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Launched {packageName}!" : $"{res.StdOut} {res.StdErr}".Trim());
     }
 
     public async Task<(bool Ok, string Message)> ForceStopGameAsync(
@@ -365,7 +365,7 @@ public sealed class UniversalEmulatorService
     {
         var adbDir = Path.GetDirectoryName(adbPath);
         var res = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell am force-stop {packageName}", adbDir, 8000, ct).ConfigureAwait(false);
-        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Đã dừng {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
+        return (res.ExitCode == 0, res.ExitCode == 0 ? $"Stopped {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
     }
 
     public async Task<(bool Running, int Pid)> IsGameRunningAsync(
@@ -469,7 +469,7 @@ public sealed class UniversalEmulatorService
         CancellationToken ct = default)
     {
         if (!File.Exists(adbPath) || string.IsNullOrWhiteSpace(serial))
-            return (false, "Chưa chọn thiết bị hoặc không tìm thấy adb.exe.");
+            return (false, "No device selected or adb.exe not found.");
 
         var adbDir = Path.GetDirectoryName(adbPath);
         await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell am force-stop {packageName}", adbDir, 8000, ct).ConfigureAwait(false);
@@ -483,8 +483,8 @@ public sealed class UniversalEmulatorService
             await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell mkdir -p \"{extDir}\"", adbDir, 8000, ct).ConfigureAwait(false);
             var push = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} push \"{tmp}\" \"{markerPath}\"", adbDir, 8000, ct).ConfigureAwait(false);
             if (push.ExitCode != 0)
-                return (false, $"Không ghi được cờ {ResetPrefsMarkerName}: {push.StdOut} {push.StdErr}".Trim());
-            return (true, $"Đã đặt cờ reset PlayerPrefs không cần Root ({markerPath}). Lần mở game tới sẽ tự đổi tài khoản và giữ nguyên Caches!");
+                return (false, $"Failed writing {ResetPrefsMarkerName} marker: {push.StdOut} {push.StdErr}".Trim());
+            return (true, $"Placed no-root PlayerPrefs reset marker ({markerPath}). Next game launch will switch account while keeping Caches intact.");
         }
         finally
         {

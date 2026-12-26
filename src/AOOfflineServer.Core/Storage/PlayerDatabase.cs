@@ -480,7 +480,7 @@ public sealed class PlayerDatabase : IPlayerRepository
                 chk.CommandText = "SELECT COUNT(*) FROM players WHERE id = $id;";
                 chk.Parameters.AddWithValue("$id", playerId);
                 if (Convert.ToInt64(chk.ExecuteScalar() ?? 0L) <= 0)
-                    throw new InvalidOperationException($"Không tìm thấy tài khoản ID={playerId}.");
+                    throw new InvalidOperationException($"Account ID={playerId} not found.");
             }
 
             using var tx = conn.BeginTransaction();
@@ -804,7 +804,7 @@ public sealed class PlayerDatabase : IPlayerRepository
                 chk.CommandText = "SELECT COUNT(*) FROM players WHERE id = $id;";
                 chk.Parameters.AddWithValue("$id", overwritePlayerId);
                 if (Convert.ToInt64(chk.ExecuteScalar() ?? 0L) <= 0)
-                    throw new InvalidOperationException($"Không tìm thấy tài khoản ID={overwritePlayerId} để ghi đè.");
+                    throw new InvalidOperationException($"Account ID={overwritePlayerId} not found for overwrite.");
 
                 using (var upd = conn.CreateCommand())
                 {
@@ -895,7 +895,7 @@ public sealed class PlayerDatabase : IPlayerRepository
             sel.Parameters.AddWithValue("$id", targetId);
             using var r = sel.ExecuteReader();
             if (r.Read()) return ReadAccount(r);
-            throw new InvalidOperationException("Import xong nhưng không đọc lại được tài khoản.");
+            throw new InvalidOperationException("Import succeeded, but failed to reload the account.");
         }
     }
 

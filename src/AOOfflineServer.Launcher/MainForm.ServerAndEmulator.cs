@@ -94,14 +94,18 @@ public sealed partial class MainForm
                 var installedLang = await _emu.ReadInstalledApkLanguageAsync(adb, serial, _settings.PackageName);
                 var targetApk = _settings.GetBundledApkPath(_appRoot, targetGameLang);
                 var expectedName = targetGameLang == "en" ? "AO_EN_v3.15.3_Offline.apk" : "AO_JP_v3.15.3_Offline.apk";
-                if (!string.IsNullOrEmpty(installedLang)
-                    && !string.Equals(installedLang, targetGameLang, StringComparison.OrdinalIgnoreCase)
+                bool needsSync = (!string.IsNullOrEmpty(installedLang)
+                        && !string.Equals(installedLang, targetGameLang, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(_settings.PendingApkLangSync, targetGameLang, StringComparison.OrdinalIgnoreCase);
+                if (needsSync
                     && File.Exists(targetApk)
                     && string.Equals(Path.GetFileName(targetApk), expectedName, StringComparison.OrdinalIgnoreCase))
                 {
-                    AppendLauncherLog($"[APK] Syncing APK lang {installedLang} -> {targetGameLang}...", Color.LightSkyBlue);
+                    AppendLauncherLog($"[APK] Syncing APK lang {(string.IsNullOrEmpty(installedLang) ? "unknown" : installedLang)} -> {targetGameLang}...", Color.LightSkyBlue);
                     await _emu.ForceStopGameAsync(adb, serial, _settings.PackageName);
                     if (!await InstallApkCoreAsync(adb, serial, targetApk, targetGameLang)) return;
+                    _settings.PendingApkLangSync = string.Empty;
+                    _settings.Save(_appRoot);
                 }
             }
 
@@ -128,6 +132,7 @@ public sealed partial class MainForm
             if (launch.Ok)
             {
                 _activeGameSerial = serial;
+                _gameLaunchedUtc = DateTime.UtcNow;
                 AppendLauncherLog($"[Game] {launch.Message}", AtelierPalette.EmeraldBright);
             }
             else
@@ -437,7 +442,11 @@ public sealed partial class MainForm
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
             apkPath = dlg.FileName;
         }
-        await InstallApkCoreAsync(_settings.ResolveAdbExePath(_appRoot), serial, apkPath, gameLang);
+        if (await InstallApkCoreAsync(_settings.ResolveAdbExePath(_appRoot), serial, apkPath, gameLang))
+        {
+            _settings.PendingApkLangSync = string.Empty;
+            _settings.Save(_appRoot);
+        }
         await ScanDevicesAsync();
     }
 
