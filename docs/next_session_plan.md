@@ -1,8 +1,8 @@
 # Kế Hoạch Tiếp Theo — Sẵn Sàng Phát Hành Cộng Đồng & Ra Bản Vá 1 Lệnh (`v1.0.0` Live)
 
 > **Cập nhật lúc:** 2026-12-26  
-> **Trạng thái:** **HOÀN TẤT 100%** — Hệ thống cập nhật Hybrid (Hướng 3: `1B/2A/3A/4A`) + repo Public `https://github.com/hoanprd/AOOfflineServer-Updates` + Release gốc `v1.0.0` (`latest.json` **HTTP 200 OK**) đều đã live! (`SmokeTest PASS=196/196`, `0W/0E`, `test_hybrid_updater.py` exit `0`, `base_snapshot_v1.0.0.json.gz` `613.0 KB`.)  
-> Chi tiết đầy đủ xem tại §36–§38 [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md) và [HANDOFF.md](file:///e:/PostGitHub/AOPrivateServer/HANDOFF.md).
+> **Trạng thái:** **HOÀN TẤT 100%** — Tái thiết kế **WinForms Launcher chuẩn A25 (`B1 + M1 + A2`)** trên nền hệ thống cập nhật Hybrid (Hướng 3: `1B/2A/3A/4A`) + repo Public `https://github.com/hoanprd/AOOfflineServer-Updates` + Release gốc `v1.0.0` (`latest.json` **HTTP 200 OK**) đều đã live! (`SmokeTest PASS=196/196`, `0W/0E`, `test_hybrid_updater.py` exit `0`, `base_snapshot_v1.0.0.json.gz` `613.0 KB`.)  
+> Chi tiết đầy đủ xem tại §36–§39 [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md) và [HANDOFF.md](file:///e:/PostGitHub/AOPrivateServer/HANDOFF.md).
 
 ---
 
@@ -20,7 +20,7 @@
 ---
 
 ## Snapshot Artifacts Release `v1.0.0` (Đang lưu cục bộ tại `dist/`, gitignored)
-- **`dist/AOOfflineServer_Win64_v1.0.zip`:** `278.74 MB` (`490` files, đã gồm `server/version.json` & Launcher có `Check Update` + `Apply Patch (.zip)`).
+- **`dist/AOOfflineServer_Win64_v1.0.zip`:** `280.24 MB` (`490` files, đã gồm `server/version.json`, giao diện WinForms chuẩn A25 `B1 + M1 + A2` bản tối ưu V2 snapshot animation + rounded dropdown/inputs + uniform grids, và Hybrid Updater `Check Update` + `Apply Patch (.zip)`).
 - **`dist/AO_BundlePack.zip.001` / `.002`:** `1900.00 MB` + `1056.86 MB`.
 - **`dist/patches/v1.0.0/latest.json`:** feed gốc `v1.0.0`.
 - **`release_baselines/base_snapshot_v1.0.0.json.gz`:** `10,514 files, 613.0 KB` (track trên Git).

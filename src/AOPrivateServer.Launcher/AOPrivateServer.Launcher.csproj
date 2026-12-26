@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\app_icon.ico" />
+    <EmbeddedResource Include="Assets\Theme\*.jpg" />
+    <EmbeddedResource Include="Assets\Theme\*.png" />
   </ItemGroup>
 
 </Project>

@@ -50,6 +50,7 @@ internal static class Program
     {
         bool waitRestart = args.Any(a => string.Equals(a, "--wait-restart", StringComparison.OrdinalIgnoreCase));
         var postUpdateVersion = GetArgValue(args, "--post-update");
+        var captureUiDir = GetArgValue(args, "--capture-ui");
         var headlessOnlineUrl = GetArgValue(args, "--online-update-headless");
         var headlessPatchZip = GetArgValue(args, "--apply-patch-headless");
         var headlessResultJson = GetArgValue(args, "--result-json");
@@ -89,7 +90,7 @@ internal static class Program
             else
             {
                 ApplicationConfiguration.Initialize();
-                Application.Run(new MainForm(postUpdateVersion));
+                Application.Run(new MainForm(postUpdateVersion, captureUiDir));
             }
         }
         finally

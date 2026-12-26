@@ -1,25 +1,19 @@
+using AOPrivateServer.Launcher.Controls;
 using AOPrivateServer.Launcher.Models;
 using AOPrivateServer.Launcher.Services;
+using AOPrivateServer.Launcher.Theme;
 
 namespace AOPrivateServer.Launcher;
 
 /// <summary>
-/// Shared dark-theme dialog for confirming and tracking both Online (GitHub Releases)
-/// and Offline (Discord .zip) patch updates.
+/// Atelier-styled dark-indigo & champagne-gold dialog for confirming and tracking
+/// both Online (GitHub Releases) and Offline (Discord .zip) patch updates.
 /// </summary>
 public sealed class UpdateConfirmDialog : Form
 {
-    private static readonly Color BgRoot = Color.FromArgb(24, 28, 36);
-    private static readonly Color BgCard = Color.FromArgb(33, 39, 51);
-    private static readonly Color BgWarn = Color.FromArgb(68, 43, 18);
-    private static readonly Color FgPrimary = Color.FromArgb(237, 242, 247);
-    private static readonly Color FgMuted = Color.FromArgb(160, 174, 192);
-    private static readonly Color AccentGreen = Color.FromArgb(47, 133, 90);
-    private static readonly Color BtnNeutral = Color.FromArgb(55, 65, 81);
-
     private readonly Func<IProgress<PatchApplyProgress>, CancellationToken, Task<PatchApplyResult>>? _applyFunc;
-    private readonly Button _btnApply;
-    private readonly Button _btnCancel;
+    private readonly AtelierButton _btnApply;
+    private readonly AtelierButton _btnCancel;
     private readonly ProgressBar _prg;
     private readonly Label _lblStatus;
     private CancellationTokenSource? _cts;
@@ -54,18 +48,18 @@ public sealed class UpdateConfirmDialog : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        BackColor = BgRoot;
-        ForeColor = FgPrimary;
-        Font = new Font("Segoe UI", 9.5f);
-        ClientSize = new Size(S(600), requiresApkUpdate ? S(470) : S(405));
+        BackColor = AtelierPalette.DeepIndigo;
+        ForeColor = AtelierPalette.Parchment;
+        Font = new Font(AtelierPalette.UiFamily, 9.5f);
+        ClientSize = new Size(S(600), requiresApkUpdate ? S(476) : S(412));
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(S(16)),
+            Padding = new Padding(S(18)),
             ColumnCount = 1,
             RowCount = 6,
-            BackColor = BgRoot
+            BackColor = AtelierPalette.DeepIndigo
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -79,8 +73,8 @@ public sealed class UpdateConfirmDialog : Form
         {
             Text = $"v{installed.Version}  →  v{targetVersion}",
             AutoSize = true,
-            ForeColor = Color.FromArgb(144, 205, 244),
-            Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
+            ForeColor = AtelierPalette.GoldLight,
+            Font = new Font(AtelierPalette.SerifFamily, 15.5f, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, S(4))
         };
 
@@ -97,9 +91,9 @@ public sealed class UpdateConfirmDialog : Form
         {
             Text = string.Join("  •  ", metaParts),
             AutoSize = true,
-            ForeColor = FgMuted,
-            Font = new Font("Segoe UI", 8.8f),
-            Margin = new Padding(0, 0, 0, S(10))
+            ForeColor = AtelierPalette.Mist,
+            Font = new Font(AtelierPalette.UiFamily, 8.8f),
+            Margin = new Padding(0, 0, 0, S(12))
         };
 
         Control apkBanner = new Panel { Height = 0, Visible = false, Margin = new Padding(0) };
@@ -113,18 +107,23 @@ public sealed class UpdateConfirmDialog : Form
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                BackColor = BgWarn,
-                Padding = new Padding(S(10), S(8), S(10), S(8)),
+                BackColor = Color.FromArgb(62, 42, 18),
+                Padding = new Padding(S(12), S(9), S(12), S(9)),
                 Margin = new Padding(0, 0, 0, S(10))
+            };
+            pnl.Paint += (_, pe) =>
+            {
+                using var p = new Pen(AtelierPalette.GoldBright, 1f);
+                pe.Graphics.DrawRectangle(p, 0, 0, pnl.Width - 1, pnl.Height - 1);
             };
             pnl.Controls.Add(new Label
             {
                 Text = "⚠ " + noticeText,
                 Dock = DockStyle.Fill,
                 AutoSize = true,
-                MaximumSize = new Size(S(545), 0),
-                ForeColor = Color.FromArgb(255, 224, 130),
-                Font = new Font("Segoe UI", 8.9f, FontStyle.Bold)
+                MaximumSize = new Size(S(540), 0),
+                ForeColor = AtelierPalette.GoldLight,
+                Font = new Font(AtelierPalette.UiFamily, 8.9f, FontStyle.Bold)
             });
             apkBanner = pnl;
         }
@@ -133,10 +132,10 @@ public sealed class UpdateConfirmDialog : Form
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
-            BackColor = BgCard,
-            ForeColor = FgPrimary,
+            BackColor = AtelierPalette.CardIndigo,
+            ForeColor = AtelierPalette.Parchment,
             BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Segoe UI", 9.2f),
+            Font = new Font(AtelierPalette.UiFamily, 9.2f),
             Text = changelog.Count > 0
                 ? string.Join(Environment.NewLine, changelog.Select(c => c.StartsWith("•") || c.StartsWith("-") ? c : "• " + c))
                 : Loc.T("LNC_UPD_NO_CHANGELOG", "(No changelog notes provided.)"),
@@ -161,14 +160,14 @@ public sealed class UpdateConfirmDialog : Form
                 ? Loc.T("LNC_UPD_DEV_READONLY", "Dev Repo Mode: preview only (installing patches onto the dev workspace is disabled).")
                 : Loc.T("LNC_UPD_SAFETY_NOTE", "Your player database (ao_offline.db) will be automatically backed up before applying."),
             AutoSize = true,
-            ForeColor = readOnlyPreview ? Color.Gold : FgMuted,
-            Font = new Font("Segoe UI", 8.6f),
+            ForeColor = readOnlyPreview ? AtelierPalette.GoldMid : AtelierPalette.Mist,
+            Font = new Font(AtelierPalette.UiFamily, 8.6f),
             Margin = new Padding(0, 0, 0, S(4))
         };
         _prg = new ProgressBar
         {
             Dock = DockStyle.Top,
-            Height = S(16),
+            Height = S(14),
             Minimum = 0,
             Maximum = 100,
             Value = 0,
@@ -185,39 +184,28 @@ public sealed class UpdateConfirmDialog : Form
             WrapContents = false,
             Margin = new Padding(0)
         };
-        _btnApply = new Button
+        _btnApply = new AtelierButton
         {
             Text = isOnline
                 ? Loc.T("LNC_UPD_BTN_DL_INSTALL", "Download & Install")
                 : Loc.T("LNC_UPD_BTN_INSTALL", "Install Patch"),
-            BackColor = readOnlyPreview ? BtnNeutral : AccentGreen,
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            AutoSize = true,
-            MinimumSize = new Size(S(150), S(34)),
-            Padding = new Padding(S(10), S(4), S(10), S(4)),
-            Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+            Style = readOnlyPreview ? AtelierButtonStyle.Glass : AtelierButtonStyle.GoldHero,
+            Size = new Size(S(168), S(38)),
+            CornerRadius = 19,
+            Font = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold),
             Enabled = !readOnlyPreview && applyFunc is not null,
-            Cursor = Cursors.Hand,
             Margin = new Padding(S(8), 0, 0, 0)
         };
-        _btnApply.FlatAppearance.BorderSize = 0;
         _btnApply.Click += async (_, _) => await StartApplyAsync();
 
-        _btnCancel = new Button
+        _btnCancel = new AtelierButton
         {
             Text = Loc.T("LNC_BTN_CANCEL", "Cancel"),
-            BackColor = BtnNeutral,
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            AutoSize = true,
-            MinimumSize = new Size(S(95), S(34)),
-            Padding = new Padding(S(10), S(4), S(10), S(4)),
-            Font = new Font("Segoe UI", 9.2f),
-            Cursor = Cursors.Hand,
+            Style = AtelierButtonStyle.Glass,
+            Size = new Size(S(98), S(38)),
+            CornerRadius = 19,
             Margin = new Padding(0)
         };
-        _btnCancel.FlatAppearance.BorderSize = 0;
         _btnCancel.Click += (_, _) =>
         {
             if (_running) _cts?.Cancel();
@@ -249,7 +237,7 @@ public sealed class UpdateConfirmDialog : Form
             if (IsDisposed) return;
             _prg.Value = Math.Clamp(p.Percent, 0, 100);
             _lblStatus.Text = $"[{p.Stage}] {p.Detail}";
-            _lblStatus.ForeColor = Color.LightSkyBlue;
+            _lblStatus.ForeColor = AtelierPalette.GoldLight;
         });
 
         try
@@ -260,26 +248,26 @@ public sealed class UpdateConfirmDialog : Form
             {
                 _prg.Value = 100;
                 _lblStatus.Text = res.Message;
-                _lblStatus.ForeColor = Color.LightGreen;
+                _lblStatus.ForeColor = AtelierPalette.EmeraldBright;
                 DialogResult = DialogResult.OK;
             }
             else
             {
                 _lblStatus.Text = res.Message;
-                _lblStatus.ForeColor = Color.Salmon;
+                _lblStatus.ForeColor = AtelierPalette.CrimsonBright;
                 _btnApply.Enabled = true;
             }
         }
         catch (OperationCanceledException)
         {
             _lblStatus.Text = Loc.T("LNC_UPD_CANCELLED", "Update cancelled.");
-            _lblStatus.ForeColor = Color.Gold;
+            _lblStatus.ForeColor = AtelierPalette.GoldMid;
             _btnApply.Enabled = true;
         }
         catch (Exception ex)
         {
             _lblStatus.Text = $"Error: {ex.Message}";
-            _lblStatus.ForeColor = Color.Salmon;
+            _lblStatus.ForeColor = AtelierPalette.CrimsonBright;
             _btnApply.Enabled = true;
         }
         finally
