@@ -24,7 +24,7 @@ public sealed partial class MainForm : Form
     private readonly bool _isReleaseMode;
     private readonly LauncherSettings _settings;
     private readonly MuMuAdbService _mumuAdb = new();
-    private readonly UniversalEmulatorService _emu = new();
+    private readonly UniversalEmulatorService _emu;
     private readonly BundlePackService _bundleSvc = new();
     private readonly DatabaseManagerService _dbMgr = new();
     private readonly PatchService _patchSvc = new();
@@ -33,9 +33,11 @@ public sealed partial class MainForm : Form
     private readonly string? _captureUiDir;
     private readonly SemaphoreSlim _opLock = new(1, 1);
     private readonly SemaphoreSlim _scanLock = new(1, 1);
+    private readonly CancellationTokenSource _closingCts = new();
     private Task? _activeScanTask;
 
     private ManagedProcess? _serverProcess;
+    private int _runningServerPort;
     private ManagedProcess? _fridaProcess;
     private bool _bridgeReady;
     private string _bridgeInfo = "Disconnected";
@@ -120,6 +122,7 @@ public sealed partial class MainForm : Form
         _postUpdateVersion = postUpdateVersion;
         _captureUiDir = captureUiDir;
         _appRoot = LauncherSettings.FindRepoRoot();
+        _emu = new UniversalEmulatorService(_appRoot);
         _settings = LauncherSettings.Load(_appRoot);
         _isReleaseMode = _settings.IsReleaseMode(_appRoot);
 
@@ -504,15 +507,29 @@ public sealed partial class MainForm : Form
 
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
-        if (!_shutdownCompleted && (_serverProcess?.IsRunning == true || _fridaProcess?.IsRunning == true))
+        if (!_closingCts.IsCancellationRequested)
+            _closingCts.Cancel();
+        _uiTimer.Stop();
+
+        bool needsAsyncCleanup = !_shutdownCompleted
+            && (_serverProcess?.IsRunning == true
+                || _fridaProcess?.IsRunning == true
+                || (_activeScanTask is { IsCompleted: false })
+                || UniversalEmulatorService.HasRunningBundledAdb(_appRoot));
+
+        if (needsAsyncCleanup)
         {
             e.Cancel = true;
             if (_isClosing) return;
             _isClosing = true;
             Enabled = false;
             UseWaitCursor = true;
-            _uiTimer.Stop();
-            try { await StopAllProcessesAsync(stopGameOnAdb: false); }
+            try
+            {
+                if (_activeScanTask is { IsCompleted: false } scanTask)
+                    await Task.WhenAny(scanTask, Task.Delay(1500));
+                await StopAllProcessesAsync(stopGameOnAdb: false, stopBundledAdb: true);
+            }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[MainForm.Closing] " + ex.Message); }
             finally
             {
@@ -521,12 +538,12 @@ public sealed partial class MainForm : Form
             }
             return;
         }
-        _uiTimer.Stop();
         base.OnFormClosing(e);
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _closingCts.Dispose();
         _uiTimer.Dispose();
         _theme.Dispose();
         base.OnFormClosed(e);

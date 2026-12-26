@@ -159,7 +159,7 @@ public sealed partial class MainForm
         }, "Launching...");
     }
 
-    private async Task StopAllProcessesAsync(bool stopGameOnAdb)
+    private async Task StopAllProcessesAsync(bool stopGameOnAdb, bool stopBundledAdb = false)
     {
         await StopFridaCoreAsync();
         var adb = _settings.ResolveAdbExePath(_appRoot);
@@ -177,6 +177,10 @@ public sealed partial class MainForm
         }
         _activeGameSerial = null;
         await StopServerCoreAsync();
+        if (stopBundledAdb)
+        {
+            await _emu.StopBundledAdbDaemonAsync(_appRoot, adb, msg => AppendLauncherLog(msg, AtelierPalette.Mist));
+        }
     }
 
     private async Task ImportBundlePackInteractiveAsync(string? suggestedPath)
@@ -257,6 +261,7 @@ public sealed partial class MainForm
 
         var workDir = _settings.GetServerWorkDir(_appRoot);
         AppendLauncherLog($"[Server] Starting {exePath}...", Color.LightSkyBlue);
+        _runningServerPort = serverPort;
         _serverProcess = ManagedProcess.Start(
             "AOOfflineServer",
             exePath,
@@ -302,7 +307,21 @@ public sealed partial class MainForm
         if (_serverProcess is null) return;
         AppendLauncherLog("[Server] Stopping AOOfflineServer...", Color.Gold);
         var proc = _serverProcess;
+        var port = _runningServerPort;
         _serverProcess = null;
+        _runningServerPort = 0;
+
+        if (proc.IsRunning && port > 0)
+        {
+            bool gracefulRequested = await _mumuAdb.RequestServerShutdownAsync(port);
+            if (gracefulRequested)
+            {
+                bool exitedCleanly = await proc.WaitForExitAsync(2500);
+                if (exitedCleanly)
+                    AppendLauncherLog("[Server] Gracefully stopped (WAL checkpointed).", AtelierPalette.Mist);
+            }
+        }
+
         await proc.StopAsync();
         UpdateUiState();
     }
@@ -375,9 +394,16 @@ public sealed partial class MainForm
     {
         try
         {
+            if (_closingCts.IsCancellationRequested || IsDisposed) return;
             var adb = _settings.ResolveAdbExePath(_appRoot);
             AppendLauncherLog($"[ADB] Scanning devices via {adb} ...", Color.LightSkyBlue);
-            var found = await _emu.DiscoverDevicesAsync(adb, _settings.MuMuManagerPath, _settings.PackageName, m => AppendLauncherLog(m, AtelierPalette.Mist));
+            var found = await _emu.DiscoverDevicesAsync(
+                adb,
+                _settings.MuMuManagerPath,
+                _settings.PackageName,
+                m => AppendLauncherLog(m, AtelierPalette.Mist),
+                _closingCts.Token);
+            if (_closingCts.IsCancellationRequested || IsDisposed) return;
             _devices = found;
 
             _suppressSettingEvents = true;
@@ -409,10 +435,15 @@ public sealed partial class MainForm
 
             if (!string.IsNullOrWhiteSpace(_activeGameSerial))
             {
-                var (stillRunning, _) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName);
+                var (stillRunning, _) = await _emu.IsGameRunningAsync(adb, _activeGameSerial, _settings.PackageName, _closingCts.Token);
                 if (!stillRunning) _activeGameSerial = null;
             }
-            UpdateUiState();
+            if (!_closingCts.IsCancellationRequested && !IsDisposed)
+                UpdateUiState();
+        }
+        catch (OperationCanceledException)
+        {
+            // Launcher is closing; abort scan cleanly.
         }
         catch (Exception ex)
         {

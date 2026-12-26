@@ -124,6 +124,23 @@ public static class AdminAccountEndpoints
                 return Results.BadRequest(new { ok = false, message = ex.Message });
             }
         });
+
+        app.MapPost("/admin/shutdown", (HttpContext httpCtx, IHostApplicationLifetime lifetime) =>
+        {
+            var remoteIp = httpCtx.Connection.RemoteIpAddress;
+            if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp))
+            {
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
+
+            ctx.Log("\n[ADMIN] Graceful shutdown requested via /admin/shutdown.");
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(50).ConfigureAwait(false);
+                lifetime.StopApplication();
+            });
+            return Results.Json(new { ok = true, message = "Shutting down..." });
+        });
     }
 
     private sealed record AdminCreateAccountRequest(string? Label, string? Name, bool? SetActive);

@@ -1475,3 +1475,33 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - Perf: `hero-idle avgPaintMs=10.46–11.74` (ổn định dưới budget `32ms`), `drawer-open=4.30 ms/f`, `popover-close=4.68 ms/f`.
   - Visual check `ui_new_04/05`: `Settings` vừa khít **`0` scrollbar**, mặc định `日本語 (Japanese)` giữ nguyên.
 - Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*
+
+## 46. Vá Dọn Tiến Trình Nền `adb.exe`, Win32 Job Object & Graceful `/admin/shutdown` (Giữ `v1.0.0`, 2026-12-26)
+
+### 1. Nguyên nhân gốc & 4 mục vá đã triển khai
+- **Nguyên nhân:** Sau khi người dùng đóng Launcher trên máy khác và xóa thư mục cũ, `tools\adb\adb.exe` (`fork-server server`) vẫn chạy ngầm và khóa thư mục do `OnFormClosing` không dọn ADB daemon nội bộ và chỉ chạy cleanup khi `_serverProcess`/`_fridaProcess` đang chạy. Ngoài ra, nếu Launcher bị End Task/crash thì `AOOfflineServer.exe` có nguy cơ mồ côi và `Kill()` thẳng bỏ qua SQLite `wal_checkpoint(TRUNCATE)`.
+- **Mục 1 — Dọn `adb.exe` nội bộ đích danh theo đường dẫn:** `src/AOOfflineServer.Launcher/Services/UniversalEmulatorService.cs` thêm constructor nhận `appRoot`, `FindBundledAdbProcessIds`, `HasRunningBundledAdb`, `StopBundledAdbDaemonAsync` (`kill-server` + fallback `Kill()` chỉ cho tiến trình nằm trong `_appRoot`, tuyệt đối không đụng `adb.exe` ngoài của MuMu/Android Studio).
+- **Mục 2 — Hủy sạch tác vụ nền khi đóng Form (`_closingCts`):** `MainForm.cs`, `MainForm.StateSync.cs`, `MainForm.ServerAndEmulator.cs` truyền `_closingCts.Token` vào `RunBackgroundScanAsync()` & `PollActiveGameAliveAsync()`, đợi ngắn `_activeScanTask` rồi chạy `StopAllProcessesAsync(stopGameOnAdb: false, stopBundledAdb: true)` kể cả khi chưa từng bật Server.
+- **Mục 3 — Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`):** Tạo `src/AOOfflineServer.Launcher/Services/ChildProcessGuard.cs`, tích hợp vào `ManagedProcess.Start()` (`AOOfflineServer.exe`, `FridaHook`) và `ManagedProcess.RunOneShotAsync(..., attachToJob: true)` cho riêng `adb.exe` nội bộ (default `false` để không ảnh hưởng `MuMuManager.exe launch`). Không gắn Launcher vào job nên `--wait-restart` và `apply_launcher_update.cmd` không bị ảnh hưởng.
+- **Mục 4 — Graceful Server Shutdown (`POST /admin/shutdown`):** Thêm `POST /admin/shutdown` trong `src/AOOfflineServer/Endpoints/AdminAccountEndpoints.cs` (giới hạn loopback, trả `403` cho remote IP), `RequestServerShutdownAsync` trong `MuMuAdbService.cs`, và `StopServerCoreAsync()` chờ Server thoát êm tối đa `2.5s` (cho `ApplicationStopping` chạy `PRAGMA wal_checkpoint(TRUNCATE)`) trước khi fallback `Kill(entireProcessTree: true)`.
+
+### 2. Kiểm chứng & Artifacts Release `v1.0.0`
+- **SmokeTest `20I` mới** (`tests/AOOfflineServer.SmokeTest/Suites/Suite20_ArchitectureAndWalAudit.cs`): dùng `appShutdown.RunAsync()` xác minh `POST /admin/shutdown` trả `200`, dừng host `<5s`, `walLen=0`.
+- `dotnet build AOOfflineServer.sln --no-restore` → **`0 Warning(s), 0 Error(s)`**.
+- `AOOfflineServer.SmokeTest` → **`PASS=205, FAIL=0 (62.83s)`**, `CatchAllCount=0`.
+- `python scripts/build_release.py --version 1.0.0 --skip-apk --skip-bundles` → **`[AUDIT] Cleanliness PASS`** (`489` files, `0` `.idsig`, `0` junk):
+  - `dist/AOOfflineServer_Win64_v1.0.zip`: `293,872,644 B` (`280.26 MB`), `SHA-256 = ACE394A5C7D706C7FE0BB9F5D5BBB591A4A7998567910388C74D99E5E1BD7C87`.
+  - `release_baselines/base_snapshot_v1.0.0.json.gz`: `627,650 B` (`10,513` files), `SHA-256 = 3979E9DEA25A9F9467517D8072E30BF8262F99E1DA90A6FBB2E901B2353ADE23`.
+  - *(Không đổi)* `AO_EN_v3.15.3_Offline.apk` (`87E3CC61...`), `AO_JP_v3.15.3_Offline.apk` (`048FDC25...`), `dist/AOBundle.zip` (`2,929,398,373 B`, `1C8F5BCEDFDA3E285DEAD6D4C3E1243A7AF4CF535B417063DFDF08E2CAD8B095`).
+- `python scripts/test_hybrid_updater.py` → **exit `0`, ALL CASES PASS**.
+- **Live Release process & folder-delete test** (2 bản sao `%TEMP%` cô lập, `ANDROID_ADB_SERVER_PORT=5049` để không chạm MuMu `adb.exe` PID `20924` trên cổng `5037`):
+  - Release `POST /admin/shutdown` (cổng `18281`/`18282`): thoát êm, **`walLen=0`**.
+  - **Test A (`WM_CLOSE` với `adb -L tcp:5049 fork-server server` PID `17524`):** `exitedA=True`, **`leftoverCount=0`**, xóa thư mục ngay lập tức (`exists=False`).
+  - **Test B (`Stop-Process -Force` với `adb -L tcp:5049 fork-server server` PID `6420`):** Win32 Job Object tự giết daemon, **`leftoverCount=0`**, xóa thư mục ngay lập tức (`exists=False`).
+  - **MuMu `adb.exe` ngoài (PID `20924`):** `alive=True` trước và sau test.
+- Release `--capture-ui` (`ui_showcase_v100_cleanup/`): kiểm tra trực quan `ui_new_01_main.png` sạch đẹp, `0` vạch đen, `hero-idle avg=15.87 ms/f`, `popover-close=9.93 ms/f`, `drawer-open=8.47 ms/f`.
+- Dev DB `ao_private.db` giữ nguyên (`606,208 B`, `SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`). *(Chưa `git commit`/`git push`.)*
+
+### 3. Lỗi nhỏ trong quá trình test & xử lý
+- `Suite20` `20I` lần đầu dùng `StartAsync()` + chờ `ApplicationStopped` nên timeout `5s` (vì `StartAsync()` không tự chạy vòng `StopAsync()` như `RunAsync()`). Chuyển `20I` sang `appShutdown.RunAsync()` đúng đường chạy thật của `Program.cs` → PASS ngay (`walLen=0`).
+- Script test cô lập lần đầu dùng tiêu đề hộp thoại `"Import Bundle Data"` chưa khớp chuỗi đã localize (`"Import Data Bundle Pack"`), và kiểm tra `/health` `$r.ok` thay vì HTTP `200` → sửa khớp thực tế và kiểm chứng trọn vẹn cả `fork-server server` live.

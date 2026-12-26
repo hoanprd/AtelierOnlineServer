@@ -293,6 +293,52 @@ internal static partial class Program
             {
                 await appAdv.StopAsync();
             }
+
+            // 20I: Graceful POST /admin/shutdown stops app cleanly and truncates SQLite WAL
+            var shutdownDbPath = Path.Combine(tempRoot, "shutdown_test.db");
+            var (appShutdown, ctxShutdown) = AoServerApp.Build(
+                [],
+                configOverrides: new Dictionary<string, string?>
+                {
+                    ["AOServer:DatabasePath"] = shutdownDbPath,
+                    ["AOServer:AutoReloadConfig"] = "false",
+                    ["AOServer:VerboseLogging"] = "false",
+                    ["Logging:LogLevel:Default"] = "Error"
+                },
+                listenUrlOverride: "http://127.0.0.1:0",
+                skipAssetStoreInit: true);
+            var startedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stoppedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var startedReg = appShutdown.Lifetime.ApplicationStarted.Register(() => startedTcs.TrySetResult());
+            using var stoppedReg = appShutdown.Lifetime.ApplicationStopped.Register(() => stoppedTcs.TrySetResult());
+            var runTask = appShutdown.RunAsync();
+            using (var startCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                await startedTcs.Task.WaitAsync(startCts.Token);
+            }
+            var shutdownUrl = appShutdown.Urls.First().TrimEnd('/');
+            var shutAcc = ctxShutdown.Db.CreateAccount("ShutdownTest", "ShutHero", setActive: true);
+            ctxShutdown.Db.SaveStateJson(shutAcc.Id, "{\"ProfileComment\":\"WalWritten\"}");
+
+            using (var httpShut = new HttpClient { Timeout = TimeSpan.FromSeconds(5) })
+            {
+                using var content = new StringContent("{}", Encoding.UTF8, "application/json");
+                using var resp = await httpShut.PostAsync($"{shutdownUrl}/admin/shutdown", content);
+                var body = await resp.Content.ReadAsStringAsync();
+
+                using var waitCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await runTask.WaitAsync(waitCts.Token);
+                await stoppedTcs.Task.WaitAsync(waitCts.Token);
+
+                var walFile = shutdownDbPath + "-wal";
+                var walLen = File.Exists(walFile) ? new FileInfo(walFile).Length : 0;
+
+                Check("20I Graceful POST /admin/shutdown stops host within 5s & truncates SQLite WAL",
+                    resp.IsSuccessStatusCode
+                    && body.Contains("\"ok\":true", StringComparison.OrdinalIgnoreCase)
+                    && walLen == 0,
+                    $"status={(int)resp.StatusCode}, body='{body}', walLen={walLen}");
+            }
         }
         finally
         {

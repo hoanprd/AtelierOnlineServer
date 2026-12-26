@@ -247,12 +247,12 @@ public sealed partial class MainForm
         try
         {
             var serial = _activeGameSerial;
-            if (string.IsNullOrWhiteSpace(serial) || IsDisposed) return;
+            if (string.IsNullOrWhiteSpace(serial) || IsDisposed || _closingCts.IsCancellationRequested) return;
             var adb = _settings.ResolveAdbExePath(_appRoot);
             if (!File.Exists(adb)) return;
             var pkg = _settings.PackageName;
-            var (running, _) = await _emu.IsGameRunningAsync(adb, serial, pkg).ConfigureAwait(false);
-            if (!running && !IsDisposed)
+            var (running, _) = await _emu.IsGameRunningAsync(adb, serial, pkg, _closingCts.Token).ConfigureAwait(false);
+            if (!running && !IsDisposed && !_closingCts.IsCancellationRequested)
             {
                 SafeUi(() =>
                 {
@@ -264,6 +264,10 @@ public sealed partial class MainForm
                     }
                 });
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // Launcher is closing; ignore cancelled ADB poll.
         }
         catch (Exception ex)
         {

@@ -280,6 +280,22 @@ public sealed class MuMuAdbService
         }
     }
 
+    public async Task<bool> RequestServerShutdownAsync(int port, CancellationToken ct = default)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(1200);
+            using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+            using var resp = await _http.PostAsync($"http://127.0.0.1:{port}/admin/shutdown", content, cts.Token).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public async Task<(bool Ok, string Detail)> ReloadServerConfigAsync(int port, CancellationToken ct = default)
     {
         try

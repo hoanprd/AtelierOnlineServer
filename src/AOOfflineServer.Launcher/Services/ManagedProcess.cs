@@ -112,6 +112,7 @@ public sealed class ManagedProcess : IDisposable
             throw new InvalidOperationException($"Failed to start process '{name}' ({fileName}).");
         }
 
+        ChildProcessGuard.Attach(proc);
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
         return wrapper;
@@ -129,6 +130,29 @@ public sealed class ManagedProcess : IDisposable
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[ManagedProcess] " + ex.Message); }
 
         Exited?.Invoke(code);
+    }
+
+    public async Task<bool> WaitForExitAsync(int timeoutMs)
+    {
+        if (!IsRunning) return true;
+        try
+        {
+            using var cts = new CancellationTokenSource(timeoutMs);
+            await _process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            return !IsRunning;
+        }
+        catch (OperationCanceledException)
+        {
+            return !IsRunning;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
+        catch
+        {
+            return !IsRunning;
+        }
     }
 
     public async Task StopAsync(int waitTimeoutMs = 5000)
@@ -176,7 +200,8 @@ public sealed class ManagedProcess : IDisposable
         string arguments,
         string? workingDirectory = null,
         int timeoutMs = 30000,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool attachToJob = false)
     {
         var psi = new ProcessStartInfo
         {
@@ -214,6 +239,11 @@ public sealed class ManagedProcess : IDisposable
         if (!proc.Start())
         {
             return (-1, string.Empty, $"Failed to start {fileName}");
+        }
+
+        if (attachToJob)
+        {
+            ChildProcessGuard.Attach(proc);
         }
 
         proc.BeginOutputReadLine();
