@@ -67,7 +67,13 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
      - AssetBundles: `python scripts\build_tutorial_bundles.py --only <group>` và `python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known`.
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
-     - Nếu ủy quyền kiểm thử cho subagent/worker, dùng `Gemini 4 Hydrogen (Low)` theo Global Rule §3.
+     - Nếu ủy quyền kiểm thử/nghiệm thu qua **PRD Studio**, dùng `prd-tester` (**Gemini Helium** khớp effort khung chat, chỉ đọc + chạy test) và `prd-qa-og` (**Gemini Neon** khớp effort khung chat, chỉ đọc + đối chiếu OG) theo rule plugin `prd-studio`.
+   - **5 Cổng Chất Lượng Bắt Buộc (rút kinh nghiệm §17–§46):**
+     1. *Pre-Code OG & NGUI Buffer:* Kiểm caller (`null` vs `[]`), giới hạn ô `UILabel` (`Menu_Title` 12 ô), URL cache không query (`?lang=`) và quirk APK trước khi sửa.
+     2. *Composite-Key & Sibling-Branch Audit:* Cấm map theo `row_idx`/blind ID khi có khóa ghép hoặc ID âm; sửa 1 nhánh phải rà đủ mọi nhánh cùng họ (Field ↔ Dungeon, Spot ↔ Gimmick, `build_release.py` ↔ `build_patch.py`, JP ↔ EN).
+     3. *Relaunch #2 & Cache Persistence:* Thay đổi chạm APK/Title/`PlayerPrefs`/Banner/Bundle bắt buộc test cả lần mở thứ 2 giữ nguyên cache/prefs.
+     4. *Clean-Machine & Process Lifecycle:* Release Launcher/Server phải copy sang `%TEMP%` sạch → click #1 ăn ngay → không lỗi DPI/seam → `WM_CLOSE` & `Stop-Process -Force` → `0` tiến trình sót (gồm `adb.exe` nội bộ) & xóa thư mục được ngay.
+     5. *Honest Coverage Reporting:* Luôn ghi rõ mục **"Phạm vi chưa kiểm / Giới hạn test"** trong báo cáo bàn giao nếu còn mảng chưa chạy thực tế.
    - **Kiểm thử Chéo Tính năng Liên quan (Mandatory Adjacent / Cross-Feature Verification):** Sau mỗi tính năng mới hoặc bản vá lỗi, **bắt buộc** kiểm tra không chỉ tính năng chính mà cả **toàn bộ các tính năng liên quan/lân cận** chịu tác động (ví dụ: Shop/Hộp quà/Túi đồ-Container/Bảng Nhiệm vụ/Tân thủ/Chuyển cảnh Học viện ↔ Field ↔ Làng ↔ Dungeon/Âm thanh-Voice) ở **cả Tầng 1 (`SmokeTest`) lẫn Tầng 2 (MuMu Live E2E)** trước khi báo cáo hoàn tất.
 7. **An toàn môi trường & Git:** Không xóa/sửa kho `Caches` PC (`3,946` file) và **kho EN OBB (`com.boltrend.atelieren-1.0.0.6`, `33,427` file)**, không làm mất save active của user mà chưa backup; không `git add` file cục bộ/tự sinh (`appsettings.Local.json`, `config/compiled/`, `launcher_settings.json`, `*.db`); không `git commit` / `git push` trừ khi user yêu cầu.
 8. **Kiểm toán Tác động Chéo & Chống Thoái lui Hệ thống (Mandatory Cross-System Regression Audit):**
@@ -83,3 +89,18 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
      1. **`[Xác minh OG]`**: Các dữ liệu/logic đọc trực tiếp từ `exportAOJP.c`, `dump.cs`, `master/*.json`, `SpawnList`, `version.dat`, hoặc video/tư liệu OG xác thực (ghi rõ nguồn).
      2. **`[Thiếu Data OG / Server-Only]`**: Các phần chỉ tồn tại trên server gốc đã đóng hoặc không có trong bộ unpack; trình bày rõ **thiếu gì**, **bằng chứng liên quan đang có**, **2–3 phương án đề xuất** (ưu tiên tham số hóa qua CSV `config/table/*.csv`), và **chờ người dùng chốt** trước khi code.
    - **Xác minh Quirk APK gốc trước khi vá:** Khi người dùng báo một hiện tượng bất thường trên client (UI màu chữ, điều kiện giới tính, nhãn `未開放`...), phải kiểm tra `exportAOJP.c` & `master/*.json` trước. Nếu là hành vi/bug có sẵn của APK gốc, báo cáo bằng chứng cụ thể và hỏi người dùng muốn giữ chuẩn OG hay can thiệp patch thay vì tự ý sửa/hook.
+
+---
+
+## 5. Bản đồ Phân công PRD Studio cho `AOPrivateServer`
+Kích hoạt qua plugin global **`PRD Studio`** (`/prd-studio`, tự động nhắc qua hook `SessionStart`). **Main Agent = PM**; cấm tạo thêm subagent ngoài 6 vai trò cố định dưới đây:
+
+| Vai trò (`TypeName`) | Phạm vi sở hữu file trong `AOPrivateServer` |
+|---|---|
+| **PM (Main Agent)** | Giao tiếp user, `HANDOFF.md`, `docs/feature_roadmap.md`, `docs/session_report.md`, điều phối & chốt `[Thiếu Data OG]` |
+| `prd-dev-server` | `src/AOOfflineServer/`, `src/AOOfflineServer.Core/`, `config/table/*.csv`, `config/master_override/*.csv`, `src/AOOfflineServer.Launcher/{Services,Models,Program.cs}`, `scripts/{build_release,build_patch,sync_master_csv}.py`, `tests/` |
+| `prd-dev-client` | Phân tích `exportAOJP.c` / `dump.cs` / `AO/Assets/Scripts`, `hooks/ao_frida_hook.js`, `scripts/build_patched_apk.py`, `localization/Localization.csv`, `scripts/build_localization.py`, `src/AOOfflineServer.Launcher/{MainForm*.cs,Controls/,*Dialog.cs}` |
+| `prd-artist` | `Game/UI/*`, `UI_Field_Title`, `Banner/*`, `Icon/*`, `townmap_map_*` nhãn/layout, `src/AOOfflineServer.Launcher/{Theme/,Assets/,Controls/AtelierHeroCanvas.cs}` *(ngủ 0 tốn token khi không đụng UI/art)* |
+| `prd-fx-sfx` | `Effect/Particle`, `fx_aura_*`, `Sound/Vo/ADV/*`, `BGM`, `SE`, nhóm `fx`/`voice`/`bgm` trong `scripts/build_tutorial_bundles.py` *(ngủ 0 tốn token khi không đụng VFX/audio)* |
+| `prd-tester` *(read-only)* | Chạy `dotnet build`, `SmokeTest`, `verify_bundle.py`, `build_localization.py --verify`, `test_hybrid_updater.py`, `ao_e2e.py`, Relaunch #2, Clean-Machine release & folder-delete test |
+| `prd-qa-og` *(read-only)* | Chạy `re_lookup.py`, kiểm 5+3 nguồn JP/EN OBB, xuất Spec Contract (`Neon`), kiểm Quirk APK & duyệt ảnh/log chuẩn OG |

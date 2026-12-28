@@ -750,17 +750,38 @@ public sealed class AlchemyAndShopService
         var itemMasters = _master.GetItemMasterLookup().ByDf;
 
         var weaponDf = g.DefaultHeroWeaponDf;
-        if (master?.WeaponGens is { Length: > 0 } wgens && !wgens.Contains(0))
+        var weaponQty = 20;
+        var w2Row = snap.CharaStarterWeapons.FirstOrDefault(r => r.CharaDf == charaDf && r.WeaponDf > 0);
+        if (w2Row is not null)
         {
-            var matched = itemMasters.Values
-                .Where(it => it.Categ == (int)AoItemCategory.WeaponRight && wgens.Contains(it.Gen))
-                .OrderBy(it => it.Df)
-                .FirstOrDefault();
-            if (matched is not null) weaponDf = matched.Df;
+            weaponDf = w2Row.WeaponDf;
+            weaponQty = Math.Max(1, w2Row.InitQty);
+        }
+        else if (master?.WeaponGens is { Length: > 0 } wgens && !wgens.Contains(0))
+        {
+            CharaStarterWeaponRow? w1Row = null;
+            foreach (var gen in wgens)
+            {
+                w1Row = snap.CharaStarterWeapons.FirstOrDefault(r => r.CharaDf == 0 && r.WeaponGen == gen && r.WeaponDf > 0);
+                if (w1Row is not null) break;
+            }
+            if (w1Row is not null)
+            {
+                weaponDf = w1Row.WeaponDf;
+                weaponQty = Math.Max(1, w1Row.InitQty);
+            }
+            else
+            {
+                var matched = itemMasters.Values
+                    .Where(it => it.Categ == (int)AoItemCategory.WeaponRight && wgens.Contains(it.Gen) && it.Df != 20050001)
+                    .OrderBy(it => it.Df)
+                    .FirstOrDefault();
+                if (matched is not null) weaponDf = matched.Df;
+            }
         }
 
         var equList = new List<InventoryInfoData>();
-        var wrItem = _store.CreateInventoryItem(++s.NextItemId, weaponDf, (int)AoItemCategory.WeaponRight, qty: 20, plc: (int)AoInventoryPlace.Equipped, ec: charaDf);
+        var wrItem = _store.CreateInventoryItem(++s.NextItemId, weaponDf, (int)AoItemCategory.WeaponRight, qty: Math.Max(1, weaponQty), plc: (int)AoInventoryPlace.Equipped, ec: charaDf);
         equList.Add(wrItem);
         var bdItem = _store.CreateInventoryItem(++s.NextItemId, g.DefaultHeroBodyDf, (int)AoItemCategory.Body, qty: 20, plc: (int)AoInventoryPlace.Equipped, ec: charaDf);
         equList.Add(bdItem);
@@ -1202,7 +1223,7 @@ public sealed class AlchemyAndShopService
         };
     }
 
-    public (int Err, List<PopupInfoData>? Pop, ShopBuyData Data, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc)
+    public (int Err, List<PopupInfoData>? Pop, ShopBuyData Data, InventoryListData? InvAdd, InventoryListData FullInv, WealthListData Wealth, AlchemyUserInfoData? Alc, QuestSummaryData? QuestDelta)
         BuyShopComItem(PlayerAccount acc, int shopDf, int sellId)
     {
         var catalog = _store.Config.ShopCatalog;
@@ -1213,7 +1234,7 @@ public sealed class AlchemyAndShopService
             var s = _store.GetOrLoadLocked(acc);
             if (entry is null)
             {
-                return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_SHOP_NOT_FOUND", "対象の商品が見つかりません。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_SHOP_NOT_FOUND", "対象の商品が見つかりません。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null, null);
             }
 
             var jstNow = DateTime.UtcNow.AddHours(9);
@@ -1222,14 +1243,14 @@ public sealed class AlchemyAndShopService
                 var used = GetShopLimitUsedLocked(s, entry, jstNow);
                 if (used >= entry.LimitNum)
                 {
-                    return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_SHOP_LIMIT", "購入上限に達しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                    return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_SHOP_LIMIT", "購入上限に達しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null, null);
                 }
             }
 
             var priceWthDf = (int)entry.PriceWealthDf;
             if (entry.PriceAmount > 0 && PlayerStateStore.GetWealthAmountLocked(s, priceWthDf) < entry.PriceAmount)
             {
-                return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_NO_COLE", "通貨が不足しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null);
+                return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_NO_COLE", "通貨が不足しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null, null);
             }
 
             if (entry.PriceAmount > 0)
@@ -1238,6 +1259,7 @@ public sealed class AlchemyAndShopService
             }
             RecordShopPurchaseLocked(s, entry, jstNow);
 
+            var recipesBefore = s.Recipes.Count;
             var added = new List<InventoryInfoData>();
             var getItems = new List<ShopBuyGetItemData>();
             if (entry.ItemDf > 0)
@@ -1257,10 +1279,22 @@ public sealed class AlchemyAndShopService
                 PlayerStateStore.AddWealthLocked(s, entry.RewardWealthDf, entry.RewardWealthCnt);
             }
 
-            var alcUnlocked = added.Count > 0 && _recipe.UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
+            var changedQuests = new List<QuestDetailData>();
+            var questRewardAdded = new List<InventoryInfoData>();
+            if (entry.ItemDf > 0 && added.Count > 0)
+            {
+                _quest.TryAdvanceGetConditionsLocked(acc, s, entry.ItemDf, added.Count, changedQuests, questRewardAdded);
+            }
+
+            if (added.Count > 0 || questRewardAdded.Count > 0)
+            {
+                _recipe.UnlockRecipesForObtainedItemsLocked(s, added.Concat(questRewardAdded).Select(i => i.DF));
+            }
             _store.SyncInventoryCounts(s.Inventory, s);
             _store.SaveLocked(acc.Id, s);
-            return (0, null, new ShopBuyData { GET = [.. getItems] }, _store.MakeInvAdd([.. added]), s.Inventory, s.Wealth, alcUnlocked ? s.Alchemy : null);
+            var alcChanged = s.Recipes.Count != recipesBefore;
+            var questDelta = changedQuests.Count > 0 ? _store.BuildLocalizedQuestSummary(changedQuests) : null;
+            return (0, null, new ShopBuyData { GET = [.. getItems] }, _store.MakeInvAdd([.. added, .. questRewardAdded]), s.Inventory, s.Wealth, alcChanged ? s.Alchemy : null, questDelta);
         }
     }
 }

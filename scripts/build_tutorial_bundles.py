@@ -3430,6 +3430,84 @@ def build_icon_bundles(
             for prefix, vp, entry in ex.map(run_job, jobs):
                 manifest[vp] = entry
                 counts[prefix] = counts.get(prefix, 0) + 1
+
+    # Forced visual overrides (run AFTER the normal missing-icon loop so they bypass
+    # `if (cache_dir / out_name).exists(): continue` and replace dummy EN/JP icons).
+    # - 20050001 (Common Rod): dummy dark sword in EN OBB / missing in JP -> blue-crystal staff 20050018.
+    tpl_item_bytes = categories[0][1]
+    tpl_item_s_bytes = categories[1][1]
+    force_overrides = [
+        ("Icon/Item/icon_item_20050001", "Icon/Item/icon_item_20050018", "assets/assetbundles/icon/item", tpl_item_bytes),
+        ("Icon/Item_S/icon_item_s_20050001", "Icon/Item_S/icon_item_s_20050018", "assets/assetbundles/icon/item_s", tpl_item_s_bytes),
+    ]
+
+    def _extract_source_rgba(src_vl_path: str) -> tuple[Image.Image | None, str]:
+        if en_obb_assets_dir is not None:
+            en_src = en_obb_assets_dir / Path(f"{src_vl_path}.dat")
+            if en_src.exists():
+                src_env = UnityPy.load(str(en_src))
+                for obj in src_env.objects:
+                    if obj.type.name == "Texture2D":
+                        return obj.read().image.convert("RGBA"), f"EN_OBB:{en_src.name}"
+        cache_src = cache_dir / md5_hex(f"{src_vl_path}.dat")
+        if cache_src.exists():
+            src_env = UnityPy.load(str(cache_src))
+            for obj in src_env.objects:
+                if obj.type.name == "Texture2D":
+                    return obj.read().image.convert("RGBA"), f"JP_CACHE:{cache_src.name}"
+        src_stem_low = src_vl_path.rsplit("/", 1)[-1].lower()
+        png_fallback = png_index.get(src_stem_low)
+        if png_fallback is None and src_stem_low.startswith("icon_item_"):
+            png_fallback = png_index.get("icon_item_s_" + src_stem_low[len("icon_item_"):])
+        if png_fallback is not None:
+            return Image.open(png_fallback).convert("RGBA"), f"PNG:{png_fallback.name}"
+        return None, "missing"
+
+    override_count = 0
+    for target_vl_path, src_vl_path, container_dir, tpl_bytes in force_overrides:
+        if tpl_bytes is None:
+            print(f"  [WARN] Force override skipped (missing template): {target_vl_path}")
+            continue
+        img, src_label = _extract_source_rgba(src_vl_path)
+        if img is None:
+            print(f"  [WARN] Force override skipped (source not found): {target_vl_path} <- {src_vl_path}")
+            continue
+
+        rel_dat = f"{target_vl_path}.dat"
+        out_name = md5_hex(rel_dat)
+        lower_dat = rel_dat.lower()
+        target_stem = target_vl_path.rsplit("/", 1)[-1]
+        asset_container = f"{container_dir}/{target_stem.lower()}.png"
+
+        env = UnityPy.load(tpl_bytes)
+        for obj in env.objects:
+            if obj.type.name == "Texture2D":
+                d = obj.read()
+                d.m_Name = target_stem
+                d.image = img
+                d.save()
+            elif obj.type.name == "AssetBundle":
+                tree = obj.read_typetree()
+                tree["m_Name"] = lower_dat
+                tree["m_AssetBundleName"] = lower_dat
+                tree["m_Container"] = [[asset_container, pair[1]] for pair in tree["m_Container"]]
+                obj.save_typetree(tree)
+
+        rename_single_cab(env, lower_dat)
+        out_bytes = env.file.save(packer="lz4")
+        (out_dir / out_name).write_bytes(out_bytes)
+        manifest[target_vl_path] = {
+            "md5File": out_name,
+            "contentHash": md5_hex(out_bytes),
+            "size": len(out_bytes),
+            "timing": 0,
+            "required": 0,
+        }
+        override_count += 1
+        print(f"  [OVERRIDE] {target_vl_path} <- {src_vl_path} ({src_label}, {img.size[0]}x{img.size[1]}, {len(out_bytes)} B, md5={out_name})")
+
+    if override_count:
+        counts["force_overrides"] = override_count
     return counts
 
 

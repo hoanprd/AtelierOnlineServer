@@ -2,9 +2,12 @@
 """
 Antigravity Workspace Lifecycle Hook for AOPrivateServer.
 
-1) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
+1) session-start: Reminds the main agent once per new conversation to operate as
+   PRD Studio PM (reusing the 6 fixed prd-* agents with Neon Plan/OG + Helium Execution
+   effort-matching) and sync HANDOFF.md.
+2) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
    automatically to the relevant .agents/skills/<skill>/SKILL.md files based on task context.
-2) pre-tool: Fail-safe safety guard blocking destructive shell operations against
+3) pre-tool: Fail-safe safety guard blocking destructive shell operations against
    jp.nhnpa.SJAO/files/Caches (3,946 read-only JP cache files) and
    com.boltrend.atelieren-1.0.0.6 (33,427 read-only EN OBB archive files).
 
@@ -39,7 +42,8 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|en\s*obb|boltrend|"
             r"town\s*map|village|làng|lang|hầm ngục|ham nguc|thế giới gương|the gioi guong|"
             r"鏡界|hard\s*mode|login\s*bonus|fairy\s*pick|restore|hoàn nguyên|hoan nguyen|"
-            r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ)",
+            r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ|"
+            r"localization|dịch|dich|apk|relaunch)",
             re.IGNORECASE,
         ),
     ),
@@ -53,7 +57,9 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"csv|config|enum|globalconfig|migrate|migration|cường hóa|cuong hoa|điều chế|dieu che|"
             r"passive|trait|daily|treasure|túi đồ|kho đồ|"
             r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|shop|gacha|login\s*bonus|"
-            r"fairy\s*pick|restore|village|townmap|dungeon|鏡界|hard\s*mode|advent|ranking|revive|profile)",
+            r"fairy\s*pick|restore|village|townmap|dungeon|鏡界|hard\s*mode|advent|ranking|revive|profile|"
+            r"launcher|winforms|localization|dịch|dich|release|build_patch|update|apk|adb|"
+            r"job\s*object|shutdown|clean-machine)",
             re.IGNORECASE,
         ),
     ),
@@ -74,7 +80,7 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"(mumu|gia lap|giả lập|emulator|frida|adb|logcat|e2e|ao_e2e|checkpoint|"
             r"screencap|screenshot|live\s*test|kiem thu|kiểm thử|test\s*thuc te|test\s*thực tế|"
-            r"nghiệm thu|nghiem thu|video|cap\s*anh)",
+            r"nghiệm thu|nghiem thu|video|cap\s*anh|relaunch|clean-machine|launcher)",
             re.IGNORECASE,
         ),
     ),
@@ -95,6 +101,28 @@ ROADMAP_RE = re.compile(
 )
 
 ROADMAP_PATH = str(Path(__file__).resolve().parent.parent.parent / "docs" / "feature_roadmap.md")
+HANDOFF_PATH = str(Path(__file__).resolve().parent.parent.parent / "HANDOFF.md")
+
+
+def handle_session_start() -> dict:
+    msg = (
+        "[PRD Studio Auto-Activate] Operating in AOPrivateServer with global plugin PRD Studio "
+        "(~/.gemini/config/plugins/prd-studio/skills/prd-studio/SKILL.md). "
+        "Main Agent = PM; reuse ONLY the 6 fixed prd-* agents via send_message "
+        "(prd-qa-og = Gemini Neon matching chat effort; prd-dev-server, prd-dev-client, "
+        "prd-artist, prd-fx-sfx, prd-tester = Gemini Helium matching chat effort; "
+        "prd-tester & prd-qa-og are read-only). "
+        f"Sync {HANDOFF_PATH} before starting work."
+    )
+    return {
+        "injectSteps": [
+            {
+                "systemMessage": {
+                    "systemMessage": msg,
+                }
+            }
+        ]
+    }
 
 
 def handle_pre_invocation(payload: dict) -> dict:
@@ -177,7 +205,9 @@ def main() -> int:
         return 0
 
     try:
-        if mode == "pre-invocation":
+        if mode == "session-start":
+            out = handle_session_start()
+        elif mode == "pre-invocation":
             out = handle_pre_invocation(payload)
         elif mode == "pre-tool":
             out = handle_pre_tool(payload)

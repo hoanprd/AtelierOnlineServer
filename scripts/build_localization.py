@@ -1971,10 +1971,20 @@ def cmd_verify(args: argparse.Namespace) -> None:
             ("MST_degree_2006_NAME", "Chapter 6 Key"),
             ("MST_fieldName_34_strAreaName", "Ribrum Rd.1"),
             ("SRV_DAILY_1_0_NAME", "All Daily Tasks"),
+            ("APK_SL_7606", " (Obtain)"),
+            ("APK_SL_7601", " (Deliver)"),
+            ("APK_LBL_1ff22524ec255574a943f62969a72c3c_903", "Obtain"),
+            ("APK_LBL_sharedassets0.assets_23456", "Obtain"),
+            ("APK_LBL_37a36f8dc7c99f04aa4ef71ac86e12a4_651", "Power"),
+            ("APK_LBL_sharedassets0.assets_19606", "Power"),
+            ("APK_LBL_sharedassets0.assets_19790", "Power"),
+            ("APK_LBL_sharedassets0.assets_25922", "Power"),
+            ("APK_LBL_sharedassets0.assets_26324", "Power"),
+            ("APK_LBL_sharedassets0.assets_29165", "Power"),
         ]:
             if row_en.get(gk) != expected:
                 errors.append(f"Regression guard failed: {gk}={row_en.get(gk)!r} (expected {expected!r})")
-        print("[VERIFY] Regression guards OK (Boy/Clear Cache/Notice/Tickets///Warp/Alc/Enhance/Cultivate/Ch6Key/Ribrum/Daily)")
+        print("[VERIFY] Regression guards OK (Boy/Clear Cache/Notice/Tickets///Warp/Alc/Enhance/Cultivate/Ch6Key/Ribrum/Daily/Obtain/Deliver/Power)")
 
         # Invariant 10: Master/Tips/tips LOADING_LIST (39) & BATTLE_LIST (3) both 0 CJK
         tips_entry = man["entries"].get("Master/Tips/tips")

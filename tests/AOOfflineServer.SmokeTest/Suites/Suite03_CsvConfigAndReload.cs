@@ -28,7 +28,9 @@ internal static partial class Program
         var snap = store.Current;
         Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
             enumTable.Rows.Count >= 100
-            && snap.LoadedTableCount == 48
+            && snap.LoadedTableCount == 49
+            && snap.CharaStarterWeapons.Count == 33
+            && !snap.Global.RetroactiveGetQuestCheck
             && snap.DungeonAnchorAliases.Count == 17
             && snap.QuestBonusRewards.Count == 2
             && snap.QuestOverrides.Count == 6

@@ -177,6 +177,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
         var starterWealth = LoadStarterWealth(TablePath("StarterWealth.csv"), ref tables);
         var starterRecipes = LoadStarterRecipes(TablePath("StarterRecipe.csv"), ref tables);
         var companions = LoadCompanions(TablePath("CompanionJoin.csv"), ref tables);
+        var charaStarterWeapons = LoadCharaStarterWeapons(TablePath("CharaStarterWeapon.csv"), ref tables);
         var quests = LoadQuests(TablePath("QuestConfig.csv"), ref tables);
         var presents = LoadPresents(TablePath("PresentTemplate.csv"), ref tables);
         var shopCats = LoadShopCategories(TablePath("ShopCategory.csv"), ref tables);
@@ -236,6 +237,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             StarterWealth = starterWealth,
             StarterRecipes = starterRecipes,
             CompanionJoins = companions,
+            CharaStarterWeapons = charaStarterWeapons,
             Quests = quests,
             Presents = presents,
             ShopCategories = shopCats,
@@ -300,6 +302,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
                 StarterWealth = snapshot.StarterWealth,
                 StarterRecipes = snapshot.StarterRecipes,
                 CompanionJoins = snapshot.CompanionJoins,
+                CharaStarterWeapons = snapshot.CharaStarterWeapons,
                 Quests = snapshot.Quests,
                 Presents = snapshot.Presents,
                 ShopCategories = snapshot.ShopCategories,
@@ -441,6 +444,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             ContainerExpandMaxCount = Int("ContainerExpandMaxCount", d.ContainerExpandMaxCount),
             ContainerAutoMoveMinChapter = Int("ContainerAutoMoveMinChapter", d.ContainerAutoMoveMinChapter),
             AllowDeliverFromContainerAtHome = Bool("AllowDeliverFromContainerAtHome", d.AllowDeliverFromContainerAtHome),
+            RetroactiveGetQuestCheck = Bool("RetroactiveGetQuestCheck", d.RetroactiveGetQuestCheck),
             ManualItemSlotLimit = Int("ManualItemSlotLimit", d.ManualItemSlotLimit),
             EquipFavMax = Int("EquipFavMax", d.EquipFavMax),
             SubEquipBaseSlots = Int("SubEquipBaseSlots", d.SubEquipBaseSlots),
@@ -700,6 +704,22 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             r.GetInt("RecipeDF"),
             r.GetInt("VisibilityLv", 1),
             r.GetBool("UnlockOnStart"))).ToList();
+    }
+
+    private static List<CharaStarterWeaponRow> LoadCharaStarterWeapons(string path, ref int tableCount)
+    {
+        if (!File.Exists(path)) return [];
+        var tbl = CsvTableReader.ReadTable(path);
+        tableCount++;
+        return tbl.Rows
+            .Select(r => new CharaStarterWeaponRow(
+                CharaDf: r.GetInt("CharaDF", 0),
+                WeaponGen: r.GetInt("WeaponGen", 0),
+                WeaponDf: r.GetInt("WeaponDF", 0),
+                InitQty: Math.Max(1, r.GetInt("InitQty", 20)),
+                Note: r.HasColumn("Note") ? r.GetString("Note") : string.Empty))
+            .Where(x => x.WeaponDf > 0)
+            .ToList();
     }
 
     private static Dictionary<int, CompanionJoinRow> LoadCompanions(string path, ref int tableCount)

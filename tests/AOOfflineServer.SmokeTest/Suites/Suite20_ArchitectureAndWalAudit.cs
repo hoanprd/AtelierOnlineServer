@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using AOOfflineServer.Config;
 using AOOfflineServer.Core.Storage;
 using AOOfflineServer.Game;
@@ -338,6 +339,227 @@ internal static partial class Program
                     && body.Contains("\"ok\":true", StringComparison.OrdinalIgnoreCase)
                     && walLen == 0,
                     $"status={(int)resp.StatusCode}, body='{body}', walLen={walLen}");
+            }
+
+            // 20J: CharaStarterWeapon.csv W2 signature 1★ & W1 fallback via real Gacha recruitment + all 39 non-Hero playable charas sweep
+            var cfg20jDir = Path.Combine(tempRoot, "cfg_20j");
+            CopyDirectoryRecursive(Path.Combine(srcCfgDir, "table"), Path.Combine(cfg20jDir, "table"));
+            var db20j = Path.Combine(tempRoot, "suite20j.db");
+            var (app20j, ctx20j) = AoServerApp.Build(
+                [],
+                configOverrides: new Dictionary<string, string?>
+                {
+                    ["AOServer:DatabasePath"] = db20j,
+                    ["AOServer:ConfigDir"] = cfg20jDir,
+                    ["AOServer:AutoReloadConfig"] = "false",
+                    ["AOServer:VerboseLogging"] = "false",
+                    ["Logging:LogLevel:Default"] = "Error"
+                },
+                listenUrlOverride: "http://127.0.0.1:0",
+                skipAssetStoreInit: true);
+            await app20j.StartAsync();
+            try
+            {
+                var snap20j = ctx20j.ConfigStore.Current;
+                var acc20j = ctx20j.Db.CreateAccount("StarterWpnTest", "Hero20J", setActive: true);
+                ctx20j.Db.MarkTutorialFinished(acc20j.Id, 44);
+                var gachaPoolPath = Path.Combine(cfg20jDir, "table", "GachaPool.csv");
+                var poolHeader = File.ReadAllLines(gachaPoolPath, Encoding.UTF8).Take(2).ToArray();
+                var expectedPulls = new (int CharaDf, int WeaponDf)[]
+                {
+                    (5011, 20055011), // Wilbell (W2)
+                    (5008, 20035008), // Mimi (W2)
+                    (1003, 20051003), // Marjoram (W2)
+                    (5015, 20055015), // Ryza (W2)
+                    (1019, 20041019), // Catnip (W2)
+                    (5016, 20030026), // Amaryllis (W1 Lance)
+                    (5017, 20010023), // Verbena (W1 Sword)
+                    (1002, 20090001), // Bergamot (W1 Mace)
+                };
+                var pullErrors = new List<string>();
+                // Materialize initial state then seed ample Cole for 8 single pulls
+                _ = ctx20j.StateSvc.GetWealth(acc20j);
+                var st20j = JsonSerializer.Deserialize<PlayerGameState>(ctx20j.Db.GetStateJson(acc20j.Id))!;
+                st20j.Wealth.LIST ??= [];
+                var cole20j = st20j.Wealth.LIST.FirstOrDefault(w => w.DF == (int)AoWealthType.Cole);
+                if (cole20j is null)
+                {
+                    cole20j = new WealthInfoData { DF = (int)AoWealthType.Cole, CHG = new WealthCompensationData() };
+                    st20j.Wealth.LIST.Add(cole20j);
+                }
+                cole20j.CHG ??= new WealthCompensationData();
+                cole20j.CHG.GVN += 10000;
+                ctx20j.Db.SaveStateJson(acc20j.Id, JsonSerializer.Serialize(st20j));
+                ctx20j.StateSvc.EvictPlayerState(acc20j.Id);
+
+                foreach (var (charaDf, expWpn) in expectedPulls)
+                {
+                    var oneRow = poolHeader.Concat([$",20001,{charaDf},100,0,0,4,1,0,1,Chara"]).ToArray();
+                    File.WriteAllLines(gachaPoolPath, oneRow, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                    var rld = ctx20j.ConfigStore.Reload();
+                    if (!rld.Ok)
+                    {
+                        pullErrors.Add($"reload({charaDf}):{rld.Error}");
+                        continue;
+                    }
+                    var (err, _, _, _, _, fullInv, party, _, _) = ctx20j.StateSvc.ExecuteGachaLot(acc20j, 20001, 200011, 1);
+                    if (err != 0)
+                    {
+                        pullErrors.Add($"lot({charaDf}):err={err}");
+                        continue;
+                    }
+                    var mmb = party?.MMB?.FirstOrDefault(m => m.DF == charaDf);
+                    var wr = mmb?.EQU is null ? null : fullInv.EQU?.FirstOrDefault(e => e.ID == mmb.EQU.WR);
+                    if (wr is null || wr.DF != expWpn || wr.QTY != 20)
+                    {
+                        pullErrors.Add($"chara={charaDf}:got={wr?.DF ?? -1}/qty={wr?.QTY ?? -1},exp={expWpn}/20");
+                    }
+                }
+
+                // Sweep ALL 39 non-Hero playable characters from chara.json
+                var charaMasters = ctx20j.StateSvc.Master.GetCharaMasterLookup().CharasByDf;
+                var itemMasters = ctx20j.StateSvc.Master.GetItemMasterLookup().ByDf;
+                var allPlayableNonHero = charaMasters.Values
+                    .Where(c => c.Df > 2 && c.WeaponGens is { Length: > 0 } && !c.WeaponGens.Contains(0))
+                    .OrderBy(c => c.Df)
+                    .ToList();
+                var sweepErrors = new List<string>();
+                foreach (var cm in allPlayableNonHero)
+                {
+                    int resolvedWpn;
+                    if (snap20j.CompanionJoins.TryGetValue(cm.Df, out var cj) && cj.WeaponDf > 0)
+                    {
+                        resolvedWpn = cj.WeaponDf;
+                    }
+                    else
+                    {
+                        var w2 = snap20j.CharaStarterWeapons.FirstOrDefault(r => r.CharaDf == cm.Df && r.WeaponDf > 0);
+                        if (w2 is not null)
+                        {
+                            resolvedWpn = w2.WeaponDf;
+                        }
+                        else
+                        {
+                            var w1 = (cm.WeaponGens ?? [])
+                                .Select(gen => snap20j.CharaStarterWeapons.FirstOrDefault(r => r.CharaDf == 0 && r.WeaponGen == gen && r.WeaponDf > 0))
+                                .FirstOrDefault(x => x is not null);
+                            resolvedWpn = w1?.WeaponDf ?? snap20j.Global.DefaultHeroWeaponDf;
+                        }
+                    }
+                    if (resolvedWpn == 20050001 || !itemMasters.ContainsKey(resolvedWpn))
+                    {
+                        sweepErrors.Add($"chara={cm.Df}:badWpn={resolvedWpn}");
+                    }
+                }
+
+                Check("20J CharaStarterWeapon.csv W2 signature 1★ & W1 fallback (8 real Gacha pulls + 39 non-Hero playables sweep, no 20050001)",
+                    snap20j.CharaStarterWeapons.Count >= 31
+                    && allPlayableNonHero.Count == 39
+                    && pullErrors.Count == 0
+                    && sweepErrors.Count == 0,
+                    $"rows={snap20j.CharaStarterWeapons.Count}, playables={allPlayableNonHero.Count}, pullErr=[{string.Join(";", pullErrors)}], sweepErr=[{string.Join(";", sweepErrors)}]");
+            }
+            finally
+            {
+                await app20j.StopAsync();
+            }
+
+            // 20K: RetroactiveGetQuestCheck defaults to false (2A); pre-owned items do NOT auto-complete TYPE=5009 GET on Start; Shop Buy & Craft complete live
+            var db20k = Path.Combine(tempRoot, "suite20k.db");
+            var (app20k, ctx20k, url20k, _) = await StartTestServerAsync(db20k);
+            try
+            {
+                var retroDefault = ctx20k.ConfigStore.Current.Global.RetroactiveGetQuestCheck;
+                using var http20k = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anon20k = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var create20k = await PostAoAsync<TitleUserCreateResponse>(
+                    http20k, url20k, "/aoserver/nat/api/title/user/Create", anon20k,
+                    new CreateUserRequest { GUID = "suite20k-retro-get", PLAT = 2, CV = 31503 });
+                var accId20k = create20k.API!.USER.ID;
+                var ses20k = new SessionData { ID = (int)accId20k, CNT = 2, CV = 31503 };
+                await PostAoAsync<SalonChooseResponse>(
+                    http20k, url20k, "/aoserver/nat/api/home/salon/Choose", ses20k,
+                    new SalonChooseRequest
+                    {
+                        DF = 1,
+                        MAKE = new AppearanceInfoData { NAME = "リナ", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+                    });
+                foreach (var tdf in ctx20k.ConfigStore.Current.Global.ForceTutorialDfs)
+                {
+                    ctx20k.Db.MarkTutorialFinished(accId20k, tdf);
+                }
+
+                // Seed Ch.2 cleared state + pre-own 30010003 & 40030012 + Cole/Ether before accepting 200002013 & 200002014
+                var st20k = JsonSerializer.Deserialize<PlayerGameState>(ctx20k.Db.GetStateJson(accId20k))!;
+                foreach (var cleared in new[] { 100001001, 100002001, 100002002, 100002003, 100002004, 100002005, 100002006, 100002007 })
+                {
+                    st20k.ClearedQuestDfs.Add(cleared);
+                }
+                st20k.Wealth.LIST ??= [];
+                foreach (var wdf in new[] { (int)AoWealthType.Cole, (int)AoWealthType.Ether })
+                {
+                    var we = st20k.Wealth.LIST.FirstOrDefault(w => w.DF == wdf);
+                    if (we is null)
+                    {
+                        we = new WealthInfoData { DF = wdf, CHG = new WealthCompensationData() };
+                        st20k.Wealth.LIST.Add(we);
+                    }
+                    we.CHG ??= new WealthCompensationData();
+                    we.CHG.GVN += 5000;
+                }
+                st20k.Inventory.RCK ??= [];
+                var im20k = ctx20k.StateSvc.Master.GetItemMasterLookup().ByDf;
+                foreach (var preDf in new[] { 30010003, 40030012 })
+                {
+                    var categ = im20k.TryGetValue(preDf, out var im) ? im.Categ : 11;
+                    st20k.Inventory.RCK.Add(new InventoryInfoData
+                    {
+                        ID = ++st20k.NextItemId,
+                        DF = preDf,
+                        CATEG = categ,
+                        QTY = 30,
+                        QTYLM = ctx20k.ConfigStore.Current.Global.DefaultQualityLimit,
+                        PLC = 2,
+                        NEW = 0,
+                        STT = new InventoryStatusData { LV = 1, LVCAP = 20, EXP = 0 }
+                    });
+                }
+                ctx20k.Db.SaveStateJson(accId20k, JsonSerializer.Serialize(st20k));
+                ctx20k.StateSvc.EvictPlayerState(accId20k);
+
+                // Trigger reconcile via quest2/Summary so 200002013 & 200002014 unlock organically as Orderable (STT=2)
+                var sumPre20k = await PostAoAsync<QuestSummaryResponse>(http20k, url20k, "/aoserver/nat/api/home/quest2/Summary", ses20k);
+                _ = sumPre20k;
+
+                // 1) Start 200002013 while ALREADY owning 30010003 -> must remain Ordering 0/1
+                var st2013 = await PostAoAsync<QuestStartResponse>(http20k, url20k, "/aoserver/nat/api/home/quest2/Start", ses20k, new QuestStartRequest { DF = 200002013 });
+                var q2013AfterStart = st2013.QST?.LIST.FirstOrDefault(q => q.DF == 200002013);
+                // 2) Buy 30010003 from Shop 102 -> ShopBuyResponse.QST delta must complete 200002013!
+                var buy2013 = await PostAoAsync<ShopBuyResponse>(http20k, url20k, "/aoserver/nat/api/home/shop/com/Buy", ses20k, new ShopComBuyRequest { DF = 102, SELLID = 102 });
+                var q2013AfterBuy = buy2013.QST?.LIST.FirstOrDefault(q => q.DF == 200002013);
+
+                // 3) Start 200002014 while ALREADY owning 40030012 -> must remain Ordering 0/1
+                var st2014 = await PostAoAsync<QuestStartResponse>(http20k, url20k, "/aoserver/nat/api/home/quest2/Start", ses20k, new QuestStartRequest { DF = 200002014 });
+                var q2014AfterStart = st2014.QST?.LIST.FirstOrDefault(q => q.DF == 200002014);
+                // 4) Craft 40030012 -> must complete 200002014!
+                var craft2014 = await PostAoAsync<AlchemyAlterResponse>(http20k, url20k, "/aoserver/nat/api/home/alchemy/Alter", ses20k, new AlchemyAlterRequest { DF = 40030012 });
+                var q2014AfterCraft = craft2014.QST?.LIST.FirstOrDefault(q => q.DF == 200002014);
+
+                Check("20K RetroactiveGetQuestCheck=false (2A): pre-owned items don't auto-complete TYPE=5009 GET on Start; Shop Buy (with QST delta) & Craft complete live",
+                    !retroDefault
+                    && st2013.ERR == 0
+                    && q2013AfterStart is { STT: 3, CLR: 0 } && (q2013AfterStart.GET?.FirstOrDefault()?.NOW ?? -1) == 0
+                    && buy2013.ERR == 0
+                    && q2013AfterBuy is { STT: 4, CLR: 1 }
+                    && st2014.ERR == 0
+                    && q2014AfterStart is { STT: 3, CLR: 0 } && (q2014AfterStart.GET?.FirstOrDefault()?.NOW ?? -1) == 0
+                    && craft2014.ERR == 0
+                    && q2014AfterCraft is { STT: 4, CLR: 1 },
+                    $"retro={retroDefault}, 2013start={q2013AfterStart?.STT}/{q2013AfterStart?.CLR}/now={q2013AfterStart?.GET?.FirstOrDefault()?.NOW}, 2013buy={q2013AfterBuy?.STT}/{q2013AfterBuy?.CLR}, 2014start={q2014AfterStart?.STT}/{q2014AfterStart?.CLR}/now={q2014AfterStart?.GET?.FirstOrDefault()?.NOW}, 2014craft={q2014AfterCraft?.STT}/{q2014AfterCraft?.CLR}");
+            }
+            finally
+            {
+                await app20k.StopAsync();
             }
         }
         finally

@@ -100,7 +100,7 @@ internal static partial class Program
 
             // Create fresh account and verify New Game/Tutorial invariants intact under EN
             var acc = ctx.Db.GetOrCreateByGuid("loc-en-test-guid", "LocTest", 2);
-            var (_, buyPop, _, _, _, _, _) = ctx.StateSvc.BuyShopComItem(acc, 999999, 999999);
+            var (_, buyPop, _, _, _, _, _, _) = ctx.StateSvc.BuyShopComItem(acc, 999999, 999999);
             var buyMsg = buyPop?.FirstOrDefault()?.MSG ?? "";
             var recipes = ctx.StateSvc.GetRecipes(acc);
             var party = ctx.StateSvc.GetParty(acc);

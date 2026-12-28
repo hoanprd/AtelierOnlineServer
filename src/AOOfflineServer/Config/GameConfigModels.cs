@@ -35,6 +35,7 @@ public sealed record GlobalConfigValues
     public int ContainerExpandMaxCount { get; init; } = 25;
     public int ContainerAutoMoveMinChapter { get; init; } = 5;
     public bool AllowDeliverFromContainerAtHome { get; init; } = true;
+    public bool RetroactiveGetQuestCheck { get; init; } = false;
     public int ManualItemSlotLimit { get; init; } = 2;
     public int EquipFavMax { get; init; } = 10;
     public int SubEquipBaseSlots { get; init; } = 5;
@@ -233,6 +234,13 @@ public sealed record StarterInventoryRow(
 public sealed record StarterWealthRow(AoWealthType WealthDf, int Amount);
 
 public sealed record StarterRecipeRow(int RecipeDf, int VisibilityLv, bool UnlockOnStart);
+
+public sealed record CharaStarterWeaponRow(
+    int CharaDf,
+    int WeaponGen,
+    int WeaponDf,
+    int InitQty,
+    string Note);
 
 public sealed record CompanionJoinRow(
     int CharaDf,
@@ -692,6 +700,7 @@ public sealed class GameConfigSnapshot
     public required IReadOnlyList<StarterWealthRow> StarterWealth { get; init; }
     public required IReadOnlyList<StarterRecipeRow> StarterRecipes { get; init; }
     public required IReadOnlyDictionary<int, CompanionJoinRow> CompanionJoins { get; init; }
+    public IReadOnlyList<CharaStarterWeaponRow> CharaStarterWeapons { get; init; } = [];
     public required IReadOnlyList<QuestConfigRow> Quests { get; init; }
     public required IReadOnlyList<PresentTemplateRow> Presents { get; init; }
     public required IReadOnlyList<ShopCategoryRow> ShopCategories { get; init; }

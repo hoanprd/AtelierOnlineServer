@@ -1505,3 +1505,64 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 ### 3. Lỗi nhỏ trong quá trình test & xử lý
 - `Suite20` `20I` lần đầu dùng `StartAsync()` + chờ `ApplicationStopped` nên timeout `5s` (vì `StartAsync()` không tự chạy vòng `StopAsync()` như `RunAsync()`). Chuyển `20I` sang `appShutdown.RunAsync()` đúng đường chạy thật của `Program.cs` → PASS ngay (`walLen=0`).
 - Script test cô lập lần đầu dùng tiêu đề hộp thoại `"Import Bundle Data"` chưa khớp chuỗi đã localize (`"Import Data Bundle Pack"`), và kiểm tra `/health` `$r.ok` thay vì HTTP `200` → sửa khớp thực tế và kiểm chứng trọn vẹn cả `fork-server server` live.
+
+## 47. Nghiệm Thu Toàn Dự Án (`/learn`) & Triển Khai Global Plugin `PRD Studio` (`2026-12-28`)
+
+### 1. Quyết định đã chốt (`1A [Neon+Helium effort-match]`, `2A`, `3A`, `4A`, `D1`, `/prd-studio`)
+- **Rút kinh nghiệm từ §1–§46:** Tổng hợp 5 cổng chất lượng bắt buộc bổ sung sau đợt `/learn` §16: (1) Pre-Code OG & NGUI Buffer, (2) Composite-Key & Sibling-Branch Audit, (3) Relaunch #2 & Cache Persistence, (4) Clean-Machine & Process Lifecycle, (5) Honest Coverage Reporting.
+- **Đội hình cố định `PRD Studio`:** `Main Agent = PM` + `6` Custom Agents cố định tái sử dụng qua `conversationId` (`prd-dev-server`, `prd-dev-client`, `prd-artist`, `prd-fx-sfx`, `prd-tester` read-only, `prd-qa-og` read-only).
+- **Model & Thinking Effort:** Plan / soi 5 nguồn OG / Spec Contract / nghiệm thu OG (`prd-qa-og`) → **`Gemini Neon (<Effort>)`**; Execution / code / art / FX / test (`prd-dev-*`, `prd-artist`, `prd-fx-sfx`, `prd-tester`) → **`Gemini Helium (<Effort>)`**, bám đúng effort khung chat/Orchestrator hiện hành (`XHigh`/`High`/`Medium`/`Low`), fallback `"inherit"` nếu model không khả dụng hoặc hết quota.
+- **Khử trùng lặp Global Rule (`D1`):** Thu gọn bản sao trùng `C:\Users\DELL\.gemini\config\AGENTS.md` (`8,523 B → 308 B`) để giữ duy nhất `global-rules\rules\AGENTS.md` làm nguồn chuẩn.
+
+### 2. Danh mục file tạo mới & cập nhật
+- **Global Plugin mới (`C:\Users\DELL\.gemini\config\plugins\prd-studio\`):**
+  - `plugin.json`, `rules/AGENTS.md` (`4,509 B`), `skills/prd-studio/SKILL.md` (lệnh `/prd-studio`).
+  - `agents/{prd-dev-server,prd-dev-client,prd-artist,prd-fx-sfx,prd-tester,prd-qa-og}.md` (`prd-tester` & `prd-qa-og` không có `edit_file`/`write_file`).
+- **Global Rules:**
+  - `C:\Users\DELL\.gemini\config\plugins\global-rules\rules\AGENTS.md` (`9,019 B`) — cập nhật §2, §3, §4 theo chính sách `Neon`/`Helium` + `PRD Studio`.
+  - `C:\Users\DELL\.gemini\config\AGENTS.md` (`308 B`) — thu gọn thành con trỏ `D1`.
+- **Workspace `AOPrivateServer`:**
+  - `AGENTS.md` (`17,433 B < 24,000 B`) — cập nhật §4.6 (5 Cổng Chất Lượng + PRD Studio model policy) và thêm §5 (Bản đồ phân công file).
+  - `.agents/hooks.json` & `.agents/hooks/ao_hook.py` — thêm `prd-studio-session-start` (`SessionStart`) và mở rộng `SKILL_ROUTES` (`launcher`, `winforms`, `localization`, `dịch`, `release`, `build_patch`, `update`, `apk`, `adb`, `relaunch`, `job object`, `shutdown`, `clean-machine`).
+  - `.agents/skills/ao-server-implement/references/protocol_pitfalls.md` (`22,856 B < 24,000 B`) — bổ sung bẫy `#40–#45`.
+  - `.agents/skills/ao-mumu-e2e-test/SKILL.md` — cập nhật QA Model Rule sang PRD Studio + thêm Relaunch #2 & Clean-Machine Release Gate.
+
+### 3. Kết quả kiểm chứng
+- `plugin.json` & `.agents/hooks.json`: `VALID JSON`.
+- `ao_hook.py`: `py_compile OK`; dry-run `session-start` (`injectSteps=1`), `pre-invocation` (`ao-og-research | ao-server-implement | ao-mumu-e2e-test`), `pre-tool` (`deny` cho cả `Caches` và `EN OBB`).
+- Live `GetAllPlugins` RPC: xác nhận **`prd-studio`** (`disabled: false`, `isGlobal: true`), `skills: ["prd-studio"]`, `agents: [prd-artist, prd-dev-client, prd-dev-server, prd-fx-sfx, prd-qa-og, prd-tester]`, `rules: [1]`.
+- Toàn bộ file rule dưới giới hạn `24,000 B` (`4,509 B` / `9,019 B` / `308 B` / `17,433 B`; `protocol_pitfalls.md` = `22,856 B`).
+- **Git:** Chưa `git commit` / `git push` (chờ người dùng yêu cầu).
+
+## 48. Xử Lý Community Bug Report Wave 1 (`1C + W2`, `2A`, `3A-CSV`) & Patch Local `v1.0.1` (`2026-12-28`)
+
+### 1. Nguồn báo lỗi & Phân loại OG
+- Google Sheet report (`2` bug người chơi kèm ảnh Gyazo + `2` lỗi phụ EN soi từ ảnh):
+  - **Bug #1 (`Wrong weapon icon` — Wilbell cầm gậy nhưng icon kiếm):** `[Xác minh OG]` `20050001` (`コモンロッド` / `Common Rod`, `KANA="読み仮名"`) là item placeholder của NHN mang texture kiếm trùng byte với `20010002` trên cả JP lẫn EN OBB; trong khi `[Thiếu Data OG / Server-Only]` `chara.json` để `MDL.weaponId=0` cho `41/41` nhân vật nên `AlchemyAndShopService.RecruitPlayableCharaLocked` cũ chọn `OrderBy(Df).FirstOrDefault()` gán nhầm `20050001` cho `7/7` Mage Gacha (và gán nhầm `20030021` hệ Earth cho Mimi `5008` vốn là Water, `20040010` Fire cho Catnip `1019` vốn là Wind). **User chốt `1C + W2`**.
+  - **Bug #2 (`Complete quest bug` — `[Practice] Gain Head Gear` `200002013` tự `CLEAR` khi nhận):** `[Thiếu Data OG / Server-Only]` Toàn bộ `73` quest `TYPE=5009` (`GET`) không có code server gốc; code hiện tại quét hồi tố `RCK+CON+EQU` trong `StartQuest` (`QuestService.cs`). **User chốt `2A`**.
+  - **Lỗi phụ EN (`Ooze RingFilter`, `WheatDelivery`, `Strength 135` đè khung):** `[Xác minh OG]` `APK_SL_7606` (`入手`) và 2 nhãn Quest Board bị dịch nhầm `"Filter"`, `APK_SL_7601` (`納品`) thiếu khoảng trắng đầu, 6 nhãn `つよさ` dịch `"Strength"` tràn khung `mWidth=50..59`. **User chốt `3A` (chỉ sửa `Localization.csv` trước, gom rebuild APK EN đợt sau).**
+  - *(Xác minh Quirk OG: icon thanh kiếm nâu nhỏ cạnh `Common Rod` trong `Gear Skill` là do `12_Equipment.png` gốc dùng chung 1 pixel sprite cho `2001/2005/2007`; dấu `./"` trong `CONDITION` là nguyên văn Boltrend EN.)*
+
+### 2. Thay đổi đã triển khai (Đội hình `PRD Studio`, tách bạch sở hữu file)
+- **`prd-dev-server` (`Gemini Helium (High)`):**
+  - Tạo [CharaStarterWeapon.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/CharaStarterWeapon.csv) (`UTF-8 BOM`, `33` dòng: `28` `W2` chữ ký `1★` `QTY=20` + `5` `W1` fallback theo `WeaponGen`; `CompanionJoin.csv` giữ nguyên `7` nhân vật cốt truyện/sự kiện → phủ `39/39` nhân vật chơi được ngoài Hero).
+  - Thêm `RetroactiveGetQuestCheck = 0` trong `config/table/GlobalConfig.csv`, cập nhật `config/README.md` (`49` bảng), `GameConfigModels.cs`, `GameConfigStore.cs`.
+  - Cập nhật `AlchemyAndShopService.cs` (`RecruitPlayableCharaLocked` ưu tiên `W2 → W1 → itemMasters` bỏ `20050001` → `DefaultHeroWeaponDf`; `BuyShopComItem` gọi `_quest.TryAdvanceGetConditionsLocked` trả `QST` delta, `Alc` cập nhật khi mở recipe), `QuestService.cs` (guard `RetroactiveGetQuestCheck` ở `StartQuest` + nối chuỗi + thêm `TryAdvanceGetConditionsLocked`), `PlayerStateService.cs`, `AlchemyAndShopEndpoints.cs`.
+  - Cập nhật `Suite03`, `Suite05`, `Suite17`, `Suite18`, và bổ sung **`20J` & `20K`** vào `Suite20_ArchitectureAndWalAudit.cs`.
+- **`prd-dev-client` (`Gemini Helium (High)`):**
+  - Sửa đúng `10` dòng trong `localization/Localization.csv` (`APK_SL_7606=" (Obtain)"`, `APK_SL_7601=" (Deliver)"`, `2×` `入手="Obtain"`, `6×` `つよさ="Power"`), thêm golden verification trong `scripts/build_localization.py`, compile `loc_table.bin` (`247,024 B`, `SHA-256 = 602E6C2F26556C54D2EE69FE74334A7A5B4BF1EBE2251EFA3969E7F6C65A4E3D`). Không chạy `build_patched_apk.py`.
+- **`prd-artist` (`Gemini Helium (High)`):**
+  - Thêm `force_overrides` trong `scripts/build_tutorial_bundles.py` (`build_icon_bundles`) ghi đè `Icon/Item/icon_item_20050001` (`512×512`, `11,222 B`, `2728cf18...`) & `Icon/Item_S/icon_item_s_20050001` (`128×128`, `7,977 B`, `730cf7be...`) bằng texture gậy xanh `20050018`, CAB riêng biệt, nâng `custom_manifest.json` `versionTag = 20261228153544` (`entries=8226`).
+
+### 3. Patch Local `v1.0.1` & Kiểm chứng (`prd-tester` + `prd-qa-og`)
+- **Patch artifact (`--skip-launcher`, chưa `--publish`):** `dist/patches/v1.0.1/AO_Patch_v1.0.1.zip` (**`4,043,383 B` / `3.86 MB`**, `13` entries, `0` `.apk`, `0` `Launcher.exe`, `0` EN bundle blob, `0` blacklisted, `SHA-256 = 124B1DBCE6A55728007D7180FB7FE19AEB23B31F4E054DA7BC85FD5BEFCE9FB0`), `minApkVersion="1.0.0"`, `base_snapshot_v1.0.0.json.gz` nguyên vẹn (`3979E9DE...`).
+- **Tầng 1:** `dotnet build 0W/0E`, `SmokeTest PASS=207/207 (61.44s)` (`20J` & `20K` PASS), `verify_bundle PASS (8,226)`, `build_localization --verify 11/11`, `test_hybrid_updater` exit `0`.
+- **Tầng 2 (MuMu 12, JP APK, DB cô lập):** Wilbell (`20055011` chổi phép + 3D), Mimi (`20035008` thương thủy + 3D), legacy `20050001` icon gậy xanh cả **Run #1** (`custom:md5(rel)`) & **Relaunch #2** (giữ cache), `200002013` giữ `進行中 0/1` sau khi nhận dù có sẵn `4× 30010003` và `CLEAR` khi mua Shop `102` (`Cole 500,000 → 499,760`, `Ether 501,950 → 502,050`). `audit`: `0 [CATCH-ALL]`, `0` 5xx/Ex/Unity Err, `Frida OK: True`.
+- **An toàn:** `ao_private.db` giữ nguyên (`4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`); APK EN/JP giữ nguyên (`87E3CC61...` / `048FDC25...`); chưa `git commit`/`git push`/`--publish`.
+- **Lưu ý độ chính xác & phạm vi chưa kiểm:** `FieldService.TryAdvanceGatherQuestLocked` đã được gọi từ `Field`, `Dungeon`, `Battle`, `FairyPick` (đã đối chiếu trực tiếp bởi `prd-qa-og`). `10` chuỗi EN APK chưa có hiệu lực trên client cho đến đợt rebuild `AO_EN_v3.15.3_Offline.apk` tiếp theo (`3A`).
+
+### 4. Kiểm chứng thực tế bổ sung (Clean-Machine Launcher Patch `v1.0.1` & MuMu 12 Live Giả kim `30010003`)
+- **Clean-Machine Release `v1.0.0 → v1.0.1`:** Giải nén `AOOfflineServer_Win64_v1.0.zip` sang `%TEMP%\ao_v101_clean_patch_test` → nạp thật `AO_Patch_v1.0.1.zip` qua Release `AOOfflineServer.Launcher.exe --apply-patch-headless` (`FilesApplied=12`, `version.json 1.0.0→1.0.1`, backup DB `data/backups/ao_offline_20261228_230929.db`, `CharaStarterWeapon.csv` `33` dòng, `RetroactiveGetQuestCheck=0`, `custom_manifest.json` `versionTag=20261228153544`). Server Release độc lập (`127.0.0.1:18299`): `/health 200` (`customBundleCount=8226, configTables=49`), `icon_item_s_20050001.dat` `7,977 B` (`md5=70a367fc91587214375ffbd281c32d19`), Gacha `20001` Wilbell → `20055011` (`QTY=20`), `200002013` giữ `STT=3 (0/1)`, `/admin/shutdown` `walLen=0`; `PrintWindow` xác nhận nhãn **`v1.0.1`** sạch seam, `WM_CLOSE` thoát sạch `0` tiến trình sót và xóa ngay thư mục `%TEMP%`.
+- **MuMu 12 Live Giả kim `30010003` (`2A`):** Có sẵn `11× 30010003` → nhận `200002013` giữ **`進行中 (0/1)`** → vào màn **調合** chế tạo thật `アカデミーの魔法使い帽` (`AlchemyAlter DF=30010003, ERR=0, QTY=50`) → `Quest2Show(200002013) -> STT=4`, Ether **`500,000 → 499,940`** (`-160 +100`), ticker về `"進行中のクエストはありません。"`, `audit`: `0 [CATCH-ALL]`, `0` 5xx/Ex/Unity Err, `Frida OK: True`.
+- **Giới hạn nhỏ:** Patch được nạp qua cờ CLI `--apply-patch-headless` của đúng binary Launcher Release (cùng `PatchService`), chưa bấm hộp thoại File Explorer thủ công; ảnh `launcher_v101_patched_main.png` chụp bằng `PrintWindow` thấy rõ hero canvas + `v1.0.1` nhưng không composite dải nút Dock con; ảnh cuối sau khi chế tạo dừng ở menu `調合` (đã có `Quest2Show -> STT=4` + ticker rỗng + ảnh `CLEAR` ở tab `Side` từ lượt Shop `102`).
+

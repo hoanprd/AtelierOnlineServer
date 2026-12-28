@@ -86,7 +86,7 @@ public static class AlchemyAndShopEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ShopComBuyRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (err, pop, buyData, invAdd, fullInv, wealth, alc) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
+            var (err, pop, buyData, invAdd, fullInv, wealth, alc, questDelta) = stateSvc.BuyShopComItem(account, parsed?.DF ?? 401, parsed?.SELLID ?? 401);
             ctx.Log($"    [RESP] ShopComBuy -> ID={account.Id}, DF={parsed?.DF ?? 0}, ERR={err}, GET={buyData.GET.Length}");
             return AoEndpointContext.MsgPackResult(new ShopBuyResponse
             {
@@ -97,6 +97,7 @@ public static class AlchemyAndShopEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 WTH = wealth,
                 ALC = alc,
+                QST = err == 0 ? questDelta : null,
                 INV = err == 0 ? fullInv : null,
                 INV_ADD = err == 0 ? invAdd : null,
                 API = err == 0 ? buyData : null

@@ -9,7 +9,7 @@ description: >-
 # AO MuMu 12 Automated E2E Testing Runbook
 
 **Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build AOOfflineServer.sln` + `AOOfflineServer.SmokeTest` + `verify_bundle.py`).
-**QA Model Rule (Global Rule §3):** If delegating E2E test runs to a subagent/worker, use **`Gemini 4 Hydrogen (Low)`** (`gemini-4-hydrogen-low`) and let scripts execute the test flow rather than manual tap loops.
+**QA Model Rule (PRD Studio):** If delegating verification via **PRD Studio**, use `prd-tester` (**Gemini Helium** matching active chat effort, read-only) for execution/scripts and `prd-qa-og` (**Gemini Neon** matching active chat effort, read-only) for OG parity sign-off.
 
 ## 1. Never Manual-Loop Tap/Screenshot
 
@@ -68,6 +68,8 @@ Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_b
   - **Economy / Shop / Present edits:** Shop tab icons + purchase + adjacent existing rows + Present Box claim/close (no black screen) + Backpack/Container item count.
   - **Quest / Chapter edits:** Academy `HomeEnter` + `QuestMainListView` & `QuestListView` padlocks (no Ch.(N+1) leak) + downstream reward/flag unlock + Academy UI stays responsive on exit.
   - **World / Village / Dungeon edits:** `Field ↔ Village ↔ Dungeon` transition + shader/texture visual check (zero pink/black screen) + JP text parity (no untranslated EN labels) + combat & spot pick + `ao_e2e.py audit` (`0 [CATCH-ALL]`, `0` unexpected 404).
+  - **Relaunch #2 Persistence Check:** Whenever APK, Title, `PlayerPrefs`, Banner URL, or AssetBundles change, close and reopen the game **without wiping `PlayerPrefs` or `Caches`** to catch fixed-buffer crashes (`Menu_Title` 12-slot cap) and cached-URL glitches (`UIBanner` `?lang=`).
+  - **Clean-Machine Release Gate (Launcher / Server):** Copy the Release package to a clean `%TEMP%` folder, verify cold launch → click #1 responsiveness → clean DPI/UI PNGs → normal `WM_CLOSE` AND forced `Stop-Process -Force` → `0` leftover processes (including bundled `adb.exe` without touching external ADB) and immediate folder deletion.
 
 ## 4. Scripted Execution & Windows Process Pitfalls
 

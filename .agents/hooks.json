@@ -1,4 +1,13 @@
 {
+  "prd-studio-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python ./hooks/ao_hook.py session-start",
+        "timeout": 5
+      }
+    ]
+  },
   "ao-skill-auto-router": {
     "PreInvocation": [
       {

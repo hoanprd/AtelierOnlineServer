@@ -164,10 +164,10 @@ internal static partial class Program
             await DoTalk(200002001);
             await DoAra(200002002);
             await DoEnm(200002003, 1, 200002003);
-            await PostAoAsync<ShopBuyResponse>(http, baseUrlA, "/aoserver/nat/api/home/shop/com/Buy", ses, new ShopComBuyRequest { DF = 102, SELLID = 102 });
             await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 200002013 });
-            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 40030012 });
+            await PostAoAsync<ShopBuyResponse>(http, baseUrlA, "/aoserver/nat/api/home/shop/com/Buy", ses, new ShopComBuyRequest { DF = 102, SELLID = 102 });
             await PostAoAsync<QuestStartResponse>(http, baseUrlA, "/aoserver/nat/api/home/quest2/Start", ses, new QuestStartRequest { DF = 200002014 });
+            await PostAoAsync<AlchemyAlterResponse>(http, baseUrlA, "/aoserver/nat/api/home/alchemy/Alter", ses, new AlchemyAlterRequest { DF = 40030012 });
 
             // Reach >= 20 total kills for Degree 63 step 2
             while (true)

@@ -583,7 +583,10 @@ public sealed class QuestService
                     nextDetail.STT = (int)AoQuestState.Ordering;
                     nextDetail.STP = (int)AoQuestStep.TryTarget;
                     MasterQuestCatalog.ResetQuestConditionsNow(nextDetail);
-                    UpdateGetConditionsFromInventoryLocked(s, nextDetail);
+                    if (_store.Config.Global.RetroactiveGetQuestCheck)
+                    {
+                        UpdateGetConditionsFromInventoryLocked(s, nextDetail);
+                    }
                     changed.RemoveAll(x => x.DF == nextDetail.DF);
                     changed.Add(nextDetail);
                 }
@@ -715,14 +718,17 @@ public sealed class QuestService
                 q.STT = (int)AoQuestState.Ordering;
                 q.STP = (int)AoQuestStep.TryTarget;
                 MasterQuestCatalog.ResetQuestConditionsNow(q);
-                UpdateGetConditionsFromInventoryLocked(s, q);
                 changed.Add(q);
 
-                if (q.GET is { Length: > 0 } && MasterQuestCatalog.AreAllConditionsSatisfied(q))
+                if (_store.Config.Global.RetroactiveGetQuestCheck)
                 {
-                    foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                    UpdateGetConditionsFromInventoryLocked(s, q);
+                    if (q.GET is { Length: > 0 } && MasterQuestCatalog.AreAllConditionsSatisfied(q))
                     {
-                        if (changed.All(x => x.DF != d.DF)) changed.Add(d);
+                        foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                        {
+                            if (changed.All(x => x.DF != d.DF)) changed.Add(d);
+                        }
                     }
                 }
             }
@@ -921,6 +927,45 @@ public sealed class QuestService
                       + (s.Inventory.EQU ?? []).Count(i => i.DF == cond.DF);
             cond.NOW = Math.Min(cond.BDR, Math.Max(cond.NOW, owned));
         }
+    }
+
+    internal bool TryAdvanceGetConditionsLocked(
+        PlayerAccount acc,
+        PlayerGameState s,
+        int itemDf,
+        int count,
+        List<QuestDetailData> changedQuests,
+        List<InventoryInfoData>? invAdded = null)
+    {
+        if (itemDf <= 0 || count <= 0) return false;
+        var anyAdvanced = false;
+        var delta = Math.Max(1, count);
+        foreach (var q in s.Quests.ToList())
+        {
+            if (q.STT != (int)AoQuestState.Ordering || q.GET is null || q.GET.Length == 0) continue;
+            var hit = false;
+            foreach (var cond in q.GET)
+            {
+                if (cond.NOW >= cond.BDR) continue;
+                if (cond.DF != itemDf && cond.DF != 0) continue;
+                cond.NOW = Math.Min(cond.BDR, cond.NOW + delta);
+                hit = true;
+            }
+            if (!hit) continue;
+            anyAdvanced = true;
+            if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
+            {
+                foreach (var d in CompleteQuestLocked(acc, s, q, invAdded, out _))
+                {
+                    if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                }
+            }
+            else if (changedQuests.All(x => x.DF != q.DF))
+            {
+                changedQuests.Add(q);
+            }
+        }
+        return anyAdvanced;
     }
 
     internal bool RecruitCompanionForQuestLocked(PlayerGameState s, int questDf, int masterPartyIn = 0)

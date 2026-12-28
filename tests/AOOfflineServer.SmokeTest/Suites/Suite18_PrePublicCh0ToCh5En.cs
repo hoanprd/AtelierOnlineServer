@@ -246,14 +246,28 @@ internal static partial class Program
                     if (stResp.ERR != 0) return (false, $"Start({qdf}) ERR={stResp.ERR}");
                 }
 
-                // Fulfill DLV/GET items organically (buy/craft/gather/battle drop in real gameplay, or seed if RNG-heavy item missing)
-                foreach (var c in mq.Dlv.Concat(mq.Get))
+                // Fulfill DLV (owned inventory) & GET (live quest progress GET[i].NOW < BDR) organically
+                foreach (var (c, isGet) in mq.Dlv.Select(x => (x, false)).Concat(mq.Get.Select(x => (x, true))))
                 {
                     if (c.Df <= 0 || c.Bdr <= 0) continue;
-                    var invNow = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/inventory/Summary", ses);
-                    int CountOwned(InventoryListData? iv) =>
-                        (iv?.RCK ?? []).Count(i => i.DF == c.Df) + (iv?.CON ?? []).Count(i => i.DF == c.Df) + (iv?.EQU ?? []).Count(i => i.DF == c.Df);
-                    var need = c.Bdr - CountOwned(invNow.INV);
+                    async Task<int> GetNeedAsync()
+                    {
+                        if (isGet)
+                        {
+                            var qSum = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses);
+                            var curQ = qSum.API?.LIST.FirstOrDefault(q => q.DF == qdf);
+                            if (curQ is null || curQ.CLR == 1 || curQ.STT == (int)AoQuestState.Achieve) return 0;
+                            var liveCond = curQ.GET?.FirstOrDefault(g => g.DF == c.Df);
+                            return liveCond is null ? 0 : Math.Max(0, liveCond.BDR - liveCond.NOW);
+                        }
+                        var invNow = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/inventory/Summary", ses);
+                        var owned = (invNow.INV?.RCK ?? []).Count(i => i.DF == c.Df)
+                            + (invNow.INV?.CON ?? []).Count(i => i.DF == c.Df)
+                            + (invNow.INV?.EQU ?? []).Count(i => i.DF == c.Df);
+                        return Math.Max(0, c.Bdr - owned);
+                    }
+
+                    var need = await GetNeedAsync();
                     if (need > 0)
                     {
                         // Try crafting first if recipe exists & player has ingredients, or shop buy
@@ -265,8 +279,7 @@ internal static partial class Program
                             if (b.ERR != 0) break;
                         }
                         // Re-check; for natural quest RNG drops in headless suite, gather/craft if still short
-                        invNow = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/inventory/Summary", ses);
-                        need = c.Bdr - CountOwned(invNow.INV);
+                        need = await GetNeedAsync();
                         if (need > 0)
                         {
                             // Ensure material comes from natural field pick or enemy drop simulation only when drop pool exists
