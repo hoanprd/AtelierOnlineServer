@@ -1,9 +1,15 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Offline Server
 
 > **Cập nhật lúc:** 2026-12-28  
-> **Trạng thái hiện tại:** **SẴN SÀNG PHÁT HÀNH PATCH `v1.0.1` (`GO` LOCAL — `AO_Patch_v1.0.1.zip` `3.86 MB`, `HEAD = e1841dc`)** — Đã xử lý trọn gói **Community Bugfix Wave 1 (`1C + W2`, `2A`, `3A-CSV`)** qua đội hình **PRD Studio** (`prd-qa-og`, `prd-dev-server`, `prd-dev-client`, `prd-artist`, `prd-tester`): `SmokeTest 207/207 PASS`, `verify_bundle 8,226/8,226`, `build_localization 11/11`, `test_hybrid_updater` exit `0`, Live MuMu 12 + **Relaunch #2** sạch lỗi `0`. *(Patch `v1.0.1` chưa `--publish` lên GitHub; thay đổi §47–§48 chưa `git commit`/`git push`; APK EN chưa rebuild theo chốt `3A`.)*
+> **Trạng thái hiện tại:** **ĐÃ PHÁT HÀNH `v1.0.1` (`origin/Develop @ 532abf9`, tag `v1.0.0` / `v1.0.1`, GitHub Release `Latest`) & ĐÃ CẬP NHẬT `PRD Studio v1.1.0` (`TA-2`, §49)** — *(Thay đổi workspace §49 trên `AGENTS.md`, `ao_hook.py`, `ao-mumu-e2e-test/SKILL.md`, `HANDOFF.md`, `session_report.md` chưa `git commit`/`git push`.)*
 
-### 🔄 Cập Nhật Mới Nhất (2026-12-28 — Community Bugfix Wave 1: `1C + W2`, `2A`, `3A-CSV` & Patch Local `v1.0.1`)
+### 🔄 Cập Nhật Mới Nhất (2026-12-28 — `/learn` `PRD Studio v1.1.0` [`TA-2`])
+- **3 cải tiến đã áp dụng đồng bộ trên Global Plugin (`prd-studio v1.1.0`), Global Rule & Workspace:**
+  1. **Kiểm thử thực tế đến bến (`Exhaustive Real-World First`):** Siết Gate #4 & #5 trong `prd-studio/rules/AGENTS.md`, `SKILL.md`, `prd-tester.md`, `AOPrivateServer/AGENTS.md`, `ao-mumu-e2e-test/SKILL.md` — bắt buộc test đúng thao tác UI người chơi báo + nạp thật `AO_Patch_*.zip` trên bản nền `%TEMP%` sạch; cấm dùng *"Phạm vi chưa kiểm"* để né bài test khả thi.
+  2. **Đổi tên `prd-fx-sfx` → `prd-tech-artist` (`PRD Technical Artist`, thuần Tech-Art theo `TA-2`):** Xóa `prd-fx-sfx.md`, tạo `prd-tech-artist.md` (`Effect/Particle`, `fx_aura_*`, VFX shaders/materials, `--only fx`); chuyển mảng **Audio (`Sound/Vo/ADV/*`, `BGM`, `SE`, `--only voice,bgm`)** sang **`prd-dev-client`**.
+  3. **Tách rạch ròi `prd-artist` vs `prd-dev-client`:** `prd-artist` chỉ tạo/sửa/đóng gói **UI art asset tĩnh & texture** (`Icon/*`, `Banner/*`, ảnh nền/splash `UI_Field_Title`, `Launcher/Assets/*`); mọi điều chỉnh UI hiển thị client (Unity/NGUI layout, label/prefab text, wrapping) **và toàn bộ WinForms Launcher UI/Theme/GDI+ (`MainForm*.cs`, `Controls/`, `Theme/`, `AtelierHeroCanvas.cs`)** chuyển hẳn sang **`prd-dev-client`**. Chi tiết tại §49 [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md).
+
+### 🔄 Cập Nhật Trước (2026-12-28 — Community Bugfix Wave 1: `1C + W2`, `2A`, `3A-CSV` & Phát Hành `v1.0.1`)
 - **Bug #1 (`1C + W2` — Vũ khí đặc trưng `1★` & Icon gậy `Common Rod` `20050001`):**
   - Tạo [CharaStarterWeapon.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/CharaStarterWeapon.csv) (`33` dòng dữ liệu: **`28` `W2`** chữ ký `1★` `QTY=20` theo từng nhân vật + **`5` `W1`** fallback theo `WeaponGen` `2001/2003/2004/2005/2009`; `CompanionJoin.csv` giữ nguyên `7` nhân vật cốt truyện/sự kiện → đủ `39/39` nhân vật chơi được ngoài Hero, `0` ai dính `20050001`).
   - Nạp trong `GameConfigModels.cs`/`GameConfigStore.cs` (`48 → 49` bảng), áp dụng trong `AlchemyAndShopService.cs` (`RecruitPlayableCharaLocked`, ưu tiên `W2 → W1 → itemMasters` bỏ `20050001` → `DefaultHeroWeaponDf`).

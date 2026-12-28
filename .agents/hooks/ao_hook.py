@@ -106,12 +106,13 @@ HANDOFF_PATH = str(Path(__file__).resolve().parent.parent.parent / "HANDOFF.md")
 
 def handle_session_start() -> dict:
     msg = (
-        "[PRD Studio Auto-Activate] Operating in AOPrivateServer with global plugin PRD Studio "
+        "[PRD Studio Auto-Activate] Operating in AOPrivateServer with global plugin PRD Studio v1.1.0 "
         "(~/.gemini/config/plugins/prd-studio/skills/prd-studio/SKILL.md). "
         "Main Agent = PM; reuse ONLY the 6 fixed prd-* agents via send_message "
-        "(prd-qa-og = Gemini Neon matching chat effort; prd-dev-server, prd-dev-client, "
-        "prd-artist, prd-fx-sfx, prd-tester = Gemini Helium matching chat effort; "
-        "prd-tester & prd-qa-og are read-only). "
+        "(prd-qa-og = Gemini Neon matching chat effort; prd-dev-server, prd-dev-client "
+        "[incl. client/Launcher UI display, GDI+ & audio per TA-2], prd-artist [static UI art assets only], "
+        "prd-tech-artist [FX/VFX/shaders/tech-art], prd-tester = Gemini Helium matching chat effort; "
+        "prd-tester & prd-qa-og are read-only). Test every feasible real-world flow to completion. "
         f"Sync {HANDOFF_PATH} before starting work."
     )
     return {
