@@ -1580,3 +1580,17 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - **Workspace `AOPrivateServer`:** `AGENTS.md` (§4.6, §5), `.agents/hooks/ao_hook.py` (`handle_session_start`), `.agents/skills/ao-mumu-e2e-test/SKILL.md` (chưa `git commit`/`git push`).
 
 
+
+## 50. `/learn` — Nâng Cấp `PRD Online Game Studio v2.0.0` (`N1 + G1 + M1 + S1`, Thêm Game Designer) (`2026-12-29`)
+
+### 1. Quyết định đã chốt (`N1 + G1 + M1 + S1`)
+1. **Đổi tên & cách ly Namespace Đa-Studio (`N1 + S1`):** Chuyển `prd-studio v1.1.0` → **`prd-online-game-studio v2.0.0`** (`displayName: "PRD Online Game Studio"`, slash command **`/prd-online-studio`**), 7 agent cố định mang prefix **`prd-online-*`** (`≤ 22` ký tự, tránh đụng `prd-casual-*` tương lai và tránh nhầm `og`), xóa thư mục plugin cũ `prd-studio/`. `rules/AGENTS.md` giữ gọn với **Scope Guardrail** chỉ áp dụng cho game Online / Client-Server.
+2. **Bổ sung `Game Designer` (`prd-online-gd`, `G1`):** Sở hữu phân tích sâu 5+3 nguồn OG (`re_lookup.py`), thiết kế hệ thống/CSV, kiểm Quirk APK/NGUI buffer và xuất **GDD / Spec Contract + bảng `AC-01..AC-n`**. Khóa quyền ghi **`docs/gdd/*.md`** duy nhất (cấm sửa code/CSV/config/script/bundle/DB). Đóng vai trò cầu nối `PM → GD → Dev/Art/Tech-Art → Tester → QA`.
+3. **Tái cấu trúc `prd-online-qa` (read-only) & Chính sách Model (`M1`):** `prd-online-qa` không còn phải đào sâu lại 5+3 nguồn OG; tập trung đối chiếu chéo **`GDD đã duyệt ↔ Diff của Dev ↔ Bằng chứng thực tế của Tester`** (chỉ spot-check OG khi thấy mâu thuẫn Spec). Model: **`prd-online-gd` + `prd-online-qa`** = **`Gemini Neon (<Effort>)`**; 5 vai trò thực thi (`prd-online-dev-server`, `prd-online-dev-client`, `prd-online-artist`, `prd-online-tech-artist`, `prd-online-tester`) = **`Gemini Helium (<Effort>)`**.
+4. **Kế thừa trọn vẹn `v1.1.0`:** Giữ nguyên `TA-2` (`prd-online-tech-artist` thuần FX/VFX/shader, `prd-online-artist` chỉ static UI art/texture, `prd-online-dev-client` lo toàn bộ UI hiển thị client/Launcher GDI+ & Audio) và cổng **Exhaustive Real-World First** của `prd-online-tester`.
+
+### 2. Danh mục file đã cập nhật / tạo / xóa
+- **Global Plugin mới (`C:\Users\DELL\.gemini\config\plugins\prd-online-game-studio\`):** `plugin.json` (`2.0.0`), `rules/AGENTS.md`, `skills/prd-online-studio/SKILL.md` (gồm playbook 9 bước + template GDD/AC), và 7 agents (`prd-online-gd.md`, `prd-online-qa.md`, `prd-online-dev-server.md`, `prd-online-dev-client.md`, `prd-online-artist.md`, `prd-online-tech-artist.md`, `prd-online-tester.md`).
+- **Xóa:** `C:\Users\DELL\.gemini\config\plugins\prd-studio\`.
+- **Global Rules:** `C:\Users\DELL\.gemini\config\AGENTS.md`, `C:\Users\DELL\.gemini\config\plugins\global-rules\rules\AGENTS.md` (§2, §3, §4).
+- **Workspace `AOPrivateServer`:** `AGENTS.md` (§4.6, §5), `.agents/hooks/ao_hook.py` (`handle_session_start` + regex `gdd|game design|thiết kế hệ thống`), `.agents/skills/ao-mumu-e2e-test/SKILL.md`, `.agents/skills/ao-og-research/SKILL.md`, `HANDOFF.md`, `docs/session_report.md` *(đã commit & push lên `origin/Develop`)*.

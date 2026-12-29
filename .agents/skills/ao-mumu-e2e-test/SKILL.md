@@ -9,7 +9,7 @@ description: >-
 # AO MuMu 12 Automated E2E Testing Runbook
 
 **Mandatory pre-gate:** NEVER launch MuMu before Tier-1 passes (`dotnet build AOOfflineServer.sln` + `AOOfflineServer.SmokeTest` + `verify_bundle.py`).
-**QA Model Rule (PRD Studio):** If delegating verification via **PRD Studio**, use `prd-tester` (**Gemini Helium** matching active chat effort, read-only) for execution/scripts and `prd-qa-og` (**Gemini Neon** matching active chat effort, read-only) for OG parity sign-off.
+**QA Model Rule (PRD Online Game Studio):** If delegating verification via **PRD Online Game Studio**, use `prd-online-tester` (**Gemini Helium** matching active chat effort, read-only) to execute live tests mapped to `AC-xx` in `prd-online-gd`'s GDD, and `prd-online-qa` (**Gemini Neon** matching active chat effort, read-only) for independent compliance sign-off (`GDD ↔ Diff ↔ Evidence`).
 
 ## 1. Never Manual-Loop Tap/Screenshot
 

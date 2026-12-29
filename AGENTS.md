@@ -67,7 +67,7 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
      - AssetBundles: `python scripts\build_tutorial_bundles.py --only <group>` và `python .agents\skills\ao-bundle-builder\scripts\verify_bundle.py --manifest --check-known`.
    - **Tầng 2 (MuMu 12 Live E2E — chỉ chạy khi cần verify client Unity/UI/VFX):**
      - Bắt buộc dùng `scripts\ao_e2e.py` + DB Checkpoint (`tests\checkpoints\`) + `wait-api` / `battle-auto` / `audit`; **cấm** lặp tap/chụp ảnh mù tốn turn.
-     - Nếu ủy quyền kiểm thử/nghiệm thu qua **PRD Studio**, dùng `prd-tester` (**Gemini Helium** khớp effort khung chat, chỉ đọc + chạy test) và `prd-qa-og` (**Gemini Neon** khớp effort khung chat, chỉ đọc + đối chiếu OG) theo rule plugin `prd-studio`.
+     - Nếu ủy quyền qua **PRD Online Game Studio**, dùng `prd-online-gd` (**Gemini Neon**, thiết kế/soi 5+3 nguồn OG & viết GDD `AC-xx`), `prd-online-tester` (**Gemini Helium**, chỉ đọc + chạy test theo `AC-xx`), và `prd-online-qa` (**Gemini Neon**, chỉ đọc + đối chiếu chéo `GDD ↔ Diff ↔ Evidence`) theo plugin `prd-online-game-studio`.
    - **5 Cổng Chất Lượng Bắt Buộc (rút kinh nghiệm §17–§46):**
      1. *Pre-Code OG & NGUI Buffer:* Kiểm caller (`null` vs `[]`), giới hạn ô `UILabel` (`Menu_Title` 12 ô), URL cache không query (`?lang=`) và quirk APK trước khi sửa.
      2. *Composite-Key & Sibling-Branch Audit:* Cấm map theo `row_idx`/blind ID khi có khóa ghép hoặc ID âm; sửa 1 nhánh phải rà đủ mọi nhánh cùng họ (Field ↔ Dungeon, Spot ↔ Gimmick, `build_release.py` ↔ `build_patch.py`, JP ↔ EN).
@@ -92,15 +92,16 @@ Tất cả Main Agent và Subagent **PHẢI tự động đọc và tuân thủ*
 
 ---
 
-## 5. Bản đồ Phân công PRD Studio cho `AOPrivateServer`
-Kích hoạt qua plugin global **`PRD Studio`** (`/prd-studio`, tự động nhắc qua hook `SessionStart`). **Main Agent = PM**; cấm tạo thêm subagent ngoài 6 vai trò cố định dưới đây:
+## 5. Bản đồ Phân công PRD Online Game Studio cho `AOPrivateServer`
+Kích hoạt qua plugin global **`PRD Online Game Studio`** (`/prd-online-studio`, `v2.0.0`, tự động nhắc qua hook `SessionStart`). **Main Agent = PM**; cấm tạo thêm subagent ngoài 7 vai trò cố định dưới đây:
 
 | Vai trò (`TypeName`) | Phạm vi sở hữu file trong `AOPrivateServer` |
 |---|---|
 | **PM (Main Agent)** | Giao tiếp user, `HANDOFF.md`, `docs/feature_roadmap.md`, `docs/session_report.md`, điều phối & chốt `[Thiếu Data OG]` |
-| `prd-dev-server` | `src/AOOfflineServer/`, `src/AOOfflineServer.Core/`, `config/table/*.csv`, `config/master_override/*.csv`, `src/AOOfflineServer.Launcher/{Services,Models,Program.cs}`, `scripts/{build_release,build_patch,sync_master_csv}.py`, `tests/` |
-| `prd-dev-client` | Phân tích `exportAOJP.c` / `dump.cs` / `AO/Assets/Scripts`, `hooks/ao_frida_hook.js`, `scripts/build_patched_apk.py`, `localization/Localization.csv`, `scripts/build_localization.py`, `UI_Field_Title` labels/layout, `townmap_map_*` framing/labels, `src/AOOfflineServer.Launcher/{MainForm*.cs,Controls/,Theme/,*Dialog.cs}` *(gồm `AtelierHeroCanvas.cs` & GDI+)*, và **Audio (`Sound/Vo/ADV/*`, `BGM`, `SE`, `--only voice,bgm` theo `TA-2`)** |
-| `prd-artist` | **CHỈ UI art asset tĩnh & texture:** `Game/UI/*` textures, `Banner/*`, `Icon/*`, ảnh nền/splash `UI_Field_Title` artwork, `src/AOOfflineServer.Launcher/Assets/*`, nhóm `--only icon,chara_icon,texture,still` *(không sửa C#/GDI+/layout; ngủ 0 tốn token khi không tạo/sửa art)* |
-| `prd-tech-artist` | **Technical Artist (`TA-2`):** `Effect/Particle`, `fx_aura_*`, VFX shaders/materials, kỹ thuật UnityPy FX bundle (`--only fx`) *(ngủ 0 tốn token khi không đụng VFX/shader)* |
-| `prd-tester` *(read-only)* | Chạy `dotnet build`, `SmokeTest`, `verify_bundle.py`, `build_localization.py --verify`, `test_hybrid_updater.py`, `ao_e2e.py`, Relaunch #2, Clean-Machine release & folder-delete test |
-| `prd-qa-og` *(read-only)* | Chạy `re_lookup.py`, kiểm 5+3 nguồn JP/EN OBB, xuất Spec Contract (`Neon`), kiểm Quirk APK & duyệt ảnh/log chuẩn OG |
+| `prd-online-gd` *(docs only)* | Chạy `re_lookup.py`, kiểm 5+3 nguồn JP/EN OBB, thiết kế hệ thống/CSV, kiểm Quirk APK & lập **GDD / Spec + `AC-xx`** tại `docs/gdd/*.md` *(cấm sửa code/CSV/bundle/DB)* |
+| `prd-online-dev-server` | `src/AOOfflineServer/`, `src/AOOfflineServer.Core/`, `config/table/*.csv`, `config/master_override/*.csv`, `src/AOOfflineServer.Launcher/{Services,Models,Program.cs}`, `scripts/{build_release,build_patch,sync_master_csv}.py`, `tests/` |
+| `prd-online-dev-client` | Phân tích `exportAOJP.c` / `dump.cs` / `AO/Assets/Scripts`, `hooks/ao_frida_hook.js`, `scripts/build_patched_apk.py`, `localization/Localization.csv`, `scripts/build_localization.py`, `UI_Field_Title` labels/layout, `townmap_map_*` framing/labels, `src/AOOfflineServer.Launcher/{MainForm*.cs,Controls/,Theme/,*Dialog.cs}` *(gồm `AtelierHeroCanvas.cs` & GDI+)*, và **Audio (`Sound/Vo/ADV/*`, `BGM`, `SE`, `--only voice,bgm` theo `TA-2`)** |
+| `prd-online-artist` | **CHỈ UI art asset tĩnh & texture:** `Game/UI/*` textures, `Banner/*`, `Icon/*`, ảnh nền/splash `UI_Field_Title` artwork, `src/AOOfflineServer.Launcher/Assets/*`, nhóm `--only icon,chara_icon,texture,still` *(không sửa C#/GDI+/layout; ngủ 0 tốn token khi không tạo/sửa art)* |
+| `prd-online-tech-artist` | **Technical Artist (`TA-2`):** `Effect/Particle`, `fx_aura_*`, VFX shaders/materials, kỹ thuật UnityPy FX bundle (`--only fx`) *(ngủ 0 tốn token khi không đụng VFX/shader)* |
+| `prd-online-tester` *(read-only)* | Chạy `dotnet build`, `SmokeTest`, `verify_bundle.py`, `build_localization.py --verify`, `test_hybrid_updater.py`, `ao_e2e.py`, Relaunch #2, Clean-Machine release & Real Patch `.zip` bám theo `AC-xx` trong GDD |
+| `prd-online-qa` *(read-only)* | Thẩm định đối chiếu **`GDD ↔ Diff ↔ Bằng chứng Tester`** (PNG/logs/CSV/UI); chỉ spot-check OG khi bằng chứng mâu thuẫn GDD |

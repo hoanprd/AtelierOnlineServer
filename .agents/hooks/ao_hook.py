@@ -3,7 +3,8 @@
 Antigravity Workspace Lifecycle Hook for AOPrivateServer.
 
 1) session-start: Reminds the main agent once per new conversation to operate as
-   PRD Studio PM (reusing the 6 fixed prd-* agents with Neon Plan/OG + Helium Execution
+   PRD Online Game Studio PM (reusing the 7 fixed prd-online-* agents with
+   PM -> GD -> Dev/Art/Tech-Art -> Tester -> QA bridge flow and Neon/Helium
    effort-matching) and sync HANDOFF.md.
 2) pre-invocation: Fires once per user turn (invocationNum == 0) to route the agent
    automatically to the relevant .agents/skills/<skill>/SKILL.md files based on task context.
@@ -43,7 +44,7 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"town\s*map|village|làng|lang|hầm ngục|ham nguc|thế giới gương|the gioi guong|"
             r"鏡界|hard\s*mode|login\s*bonus|fairy\s*pick|restore|hoàn nguyên|hoan nguyen|"
             r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ|"
-            r"localization|dịch|dich|apk|relaunch)",
+            r"localization|dịch|dich|apk|relaunch|gdd|game\s*design|thiết\s*kế\s*hệ\s*thống|thiet\s*ke\s*he\s*thong)",
             re.IGNORECASE,
         ),
     ),
@@ -106,13 +107,17 @@ HANDOFF_PATH = str(Path(__file__).resolve().parent.parent.parent / "HANDOFF.md")
 
 def handle_session_start() -> dict:
     msg = (
-        "[PRD Studio Auto-Activate] Operating in AOPrivateServer with global plugin PRD Studio v1.1.0 "
-        "(~/.gemini/config/plugins/prd-studio/skills/prd-studio/SKILL.md). "
-        "Main Agent = PM; reuse ONLY the 6 fixed prd-* agents via send_message "
-        "(prd-qa-og = Gemini Neon matching chat effort; prd-dev-server, prd-dev-client "
-        "[incl. client/Launcher UI display, GDI+ & audio per TA-2], prd-artist [static UI art assets only], "
-        "prd-tech-artist [FX/VFX/shaders/tech-art], prd-tester = Gemini Helium matching chat effort; "
-        "prd-tester & prd-qa-og are read-only). Test every feasible real-world flow to completion. "
+        "[PRD Online Game Studio Auto-Activate] Operating in AOPrivateServer with global plugin "
+        "PRD Online Game Studio v2.0.0 "
+        "(~/.gemini/config/plugins/prd-online-game-studio/skills/prd-online-studio/SKILL.md, /prd-online-studio). "
+        "Main Agent = PM; reuse ONLY the 7 fixed prd-online-* agents via send_message "
+        "(bridge: PM -> prd-online-gd [GDD/AC-xx in docs/gdd/*.md only] -> Dev/Art/Tech-Art -> prd-online-tester -> prd-online-qa; "
+        "prd-online-gd & prd-online-qa = Gemini Neon matching chat effort; "
+        "prd-online-dev-server, prd-online-dev-client [incl. client/Launcher UI display, GDI+ & audio per TA-2], "
+        "prd-online-artist [static UI art assets only], prd-online-tech-artist [FX/VFX/shaders/tech-art], "
+        "prd-online-tester = Gemini Helium matching chat effort; "
+        "prd-online-tester & prd-online-qa are read-only; QA cross-audits GDD <-> Diff <-> Evidence). "
+        "Test every feasible real-world flow to completion. "
         f"Sync {HANDOFF_PATH} before starting work."
     )
     return {

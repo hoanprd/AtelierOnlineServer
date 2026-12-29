@@ -10,6 +10,7 @@ description: >-
 # AO OG Research & RE Workflow (JP v3.15.3)
 
 Use this skill automatically whenever analyzing a game mechanic, new chapter (Ch.2+), quest, drop pool, UI behavior, client NRE/hang, or OG discrepancy.
+In **PRD Online Game Studio**, this skill is primarily executed by **`Game Designer (prd-online-gd, Gemini Neon)`** to author the Pre-Implementation **GDD / Spec Contract + `AC-xx`** under `docs/gdd/*.md` (`prd-online-qa` only spot-checks OG sources if live evidence contradicts the GDD).
 
 ## Mandatory 5+3 Source Checklist
 

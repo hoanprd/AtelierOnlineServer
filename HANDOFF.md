@@ -1,9 +1,16 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Offline Server
 
-> **Cập nhật lúc:** 2026-12-28  
-> **Trạng thái hiện tại:** **ĐÃ PHÁT HÀNH `v1.0.1` (`origin/Develop @ 532abf9`, tag `v1.0.0` / `v1.0.1`, GitHub Release `Latest`) & ĐÃ CẬP NHẬT `PRD Studio v1.1.0` (`TA-2`, §49)** — *(Thay đổi workspace §49 trên `AGENTS.md`, `ao_hook.py`, `ao-mumu-e2e-test/SKILL.md`, `HANDOFF.md`, `session_report.md` chưa `git commit`/`git push`.)*
+> **Cập nhật lúc:** 2026-12-29  
+> **Trạng thái hiện tại:** **ĐÃ PHÁT HÀNH `v1.0.1` (`origin/Develop @ 532abf9`, tag `v1.0.0` / `v1.0.1`, GitHub Release `Latest`), ĐÃ PUSH `§49` (`3d81be6`) & ĐÃ NÂNG CẤP `PRD Online Game Studio v2.0.0` (`N1 + G1 + M1 + S1`, §50)** — *(Đã đồng bộ toàn bộ thay đổi workspace §50 lên `origin/Develop`.)*
 
-### 🔄 Cập Nhật Mới Nhất (2026-12-28 — `/learn` `PRD Studio v1.1.0` [`TA-2`])
+### 🔄 Cập Nhật Mới Nhất (2026-12-29 — `/learn` `PRD Online Game Studio v2.0.0` [`N1 + G1 + M1 + S1`])
+- **Đổi tên & tái cấu trúc kiến trúc Đa-Studio (`prd-studio v1.1.0` → `prd-online-game-studio v2.0.0`):**
+  1. **Namespace riêng (`N1` + `S1`):** Plugin global `C:\Users\DELL\.gemini\config\plugins\prd-online-game-studio\` (`displayName: "PRD Online Game Studio"`), lệnh **`/prd-online-studio`**, 7 agent dùng prefix **`prd-online-*`** (`≤ 22` ký tự, sẵn sàng song song với studio Casual sau này mà không trùng tên); `rules/AGENTS.md` có **Scope Guardrail** chỉ áp dụng cho game Online / Client-Server. Đã gỡ thư mục plugin cũ `prd-studio/`.
+  2. **Thêm mới `Game Designer` (`prd-online-gd`, `G1` + `M1`):** Chạy **`Gemini Neon (<Effort>)`**, đảm nhận soi 5+3 nguồn OG (`re_lookup.py`), thiết kế hệ thống/CSV, kiểm Quirk APK/NGUI buffer và xuất **GDD / Spec Contract + `AC-xx`** — khóa quyền ghi **chỉ** trong `docs/gdd/*.md` (cấm sửa code/CSV/bundle/DB). Làm cầu nối `PM → GD → Dev/Art/Tech-Art → Tester → QA`.
+  3. **Tái cấu trúc `prd-online-qa` (`M1`, read-only) & giữ chuẩn `TA-2` / `Exhaustive Real-World First`:** `prd-online-qa` (`Gemini Neon`) chuyển sang đối chiếu chéo **`GDD của GD ↔ Diff của Dev ↔ Bằng chứng thực tế của Tester`** (chỉ spot-check OG nếu bằng chứng mâu thuẫn GDD); 5 vai trò thực thi (`prd-online-dev-server`, `prd-online-dev-client`, `prd-online-artist`, `prd-online-tech-artist`, `prd-online-tester`) chạy **`Gemini Helium (<Effort>)`** bám `AC-xx` của GD.
+- **Đồng bộ:** Global Rules (`config/AGENTS.md`, `global-rules/rules/AGENTS.md`), Workspace (`AGENTS.md`, `ao_hook.py`, `ao-mumu-e2e-test/SKILL.md`, `ao-og-research/SKILL.md`). Chi tiết tại §50 [docs/session_report.md](file:///e:/PostGitHub/AOPrivateServer/docs/session_report.md).
+
+### 🔄 Cập Nhật Trước (2026-12-28 — `/learn` `PRD Studio v1.1.0` [`TA-2`])
 - **3 cải tiến đã áp dụng đồng bộ trên Global Plugin (`prd-studio v1.1.0`), Global Rule & Workspace:**
   1. **Kiểm thử thực tế đến bến (`Exhaustive Real-World First`):** Siết Gate #4 & #5 trong `prd-studio/rules/AGENTS.md`, `SKILL.md`, `prd-tester.md`, `AOPrivateServer/AGENTS.md`, `ao-mumu-e2e-test/SKILL.md` — bắt buộc test đúng thao tác UI người chơi báo + nạp thật `AO_Patch_*.zip` trên bản nền `%TEMP%` sạch; cấm dùng *"Phạm vi chưa kiểm"* để né bài test khả thi.
   2. **Đổi tên `prd-fx-sfx` → `prd-tech-artist` (`PRD Technical Artist`, thuần Tech-Art theo `TA-2`):** Xóa `prd-fx-sfx.md`, tạo `prd-tech-artist.md` (`Effect/Particle`, `fx_aura_*`, VFX shaders/materials, `--only fx`); chuyển mảng **Audio (`Sound/Vo/ADV/*`, `BGM`, `SE`, `--only voice,bgm`)** sang **`prd-dev-client`**.
