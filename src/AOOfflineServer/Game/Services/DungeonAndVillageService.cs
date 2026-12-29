@@ -634,6 +634,13 @@ public sealed class DungeonAndVillageService
                 var normalLv = ComputeDungeonEnemyLevel(rule, flr);
                 var isFloorBossFloor = rule is { BossEnemyDf: > 0 } && flr == rule.FloorMax;
                 var bossAnchors = new List<int>();
+                var rareAnchorSet = _store.Config.DungeonAnchorAliases
+                    .Where(a => a.Kind == AoDungeonAnchorKind.RareEnemyAnchor
+                        && a.DungeonId == did
+                        && (a.FloorNo == 0 || a.FloorNo == flr))
+                    .Select(a => a.PrefabAnchorPos)
+                    .ToHashSet();
+                var presentRareAnchors = new List<(int Pos, int Cnt)>();
 
                 foreach (var e in req?.PI?.ENS ?? [])
                 {
@@ -645,6 +652,11 @@ public sealed class DungeonAndVillageService
                         && (a.FloorNo == 0 || a.FloorNo == flr)))
                     {
                         // Extra/template boss anchors skipped here and injected by EnsureActiveDungeonQuestBossesLocked.
+                        continue;
+                    }
+                    if (rareAnchorSet.Contains(e.POS))
+                    {
+                        presentRareAnchors.Add((e.POS, cnt));
                         continue;
                     }
                     if ((e.POS is >= 2997 and <= 2999) || (dCfg.BossAnchorPos > 0 && e.POS == dCfg.BossAnchorPos))
@@ -690,6 +702,54 @@ public sealed class DungeonAndVillageService
                                         : 2999;
                     var bLv = rule!.BossLevel > 0 ? rule.BossLevel : normalLv;
                     ens.Add(new EnemySpotData { NO = idx++, POS = bossPos, DF = rule.BossEnemyDf, LV = bLv, RP = string.Empty });
+                }
+
+                // Rare Metal Puni triad spawn (config/table/DungeonFloorRule.csv + DungeonAnchorAlias.csv)
+                if (rule is { RareEnemyDf: > 0, RareSpawnChancePct: > 0, RareMaxPerFloor: > 0 }
+                    && Random.Shared.Next(100) < rule.RareSpawnChancePct)
+                {
+                    if (rareAnchorSet.Count > 0)
+                    {
+                        if (presentRareAnchors.Count > 0)
+                        {
+                            var availableSlots = new List<int>();
+                            foreach (var (rPos, rCnt) in presentRareAnchors)
+                            {
+                                for (var i = 0; i < rCnt; i++) availableSlots.Add(rPos);
+                            }
+                            var spawnCount = Math.Min(rule.RareMaxPerFloor, availableSlots.Count);
+                            for (var i = 0; i < spawnCount; i++)
+                            {
+                                var pickIdx = Random.Shared.Next(availableSlots.Count);
+                                var chosenPos = availableSlots[pickIdx];
+                                availableSlots.RemoveAt(pickIdx);
+                                ens.Add(new EnemySpotData { NO = idx++, POS = chosenPos, DF = rule.RareEnemyDf, LV = normalLv, RP = string.Empty });
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var eligible = new List<int>();
+                        for (var i = 0; i < ens.Count; i++)
+                        {
+                            var x = ens[i];
+                            if (x.POS < 100_000_000
+                                && x.POS is not (>= 2997 and <= 2999)
+                                && (dCfg.BossAnchorPos <= 0 || x.POS != dCfg.BossAnchorPos)
+                                && (rule.BossEnemyDf <= 0 || x.DF != rule.BossEnemyDf))
+                            {
+                                eligible.Add(i);
+                            }
+                        }
+                        var replaceCount = Math.Min(rule.RareMaxPerFloor, eligible.Count);
+                        for (var i = 0; i < replaceCount; i++)
+                        {
+                            var pickIdx = Random.Shared.Next(eligible.Count);
+                            var spotIdx = eligible[pickIdx];
+                            eligible.RemoveAt(pickIdx);
+                            ens[spotIdx].DF = rule.RareEnemyDf;
+                        }
+                    }
                 }
 
                 // Inject active 1F/5F quest bosses if client PI didn't report them

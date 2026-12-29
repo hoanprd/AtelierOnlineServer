@@ -200,7 +200,10 @@ internal static partial class Program
                         PI = new DungeonPosInfoData { ENS = [new DungeonPosCountData { POS = 2000, CNT = 4 }, new DungeonPosCountData { POS = 2001, CNT = 2 }] }
                     });
                 var d10k1F2 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl2, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10001, NO = 2 });
-                var d10k1F2Dfs = (d10k1F2.API?.DGN?.ENS ?? []).Select(e => e.DF).ToList();
+                var d10k1F2Ens = d10k1F2.API?.DGN?.ENS ?? [];
+                var d10k1F2Dfs = d10k1F2Ens.Select(e => e.DF).ToList();
+                var d10k1F2NormalDfs = d10k1F2Ens.Where(e => e.POS != 2000).Select(e => e.DF).ToList();
+                var d10k1F2RareSpots = d10k1F2Ens.Where(e => e.POS == 2000).ToList();
 
                 await PostAoAsync<ResponseDataCommon>(http, baseUrl2, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
                     new DungeonFloorCreateRequest
@@ -239,14 +242,15 @@ internal static partial class Program
                 var d10k1F10Fallback2998 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl2, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10001, NO = 10 });
                 var d10k1F10FallbackBosses = (d10k1F10Fallback2998.API?.DGN?.ENS ?? []).Where(e => e.POS is >= 2997 and <= 2999).ToList();
 
-                Check("10H Dungeon pools (2B: no 301/401, includes 403) & Single-Boss fix (10001 10F=1@2999, 100001 5F=0, 100001 10F=1@2999, fallback=2998)",
-                    d10k1F2Dfs.Count > 0 && d10k1F2Dfs.All(d => d is 201 or 3101 or 1701)
+                Check("10H Dungeon pools (2B: no 301/401, includes 403; POS=2000 rare anchor <=1 & 3112 only) & Single-Boss fix (10001 10F=1@2999, 100001 5F=0, 100001 10F=1@2999, fallback=2998)",
+                    d10k1F2NormalDfs.Count > 0 && d10k1F2NormalDfs.All(d => d is 201 or 3101 or 1701)
+                    && d10k1F2RareSpots.Count <= 1 && d10k1F2RareSpots.All(e => e.DF == 3112)
                     && d10k1F10Bosses.Count == 1 && d10k1F10Bosses[0].DF == 10202 && d10k1F10Bosses[0].POS == 2999
                     && d100k1F5FloorBosses.Count == 0
                     && d100k1F5Ens.Any(e => e.DF == 403) && d100k1F5Ens.All(e => e.DF != 401)
                     && d100k1F10Bosses.Count == 1 && d100k1F10Bosses[0].DF == 13106 && d100k1F10Bosses[0].POS == 2999
                     && d10k1F10FallbackBosses.Count == 1 && d10k1F10FallbackBosses[0].DF == 10202 && d10k1F10FallbackBosses[0].POS == 2998,
-                    $"10001_2F=[{string.Join(",", d10k1F2Dfs)}], 10001_10F_boss={d10k1F10Bosses.Count}@{(d10k1F10Bosses.Count > 0 ? d10k1F10Bosses[0].POS : 0)}, 100001_5F_boss={d100k1F5FloorBosses.Count}, 100001_5F=[{string.Join(",", d100k1F5Ens.Select(e => e.DF))}], 100001_10F_boss={d100k1F10Bosses.Count}@{(d100k1F10Bosses.Count > 0 ? d100k1F10Bosses[0].POS : 0)}, fallback2998={d10k1F10FallbackBosses.Count}@{(d10k1F10FallbackBosses.Count > 0 ? d10k1F10FallbackBosses[0].POS : 0)}");
+                    $"10001_2F=[{string.Join(",", d10k1F2Dfs)}], rare2000={d10k1F2RareSpots.Count}, 10001_10F_boss={d10k1F10Bosses.Count}@{(d10k1F10Bosses.Count > 0 ? d10k1F10Bosses[0].POS : 0)}, 100001_5F_boss={d100k1F5FloorBosses.Count}, 100001_5F=[{string.Join(",", d100k1F5Ens.Select(e => e.DF))}], 100001_10F_boss={d100k1F10Bosses.Count}@{(d100k1F10Bosses.Count > 0 ? d100k1F10Bosses[0].POS : 0)}, fallback2998={d10k1F10FallbackBosses.Count}@{(d10k1F10FallbackBosses.Count > 0 ? d10k1F10FallbackBosses[0].POS : 0)}");
 
                 // 10H-6: Direct Dungeon -> Home enter triggers auto-move of CATEG=11 from RCK -> CON (MVD > 0)
                 var homeFromDun = await PostAoAsync<HomeEnterResponse>(http, baseUrl2, "/aoserver/nat/api/home/Enter", ses);

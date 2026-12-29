@@ -482,7 +482,8 @@ public enum AoDungeonAnchorKind
     Boss = 1,
     QuestArea = 2,
     FloorQuestGate = 3,
-    ExtraBossAnchor = 4
+    ExtraBossAnchor = 4,
+    RareEnemyAnchor = 5
 }
 
 public enum AoShopLimitKind

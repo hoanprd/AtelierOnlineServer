@@ -1594,3 +1594,26 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - **Xóa:** `C:\Users\DELL\.gemini\config\plugins\prd-studio\`.
 - **Global Rules:** `C:\Users\DELL\.gemini\config\AGENTS.md`, `C:\Users\DELL\.gemini\config\plugins\global-rules\rules\AGENTS.md` (§2, §3, §4).
 - **Workspace `AOPrivateServer`:** `AGENTS.md` (§4.6, §5), `.agents/hooks/ao_hook.py` (`handle_session_start` + regex `gdd|game design|thiết kế hệ thống`), `.agents/skills/ao-mumu-e2e-test/SKILL.md`, `.agents/skills/ao-og-research/SKILL.md`, `HANDOFF.md`, `docs/session_report.md` *(đã commit & push lên `origin/Develop`)*.
+
+
+## 51. Khắc Phục Softlock Main Quest Chương 6 (Bergamot) — Bộ Ba Metal Puni (`3112` / `3119` / `3111`), 1-DMG & Drop `10330002` (`2026-12-29`)
+
+### 1. Chẩn đoán 4 Nguyên nhân Gốc & GDD (`prd-online-gd`, `v1.2 — Approved`)
+- **GDD:** [docs/gdd/ch6_silver_puni_spawn_drop.md](file:///e:/PostGitHub/AOPrivateServer/docs/gdd/ch6_silver_puni_spawn_drop.md) (`AC-01..AC-10`).
+- **Quyết định `[Thiếu Data OG / Server-Only]` đã user chốt:** **`F-A`** (`100%` Albus `12024/12025`, `Lv5` solo), **`D-A @ 35%`** (7 dungeon `PartsProcedural`: `1–10F→3112 / 11–20F→3119 / 21F+→3111`, `Max=1`), **`R-A`** (`ForceRareChest=1`, `100%` `10330002`/`10330003`), **`E-A`** (`KD=[]` strict OG → `0` EXP/Ether/Drop + `KILL=1`) + 3 Guardrails `(a/b/c)`.
+- **4 Root Causes:** (1) `FieldEnemyZone.csv` dòng 5 tắt cứng `3112` (`Disabled=1`) do hiểu nhầm là Gold Puni; (2) `DungeonAndVillageService.cs` ghi đè neo Puni hiếm gốc (`2000`/`2004`/`2005`) bằng `normalPool`; (3) `BattleService.cs:210` ép `HP = Math.Max(10, ...)` lệch OG `HP=4`; (4) thiếu `3119` trong `EnemyDropPool.csv`, thiếu `3119|3111` trong `ForceSoloEnemyDfs`, `RollChestTier` hardcode `3112`, `KD=[]` fallback ăn loot oan, và `FieldSessions.KilledEnemies` chạy cả khi `isDungeon == true`.
+- **Xác minh OG native APK:** `Skill 9002` (`eONE_DAMAGE = 0x89`) + `SDEF/MDEF=9999` chạy native trên client APK (Poison/Burn bỏ qua); `Skill 6001` (`eESCAPE = 4`, `effectValue = 3.0`) chạy native; `enemy031_11/12/19.dat` & `icon_item(_s)_{10330002,10330003,10950004}.dat` đủ 100% → `0` sửa Client/Bundle/Art/VFX.
+
+### 2. Thay đổi đã triển khai (`prd-online-dev-server` — 17 file đúng phạm vi)
+- **Config / Docs (7 file):** `FieldEnemyZone.csv` (`+SpawnChancePct`, mở `3112` `12024..12025` `Lv5` solo `100%`), `DungeonAnchorAlias.csv` (`+6` neo `RareEnemyAnchor`), `DungeonFloorRule.csv` (`+RareEnemyDF,RareSpawnChancePct,RareMaxPerFloor` cho 7 dungeon `PartsProcedural`), `EnemyDropPool.csv` (`+3119 → 100% 10330002`), `GlobalConfig.csv` (`ForceSoloEnemyDfs = 3112|3119|3111|1003112`), `EnumReference.csv`, `config/README.md`.
+- **Server C# (7 file):** `GameConfigEnums.cs` (`RareEnemyAnchor = 5`), `GameConfigModels.cs`, `GameConfigStore.cs`, `PlayerStateModels.cs` (`HiddenByChanceEnemies`, `ChanceRolled`), `FieldService.cs` (roll 1 lần dưới `lock (fs)` chống desync), `DungeonAndVillageService.cs` (Guardrail `b`: 5 dungeon có neo chỉ spawn trên neo OG, `20001`/`70002` fallback thay tối đa 1 slot thường), `BattleService.cs` (`HP = Math.Max(1,...)`, Guardrail `a` loại `ForceSoloEnemyDfs` khỏi companion, `RollChestTier`, Guardrail `c` strict OG `KD=[]`, cô lập `!session.IsDungeon`).
+- **SmokeTest (3 file):** `Suite03_CsvConfigAndReload.cs` (`17 → 23`), `Suite10b_Phase2PostTestFixes.cs` (`10001 2F` `POS==2000`), `Suite20_ArchitectureAndWalAudit.cs` (thêm `20L` & `20M`).
+
+### 3. Kiểm chứng & Nghiệm thu (`prd-online-tester` + `prd-online-qa` — `PASS WITH MINOR NOTES`)
+- **Tier 1:** `dotnet build AOOfflineServer.sln --no-restore` (`0W/0E`); `AOOfflineServer.SmokeTest` **`PASS=209, FAIL=0` (`63.64s`/`73.80s`)**, `CatchAllCount=0`; `6/6` CSV UTF-8 BOM sạch, `0` unquoted comma.
+- **Tier 2 Live MuMu Player 12 (DB cô lập `ch6_e2e.db`, 9/9 PNG proofs tại `<artifact>/ch6_silver_puni_proofs/`):**
+  - `01_albus_field_silver_puni.png` (`Lv5 ぷにぷに？` chrome silver tại `POS=12024`), `02_combat_1dmg_silver_puni.png` (sát thương `1`, HP `3/4`), `03_drop_puniball_result.png` (`ぷに玉？` 3★, `Q62`).
+  - `04b_dungeon_10001_6f_map_silver_puni.png`, `04_dungeon_10001_6f_silver_puni.png`, `04c_dungeon_10001_6f_drop_result.png` (`10001 6F` Flow `9`, `Lv11 ぷにぷに？` 1-DMG rớt `ぷに玉？`, `Q64`). *(Xác minh `dungeonInfo.json`: `10001 1F/2F` Flows `4/5` gốc không đặt neo `POS=2000`; `3F–35F` Flows `1/2/3/8/9` mang `5` neo.)*
+  - `05_craft_magic_book.png` (`調合` `10950004` `魔法の書`, `QTY=32`), `06a_mq_06_020_adv.png` (`MQ_06_020` ADV), `06_ch6_bergamot_clear.png` (`世界へのはばたき2` `Quest CLEAR`, DB `100006002 STT=4, CLR=1`).
+- **Audit & An toàn:** `server_combined.log` (`918` dòng): `0` Catch-All/404/5xx/asset-miss/exception/ERR; Dev DB `ao_private.db` giữ nguyên (`SHA-256 = 4339470DF112AD6F79D9F4EC2201099CA55C412163B291FFC017430490A8A723`).
+- **Phát hiện non-blocking / Out-of-scope:** `7` NRE `Game_Chara_BA_Base+<AnimLoad>` xuất hiện ở cả `7/7` trận (gồm cả `5/5` trận thường, pre-existing); `ActiveDungeon` `dspot.KILL=1` (`BattleService.cs:683–688`) có thể guard thêm `(!hasSession || session!.IsDungeon)` cho đối xứng; **`10120001` `竹` (*Bamboo*)** thiếu nguồn lặp lại (Side Ch.34/36, Commission Ch.37) tách ticket riêng; chưa `git commit`/`git push`/build patch `v1.0.2`.

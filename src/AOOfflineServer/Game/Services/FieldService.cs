@@ -60,9 +60,29 @@ public sealed class FieldService
         var key = areaId > 0 ? areaId : 1;
         var cached = _store.SpawnTemplateCache.GetOrAdd(key, ParseSpawnListForArea);
         FieldSessionState? fs = null;
+        HashSet<int>? hiddenByChance = null;
         if (playerId > 0)
         {
-            _store.FieldSessions.TryGetValue((playerId, key), out fs);
+            fs = _store.FieldSessions.GetOrAdd((playerId, key), _ => new FieldSessionState());
+            lock (fs)
+            {
+                if (!fs.ChanceRolled)
+                {
+                    foreach (var e in cached.ENS)
+                    {
+                        var zone = _worldRule.FindMatchingEnemyZone(key, e.NO, e.DF);
+                        if (zone is { SpawnChancePct: < 100 } && Random.Shared.Next(100) >= zone.SpawnChancePct)
+                        {
+                            fs.HiddenByChanceEnemies.Add(e.NO);
+                        }
+                    }
+                    fs.ChanceRolled = true;
+                }
+                if (fs.HiddenByChanceEnemies.Count > 0)
+                {
+                    hiddenByChance = [.. fs.HiddenByChanceEnemies];
+                }
+            }
         }
 
         var spt = cached.SPT.Select(p => new PickupSpotData
@@ -142,7 +162,9 @@ public sealed class FieldService
         }
         var gim = gimList.ToArray();
 
-        var ensList = cached.ENS.Select(e => new EnemySpotData
+        var ensList = cached.ENS
+            .Where(e => hiddenByChance is null || !hiddenByChance.Contains(e.NO))
+            .Select(e => new EnemySpotData
         {
             NO = e.NO,
             POS = e.POS,

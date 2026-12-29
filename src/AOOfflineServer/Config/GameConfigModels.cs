@@ -219,7 +219,8 @@ public sealed record FieldEnemyZoneRow(
     int[] CompanionMixDfs,
     string TimeMask12,
     bool Disabled,
-    int OverrideEnemyDf = 0);
+    int OverrideEnemyDf = 0,
+    int SpawnChancePct = 100);
 
 public sealed record StarterInventoryRow(
     AoInventoryPlace Place,
@@ -411,7 +412,10 @@ public sealed record DungeonFloorRuleRow(
     int BossLevel,
     int GatherAreaId,
     int GatherQualityBonusPerFloor,
-    bool IsWayPointFloor = false);
+    bool IsWayPointFloor = false,
+    int RareEnemyDf = 0,
+    int RareSpawnChancePct = 0,
+    int RareMaxPerFloor = 0);
 
 public sealed record DungeonAnchorAliasRow(
     int DungeonId,

@@ -1,5 +1,5 @@
 ﻿//,DungeonID,LogicalPOS,PrefabAnchorPOS,Kind,FloorNo,Note
-Gõ // hoặc # để ẩn dòng,Mã DungeonID,POS logic từ quest.json / QuestEnemySpawn.csv / ExtraBoss,POS neo thật có sẵn trong prefab EN OBB,"Loại neo (AoDungeonAnchorKind: Boss=1 / QuestArea=2 / FloorQuestGate=3 / ExtraBossAnchor=4)","Số tầng áp dụng (0 = mọi tầng, >0 = chỉ tầng chỉ định)",Ghi chú kỹ thuật đối chiếu EN OBB
+Gõ // hoặc # để ẩn dòng,Mã DungeonID,POS logic từ quest.json / QuestEnemySpawn.csv / ExtraBoss,POS neo thật có sẵn trong prefab EN OBB,"Loại neo (AoDungeonAnchorKind: Boss=1 / QuestArea=2 / FloorQuestGate=3 / ExtraBossAnchor=4 / RareEnemyAnchor=5)","Số tầng áp dụng (0 = mọi tầng, >0 = chỉ tầng chỉ định)",Ghi chú kỹ thuật đối chiếu EN OBB
 ,70003,100041004,502007,Boss,0,EN OBB 70003 Flow 8 dùng neo 502007_Boss cho Ch.41 Boss 100041004
 ,70002,100042003,402007,Boss,0,EN OBB 70002 Flow 1/8 dùng neo 402007_Boss cho Ch.42 Boss 100042003
 ,70002,200049001,402007,Boss,0,EN OBB 70002 Flow 8 dùng neo 402007_Boss cho Side Ch.49 Boss 200049001
@@ -17,3 +17,9 @@ Gõ // hoặc # để ẩn dòng,Mã DungeonID,POS logic từ quest.json / Quest
 ,8020001,850000001,850000001,ExtraBossAnchor,0,Extra Dungeon 8020001 neo Onodrim (bơm qua EnsureActiveDungeonQuestBossesLocked)
 ,8020001,1001,1001,ExtraBossAnchor,0,Extra Dungeon 8020001 bỏ qua neo mẫu 1001 mặc định
 ,8020001,1002,1002,ExtraBossAnchor,0,Extra Dungeon 8020001 bỏ qua neo mẫu 1002 mặc định
+,10001,3112,2000,RareEnemyAnchor,0,EN OBB 10001 Flow 1/2/3/8/9 dùng neo 00002000_Spawner_Puni12 cho Metal Puni
+,100001,3112,2004,RareEnemyAnchor,0,EN OBB 100001 Flow 1/2/3/8/9/10 dùng neo 00002004_Spawner_Puni12 cho Metal Puni
+,30002,3112,2000,RareEnemyAnchor,0,EN OBB 30002 Flow 1/3/8/9 dùng neo 00002000_Spawner_Puni12 cho Metal Puni
+,30002,3112,2004,RareEnemyAnchor,0,EN OBB 30002 Flow 1/3/8/9 dùng neo 00002004_Spawner_Puni12 cho Metal Puni
+,50001,3112,2005,RareEnemyAnchor,0,EN OBB 50001 Flow 1/2/3/8/9 dùng neo 00002005_RarePuni cho Metal Puni
+,60002,3112,2004,RareEnemyAnchor,0,EN OBB 60002 Flow 1/2/3/8/9 dùng neo 00002004_RarePuni cho Metal Puni

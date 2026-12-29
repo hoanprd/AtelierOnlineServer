@@ -559,3 +559,4 @@ WealthDF,116,EmperorMedal,エンペラーメダル (Shop tab 12)
 WealthDF,122,EntaMedal,エンタメダル (Shop tab 12)
 DungeonAnchorKind,3,FloorQuestGate,Khóa hiển thị QuestArea theo đúng tầng Dungeon (cột FloorNo > 0) trong DungeonAnchorAlias.csv
 DungeonAnchorKind,4,ExtraBossAnchor,Đánh dấu neo Boss Extra/mẫu cần bỏ qua khi sinh tầng thường trong DungeonAnchorAlias.csv
+DungeonAnchorKind,5,RareEnemyAnchor,Đánh dấu neo prefab EN OBB dành riêng cho quái hiếm Metal Puni (vd 2000/2004/2005) trong DungeonAnchorAlias.csv

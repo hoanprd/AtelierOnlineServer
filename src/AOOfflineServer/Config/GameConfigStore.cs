@@ -669,7 +669,8 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             r.GetIntArray("CompanionMixDFs"),
             r.GetString("TimeMask12"),
             r.GetBool("Disabled"),
-            r.HasColumn("OverrideEnemyDF") ? r.GetInt("OverrideEnemyDF", 0) : 0)).ToList();
+            r.HasColumn("OverrideEnemyDF") ? r.GetInt("OverrideEnemyDF", 0) : 0,
+            r.HasColumn("SpawnChancePct") ? Math.Clamp(r.GetInt("SpawnChancePct", 100), 0, 100) : 100)).ToList();
     }
 
     private static List<StarterInventoryRow> LoadStarterInventory(string path, ref int tableCount)
@@ -972,7 +973,10 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             BossLevel: r.GetInt("BossLevel", 1),
             GatherAreaId: r.GetInt("GatherAreaID", 1),
             GatherQualityBonusPerFloor: r.HasColumn("GatherQualityBonusPerFloor") ? r.GetInt("GatherQualityBonusPerFloor", 0) : 0,
-            IsWayPointFloor: r.HasColumn("IsWayPointFloor") && r.GetBool("IsWayPointFloor", false))).ToList();
+            IsWayPointFloor: r.HasColumn("IsWayPointFloor") && r.GetBool("IsWayPointFloor", false),
+            RareEnemyDf: r.HasColumn("RareEnemyDF") ? r.GetInt("RareEnemyDF", 0) : 0,
+            RareSpawnChancePct: r.HasColumn("RareSpawnChancePct") ? Math.Clamp(r.GetInt("RareSpawnChancePct", 0), 0, 100) : 0,
+            RareMaxPerFloor: r.HasColumn("RareMaxPerFloor") ? Math.Max(0, r.GetInt("RareMaxPerFloor", 0)) : 0)).ToList();
     }
 
     private static List<DungeonAnchorAliasRow> LoadDungeonAnchorAliases(string path, ref int tableCount)

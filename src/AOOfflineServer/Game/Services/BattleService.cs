@@ -207,7 +207,7 @@ public sealed class BattleService
 
             return new CharaSpecData
             {
-                HP = Math.Max(10, Stat("HP", 65)),
+                HP = Math.Max(1, Stat("HP", 65)),
                 EXP = Math.Max(1, Stat("EXP", 1)),
                 SATK = Stat("SATK", 150),
                 SDEF = Stat("SDEF", 140),
@@ -305,6 +305,7 @@ public sealed class BattleService
         var lookup = _master.GetEnemyLookup().ByDf;
         bool IsEligibleNormal(int df) =>
             df > 0 && df < 100_000_000
+            && !_store.Config.Global.ForceSoloEnemyDfs.Contains(df)
             && (!lookup.TryGetValue(df, out var em) || (!em.IsBoss && em.Size < 2));
 
         int[] candidates = [];
@@ -346,7 +347,8 @@ public sealed class BattleService
         var forceRare = _store.Config.EnemyDropPools.Any(r => r.EnemyDf == enemyDf && r.ForceRareChest);
         if (!forceRare && master is not null && master.Kind > 0 && master.Category > 0)
         {
-            if (_master.GetEnemyLookup().ByKindCat.TryGetValue((master.Kind, master.Category), out var baseDf) && baseDf == 3112)
+            if (_master.GetEnemyLookup().ByKindCat.TryGetValue((master.Kind, master.Category), out var baseDf)
+                && _store.Config.Global.ForceSoloEnemyDfs.Contains(baseDf))
             {
                 forceRare = _store.Config.EnemyDropPools.Any(r => r.EnemyDf == baseDf && r.ForceRareChest);
             }
@@ -534,13 +536,16 @@ public sealed class BattleService
             ? session.Enemies
             : [new ActiveBattleEnemy(1, spotNo == 102 ? 301 : 3101, 1, 1)];
 
+        var isExplicitEmptyKill = req?.KD is not null && req.KD.Length == 0;
         var kdNos = req?.KD is { Length: > 0 }
             ? req.KD.Select(k => (int)k.NO).ToHashSet()
             : [];
-        var killedEnemies = kdNos.Count > 0
-            ? waveEnemies.Where(e => kdNos.Contains(e.No)).ToList()
-            : waveEnemies;
-        if (killedEnemies.Count == 0) killedEnemies = waveEnemies;
+        var killedEnemies = isExplicitEmptyKill
+            ? []
+            : (kdNos.Count > 0
+                ? waveEnemies.Where(e => kdNos.Contains(e.No)).ToList()
+                : waveEnemies);
+        if (!isExplicitEmptyKill && killedEnemies.Count == 0) killedEnemies = waveEnemies;
 
         lock (_store.GetPlayerLock(acc.Id))
         {
@@ -555,23 +560,26 @@ public sealed class BattleService
                 s.Inventory.CON?.RemoveAll(i => usedIds.Contains(i.ID));
             }
 
-            if (spotNo > 0)
+            if (!(hasSession && session!.IsDungeon) && spotNo > 0)
             {
                 var fs = _store.FieldSessions.GetOrAdd((acc.Id, areaId), _ => new FieldSessionState());
                 fs.KilledEnemies.Add(spotNo);
             }
 
-            s.Stats.BattleWinCount++;
-            s.Stats.TotalKillCount += killedEnemies.Count;
-            _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.EnemyKill, killedEnemies.Count);
-            _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleWin, 1);
-            var battleSkillCount = Math.Max(0, req?.SKL_ACT_CNT ?? 0)
-                + Math.Max(0, req?.SKL_L_CNT ?? 0)
-                + Math.Max(0, req?.BA_USG_CNT ?? 0)
-                + (req?.USSKL?.Count ?? 0);
-            if (battleSkillCount > 0)
+            if (killedEnemies.Count > 0)
             {
-                _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleSkillUseWin, battleSkillCount);
+                s.Stats.BattleWinCount++;
+                s.Stats.TotalKillCount += killedEnemies.Count;
+                _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.EnemyKill, killedEnemies.Count);
+                _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleWin, 1);
+                var battleSkillCount = Math.Max(0, req?.SKL_ACT_CNT ?? 0)
+                    + Math.Max(0, req?.SKL_L_CNT ?? 0)
+                    + Math.Max(0, req?.BA_USG_CNT ?? 0)
+                    + (req?.USSKL?.Count ?? 0);
+                if (battleSkillCount > 0)
+                {
+                    _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.BattleSkillUseWin, battleSkillCount);
+                }
             }
 
             var hasPowder = _store.FairyPowderExpiryUtc.TryGetValue(acc.Id, out var exp) && exp > DateTime.UtcNow;
@@ -653,19 +661,24 @@ public sealed class BattleService
                 }
             }
 
-            var sklEffects = EvaluateBattleFinishPassivesLocked(
-                acc, s, req, snap,
-                isBossBattle,
-                enemyEtherByNo,
-                regularChestDrops,
-                addedItems,
-                questRewardAdded,
-                dropRefs,
-                changedQuests,
-                ref gainedExp,
-                ref gainedEther);
+            var sklEffects = killedEnemies.Count > 0
+                ? EvaluateBattleFinishPassivesLocked(
+                    acc, s, req, snap,
+                    isBossBattle,
+                    enemyEtherByNo,
+                    regularChestDrops,
+                    addedItems,
+                    questRewardAdded,
+                    dropRefs,
+                    changedQuests,
+                    ref gainedExp,
+                    ref gainedEther)
+                : [];
 
-            PlayerStateStore.AddWealthLocked(s, df: 2, delta: gainedEther);
+            if (gainedEther > 0)
+            {
+                PlayerStateStore.AddWealthLocked(s, df: 2, delta: gainedEther);
+            }
 
             if (_store.ActiveDungeon.TryGetValue(acc.Id, out var dun)
                 && _store.DungeonFloorCache.TryGetValue((acc.Id, dun.DungeonId, dun.FloorNo), out var dgnField))
@@ -685,46 +698,49 @@ public sealed class BattleService
 
             var achieves = new List<BattleFinishAchieveData>();
             var anyPartyChanged = false;
-            foreach (var q in s.Quests.ToList())
+            if (killedEnemies.Count > 0)
             {
-                if (q.STT != (int)AoQuestState.Ordering) continue;
-                var qChanged = false;
-                if (q.ENM is { Length: > 0 })
+                foreach (var q in s.Quests.ToList())
                 {
-                    foreach (var killed in killedEnemies)
+                    if (q.STT != (int)AoQuestState.Ordering) continue;
+                    var qChanged = false;
+                    if (q.ENM is { Length: > 0 })
                     {
-                        foreach (var cond in q.ENM)
+                        foreach (var killed in killedEnemies)
+                        {
+                            foreach (var cond in q.ENM)
+                            {
+                                if (cond.NOW >= cond.BDR) continue;
+                                if (cond.DF != killed.EnemyDf && cond.DF != 0) continue;
+                                cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
+                                qChanged = true;
+                            }
+                        }
+                    }
+                    if (q.BTL is { Length: > 0 })
+                    {
+                        foreach (var cond in q.BTL)
                         {
                             if (cond.NOW >= cond.BDR) continue;
-                            if (cond.DF != killed.EnemyDf && cond.DF != 0) continue;
                             cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
                             qChanged = true;
                         }
                     }
-                }
-                if (q.BTL is { Length: > 0 })
-                {
-                    foreach (var cond in q.BTL)
-                    {
-                        if (cond.NOW >= cond.BDR) continue;
-                        cond.NOW = Math.Min(cond.BDR, cond.NOW + 1);
-                        qChanged = true;
-                    }
-                }
 
-                if (!qChanged) continue;
-                if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
-                {
-                    var completedList = _quest.CompleteQuestLocked(acc, s, q, questRewardAdded, out var qPartyChanged);
-                    foreach (var d in completedList)
+                    if (!qChanged) continue;
+                    if (MasterQuestCatalog.AreAllConditionsSatisfied(q))
                     {
-                        if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                        var completedList = _quest.CompleteQuestLocked(acc, s, q, questRewardAdded, out var qPartyChanged);
+                        foreach (var d in completedList)
+                        {
+                            if (changedQuests.All(x => x.DF != d.DF)) changedQuests.Add(d);
+                        }
+                        if (qPartyChanged) anyPartyChanged = true;
+                        achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
                     }
-                    if (qPartyChanged) anyPartyChanged = true;
-                    achieves.Add(new BattleFinishAchieveData { NAME = q.NAME });
+                    // OG QuestAcheiveManager treats any QST.LIST entry with STT=3 & STP=2 as newly started
+                    // and opens the 受注 popup; partial progress stays persisted in save state only.
                 }
-                // OG QuestAcheiveManager treats any QST.LIST entry with STT=3 & STP=2 as newly started
-                // and opens the 受注 popup; partial progress stays persisted in save state only.
             }
 
             foreach (var reconciled in _quest.ReconcileQuestsAndDegreesLocked(s))
@@ -732,7 +748,9 @@ public sealed class BattleService
                 if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
             }
 
-            var mrs = _ranking.ProcessBattleScoreLocked(s, req?.SCR, areaId, killedEnemies);
+            var mrs = killedEnemies.Count > 0
+                ? _ranking.ProcessBattleScoreLocked(s, req?.SCR, areaId, killedEnemies)
+                : new BattleFinishMiniRankingScoreData();
             _recipe.UnlockRecipesForObtainedItemsLocked(s, addedItems.Concat(questRewardAdded).Select(i => i.DF));
             _store.SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0

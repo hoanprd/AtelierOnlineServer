@@ -162,6 +162,8 @@ internal sealed class FieldSessionState
     public HashSet<int> PickedSpots { get; } = [];
     public HashSet<int> ActivatedGimmicks { get; } = [];
     public HashSet<int> KilledEnemies { get; } = [];
+    public HashSet<int> HiddenByChanceEnemies { get; } = [];
+    public bool ChanceRolled { get; set; }
 }
 
 internal sealed record DungeonSpotMeta(int SpotKind, int GatherAreaId, int QualityBonus);

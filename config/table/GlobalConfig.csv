@@ -121,7 +121,7 @@ Event,EnableHomeEventBanners,Hiển thị banner sự kiện trên màn hình ch
 Event,EnableMiniRanking,Hiển thị khung Mini Ranking trên màn hình Học viện (HomeEnter.MMRI),0
 Tutorial,TutorialCompleteQuestDf,Mã QuestDF hoàn thành Tutorial mở khóa toàn bộ tính năng Học viện (mặc định OG = 100001001),100001001
 Tutorial,StarterPuniQuestDf,Mã Ủy thác diệt Puni đầu tiên ép đánh solo tại Area 1 (mặc định OG = 300001003),300001003
-Battle,ForceSoloEnemyDfs,Danh sách EnemyDF luôn ép đánh solo 1 con (ngăn cách bởi |),3112|1003112
+Battle,ForceSoloEnemyDfs,Danh sách EnemyDF luôn ép đánh solo 1 con (ngăn cách bởi |),3112|3119|3111|1003112
 Gather,FairyPowderItemDf,ItemDF mặc định của Bột Tiên rắc ngoài bản đồ (mặc định OG = 10510001),10510001
 Alchemy,DefaultFallbackRecipeDf,RecipeDF dự phòng khi request điều chế không truyền DF (mặc định OG = 10490001),10490001
 Dungeon,DefaultFallbackDungeonId,DungeonID dự phòng khi không tìm thấy hầm ngục đang chạy,10001
