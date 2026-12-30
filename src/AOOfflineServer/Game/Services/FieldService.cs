@@ -38,6 +38,7 @@ public sealed class FieldService
             var rid = ++s.NextRoomId;
             var actualArea = areaId > 0 ? areaId : 1;
             _store.RoomToArea[rid] = actualArea;
+            _store.ActiveDungeon.TryRemove(acc.Id, out _);
             _store.FieldSessions[(acc.Id, actualArea)] = new FieldSessionState();
             _store.SaveLocked(acc.Id, s);
             return new ExploreRoomCreateData
@@ -177,6 +178,7 @@ public sealed class FieldService
             KILL = fs is not null && fs.KilledEnemies.Contains(e.NO) ? 1 : 0
         }).ToList();
 
+        var replacedQuestPosSet = new HashSet<int>();
         if (activeEnemyDfs.Count > 0 || activeQuestDfs.Count > 0)
         {
             if (_store.QuestEnemyTemplateCache.TryGetValue(key, out var qTemplates))
@@ -188,6 +190,7 @@ public sealed class FieldService
                     var effDf = qSp is { EnemyDf: > 0 } ? qSp.EnemyDf : t.DF;
                     if (!activeEnemyDfs.Contains(effDf) && !activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
                     if (ensList.Any(x => x.NO == t.NO)) continue;
+                    if (t.POS < 100_000_000) replacedQuestPosSet.Add(t.POS);
                     var lv = qSp is { Level: > 0 } ? Math.Clamp(qSp.Level, 1, 99) : ResolveQuestEnemyLevel(key, t.NO, effDf, t.LV.ToString());
                     ensList.Add(new EnemySpotData
                     {
@@ -212,6 +215,7 @@ public sealed class FieldService
                 if (!activeQuestDfs.Contains(sp.QuestDf) && !activeEnemyDfs.Contains(sp.EnemyDf)) continue;
                 var spotPos = sp.SpotPosId > 0 ? sp.SpotPosId : (sp.QuestDf > 0 ? sp.QuestDf : sp.EnemyDf);
                 if (spotPos <= 0) continue;
+                if (spotPos < 100_000_000) replacedQuestPosSet.Add(spotPos);
                 var lv = sp.Level > 0 ? Math.Clamp(sp.Level, 1, 99) : ResolveQuestEnemyLevel(key, spotPos, sp.EnemyDf, null);
                 var existingIdx = ensList.FindIndex(x => x.NO == spotPos);
                 if (existingIdx >= 0)
@@ -243,6 +247,49 @@ public sealed class FieldService
                     LV = lv,
                     RP = string.Empty,
                     KILL = fs is not null && fs.KilledEnemies.Contains(spotPos) ? 1 : 0
+                });
+            }
+        }
+
+        // Hide normal enemy spots standing directly under/overlapping active Quest Bosses (GlobalConfig.QuestBossOverlapHideRadius).
+        var bossHideRadius = _store.Config.Global.QuestBossOverlapHideRadius;
+        if (key != 90 && bossHideRadius > 0)
+        {
+            var activeQuestBossCoords = new List<(double X, double Z)>();
+            foreach (var e in ensList)
+            {
+                if (e.POS < 100_000_000 || e.KILL != 0) continue;
+                if (_store.EnemySpotCoords.TryGetValue((key, e.POS), out var bCoord))
+                {
+                    activeQuestBossCoords.Add(bCoord);
+                }
+                else
+                {
+                    var qSp = _store.Config.QuestEnemySpawns.FirstOrDefault(sp =>
+                        sp.AreaId == key && sp.DungeonId == 0
+                        && (sp.SpotPosId == e.POS || sp.QuestDf == e.POS)
+                        && (sp.X != 0 || sp.Z != 0));
+                    if (qSp is not null)
+                    {
+                        activeQuestBossCoords.Add((qSp.X, qSp.Z));
+                    }
+                }
+            }
+
+            if (activeQuestBossCoords.Count > 0)
+            {
+                var radiusSq = bossHideRadius * bossHideRadius;
+                ensList.RemoveAll(e =>
+                {
+                    if (e.POS >= 100_000_000 || replacedQuestPosSet.Contains(e.POS)) return false;
+                    if (!_store.EnemySpotCoords.TryGetValue((key, e.POS), out var nCoord)) return false;
+                    foreach (var bCoord in activeQuestBossCoords)
+                    {
+                        var dx = nCoord.X - bCoord.X;
+                        var dz = nCoord.Z - bCoord.Z;
+                        if (dx * dx + dz * dz <= radiusSq) return true;
+                    }
+                    return false;
                 });
             }
         }
@@ -501,6 +548,11 @@ public sealed class FieldService
 
                 case 3:
                 {
+                    if (double.TryParse(cols[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var sx)
+                        && double.TryParse(cols[4].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var sz))
+                    {
+                        _store.EnemySpotCoords[(areaId, pos)] = (sx, sz);
+                    }
                     var segs = meta.Split('/');
                     // Area 10+ normal spawners use 102001+ (or 90010025 in event areas); quest/special spawners use segs[9] != 0 or 9-digit quest/boss IDs (>= 100_000_000).
                     var isQuestOnly = pos >= 100_000_000 || (segs.Length > 9 && int.TryParse(segs[9], out var qo) && qo != 0);
@@ -637,6 +689,7 @@ public sealed class FieldService
             _store.PlayerCurrentArea[acc.Id] = targetArea;
             if (!isReload)
             {
+                _store.ActiveDungeon.TryRemove(acc.Id, out _);
                 _store.FieldSessions.TryAdd((acc.Id, targetArea), new FieldSessionState());
             }
 

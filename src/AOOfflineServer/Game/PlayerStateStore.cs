@@ -52,6 +52,7 @@ public sealed class PlayerStateStore
     internal ConcurrentDictionary<(long PlayerId, int DungeonId, int FloorNo, int GimmickNo), int> DungeonGimmickPos { get; } = new();
     internal ConcurrentDictionary<int, List<EnemySpotData>> QuestEnemyTemplateCache { get; } = new();
     internal ConcurrentDictionary<int, List<GimmickSpotData>> QuestAreaTemplateCache { get; } = new();
+    internal ConcurrentDictionary<(int AreaId, int Pos), (double X, double Z)> EnemySpotCoords { get; } = new();
 
     public PlayerStateStore(
         IPlayerRepository db,
@@ -103,6 +104,7 @@ public sealed class PlayerStateStore
         QuestAreaTemplateCache.Clear();
         SpotKinds.Clear();
         GimmickPrefabs.Clear();
+        EnemySpotCoords.Clear();
     }
 
 

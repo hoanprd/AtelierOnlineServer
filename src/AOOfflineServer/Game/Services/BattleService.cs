@@ -680,7 +680,7 @@ public sealed class BattleService
                 PlayerStateStore.AddWealthLocked(s, df: 2, delta: gainedEther);
             }
 
-            if (_store.ActiveDungeon.TryGetValue(acc.Id, out var dun)
+            if ((!hasSession || session!.IsDungeon) && _store.ActiveDungeon.TryGetValue(acc.Id, out var dun)
                 && _store.DungeonFloorCache.TryGetValue((acc.Id, dun.DungeonId, dun.FloorNo), out var dgnField))
             {
                 var dspot = dgnField.ENS.FirstOrDefault(e => e.NO == spotNo);

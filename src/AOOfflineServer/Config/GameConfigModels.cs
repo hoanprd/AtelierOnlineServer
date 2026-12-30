@@ -36,6 +36,7 @@ public sealed record GlobalConfigValues
     public int ContainerAutoMoveMinChapter { get; init; } = 5;
     public bool AllowDeliverFromContainerAtHome { get; init; } = true;
     public bool RetroactiveGetQuestCheck { get; init; } = false;
+    public double QuestBossOverlapHideRadius { get; init; } = 5.0;
     public int ManualItemSlotLimit { get; init; } = 2;
     public int EquipFavMax { get; init; } = 10;
     public int SubEquipBaseSlots { get; init; } = 5;

@@ -25,6 +25,7 @@ Inventory,ContainerExpandMaxCount,"Số lần mở rộng Kho Học viện tối
 Inventory,ContainerAutoMoveMinChapter,"Chương chính đã hoàn thành tối thiểu để tự chuyển nguyên liệu (CATEG=11) từ RCK -> CON khi về Học viện (mặc định OG = 5 khi mở khóa コンテナ)",5
 Inventory,AllowDeliverFromContainerAtHome,"Cho phép nộp vật phẩm trực tiếp từ Kho đồ (コンテナ) khi cống nạp nhiệm vụ tại Học viện (1=bật, 0=chỉ nộp từ Ba-lô; Field/Village luôn chỉ nộp từ Ba-lô)",1
 Quest,RetroactiveGetQuestCheck,"Kiểm tra hồi tố vật phẩm có sẵn trong kho khi bấm nhận nhiệm vụ TYPE=5009 GET (0=chỉ tính chế tạo/nhặt/mua mới sau khi nhận [mặc định 2A], 1=quét kho cũ tự hoàn thành ngay khi nhận)",0
+Quest,QuestBossOverlapHideRadius,"Bán kính (m, mặt phẳng X/Z) tự tạm ẩn quái thường đứng chồng vị trí với Boss Quest đang nhận (0=tắt; mặc định 5.0m tránh đè xác như 100003003/12026 ở Albus & 200013007/20030 ở Arteria)",5.0
 Inventory,ManualItemSlotLimit,Số ô sử dụng item thủ công trong chiến đấu lúc mở đầu (MANU.LIM = 2),2
 Inventory,EquipFavMax,Số bộ trang bị yêu thích tối đa lưu mỗi nhân vật (EquipFavoList.MAX),10
 Inventory,SubEquipBaseSlots,Số ô trang bị phụ (SubEquip) nền tảng ở Grade chuẩn,5

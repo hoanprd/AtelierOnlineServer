@@ -534,7 +534,32 @@ public sealed class PatchService
             if (touchedBundleData)
                 RefreshBundlePackManifestCounts(appRoot);
 
-            // 7. Update server/version.json atomically (preserve ApkVersion & UpdateFeedUrl)
+            // 7. Stage Launcher self-swap script BEFORE updating server/version.json (P1-2)
+            string swapScriptPath = string.Empty;
+            string stagedNewExePath = string.Empty;
+            if (manifest.IncludesLauncher && stagedLauncher)
+            {
+                var stagedExe = Path.Combine(stageFilesDir, LauncherExeName);
+                stagedNewExePath = Path.Combine(stagingBase, LauncherExeName + ".new");
+                File.Copy(stagedExe, stagedNewExePath, overwrite: true);
+                swapScriptPath = WriteLauncherSwapScript(appRoot, stagingBase, stagedNewExePath, manifest.Version);
+                appliedCount++;
+            }
+            appliedCopies.AddRange(new[] { (stagedNewExePath, false, string.Empty), (swapScriptPath, false, string.Empty) }
+                .Where(x => !string.IsNullOrEmpty(x.Item1)));
+
+            // 8. Back up & update server/version.json atomically (preserve ApkVersion & UpdateFeedUrl)
+            var versionDestPath = Path.Combine(appRoot, VersionRelPath.Replace('/', Path.DirectorySeparatorChar));
+            var versionBackupPath = Path.Combine(rollbackDir, VersionRelPath.Replace('/', Path.DirectorySeparatorChar));
+            bool versionExisted = File.Exists(versionDestPath);
+            if (versionExisted)
+            {
+                var vDir = Path.GetDirectoryName(versionBackupPath);
+                if (!string.IsNullOrEmpty(vDir)) Directory.CreateDirectory(vDir);
+                File.Copy(versionDestPath, versionBackupPath, overwrite: true);
+            }
+            appliedCopies.Add((versionDestPath, versionExisted, versionBackupPath));
+
             var nextInstalled = new InstalledVersionInfo
             {
                 Product = installed.Product,
@@ -547,17 +572,8 @@ public sealed class PatchService
             };
             WriteInstalledVersion(appRoot, nextInstalled);
 
-            // 8. Stage Launcher self-swap script if includesLauncher == true
-            string swapScriptPath = string.Empty;
-            if (manifest.IncludesLauncher && stagedLauncher)
-            {
-                var stagedExe = Path.Combine(stageFilesDir, LauncherExeName);
-                var newExePath = Path.Combine(stagingBase, LauncherExeName + ".new");
-                File.Copy(stagedExe, newExePath, overwrite: true);
-                swapScriptPath = WriteLauncherSwapScript(appRoot, stagingBase, newExePath, manifest.Version);
-                appliedCount++;
-            }
-            else
+            // Only clean staging immediately when no external Launcher swap script needs it
+            if (!manifest.IncludesLauncher || string.IsNullOrEmpty(swapScriptPath))
             {
                 CleanupStaging(appRoot);
             }
@@ -613,7 +629,36 @@ public sealed class PatchService
     {
         var staging = Path.Combine(appRoot, StagingDirName);
         if (!Directory.Exists(staging)) return;
-        try { Directory.Delete(staging, recursive: true); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[PatchService] " + ex.Message); }
+        try
+        {
+            if (ChildProcessGuard.IsPathInsideDirectory(Environment.CurrentDirectory, staging)
+                || string.Equals(Path.GetFullPath(Environment.CurrentDirectory).TrimEnd(Path.DirectorySeparatorChar),
+                    Path.GetFullPath(staging).TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.CurrentDirectory = appRoot;
+            }
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[PatchService] CWD reset: " + ex.Message); }
+
+        for (int attempt = 1; attempt <= 5; attempt++)
+        {
+            try
+            {
+                Directory.Delete(staging, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 5 && (ex is IOException or UnauthorizedAccessException))
+            {
+                System.Diagnostics.Debug.WriteLine($"[PatchService] CleanupStaging retry {attempt}/5: {ex.Message}");
+                Thread.Sleep(250);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[PatchService] " + ex.Message);
+                return;
+            }
+        }
     }
 
     private static bool IsBundleDataPath(string normPath)
@@ -666,7 +711,7 @@ public sealed class PatchService
 
         var relaunchLine = skipRelaunch
             ? "echo [SWAP] Headless skip relaunch requested."
-            : $"start \"\" \"{targetExe}\" --wait-restart --post-update {newVersion}";
+            : $"start \"\" /D \"{appRoot}\" \"{targetExe}\" --wait-restart --post-update {newVersion}";
 
         var script = $"""
             @echo off

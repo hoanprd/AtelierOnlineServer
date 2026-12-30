@@ -55,7 +55,7 @@ public sealed partial class MainForm
             StartPosition = FormStartPosition.CenterParent, BackColor = AtelierPalette.DeepIndigo,
             ForeColor = AtelierPalette.Parchment, Font = new Font(AtelierPalette.UiFamily, 9.5f),
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            ClientSize = new Size(S(560), S(326))
+            ClientSize = new Size(S(560), S(364))
         };
         var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(16)), ColumnCount = 1, RowCount = 5 };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -64,12 +64,12 @@ public sealed partial class MainForm
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        panel.Controls.Add(new Label { Text = $"Detected PC LAN IP(s): {(ips.Count > 0 ? string.Join(", ", ips) : "(unknown)")}\nDefault ADB Reverse mode binds 127.0.0.1 (no Windows Firewall prompt).\nEnable 0.0.0.0 bind below only when playing over Wi-Fi / LAN.", AutoSize = true, ForeColor = AtelierPalette.Mist }, 0, 0);
+        panel.Controls.Add(new Label { Text = $"Detected PC LAN IP(s): {(ips.Count > 0 ? string.Join(", ", ips) : "(unknown)")}\nDefault ADB Reverse mode binds 127.0.0.1 (no Windows Firewall prompt).\nEnable 0.0.0.0 bind below only when playing over Wi-Fi / LAN.", AutoSize = true, MaximumSize = new Size(S(520), 0), ForeColor = AtelierPalette.Mist }, 0, 0);
         var txtUrl = new AtelierTextBox { Dock = DockStyle.Top, Text = $"http://{suggestedIp}:{port}", Height = S(34), ScalePx = S, BackColor = AtelierPalette.DeepIndigo, Margin = new Padding(0, S(10), 0, S(8)) };
         panel.Controls.Add(txtUrl, 0, 1);
         var chkLanBind = new AtelierCheckBox { Text = $"Bind server on 0.0.0.0 (Allow LAN / Phone; TCP {port})", Checked = _settings.EnableLanBind, Height = S(28), Dock = DockStyle.Top, ForeColor = AtelierPalette.Parchment, Margin = new Padding(0, 0, 0, S(8)) };
         panel.Controls.Add(chkLanBind, 0, 2);
-        panel.Controls.Add(new Label { Text = "Or place 'ao_server_url.txt' manually inside:\n/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt", AutoSize = true, ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.UiFamily, 8.8f) }, 0, 3);
+        panel.Controls.Add(new Label { Text = "Or place 'ao_server_url.txt' manually inside:\n/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt\nWi-Fi: unplug USB/ADB, click '▶ Server' (not PLAY) on PC, then launch the game directly on your phone.", AutoSize = true, MaximumSize = new Size(S(520), 0), ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.UiFamily, 8.8f), Margin = new Padding(0, 0, 0, S(10)) }, 0, 3);
         var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
         var btnPush = new AtelierButton { Text = "Push URL to Device", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(154), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0) };
         var btnReset = new AtelierButton { Text = "Reset ADB Reverse", Style = AtelierButtonStyle.Amber, Size = new Size(S(142), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0) };

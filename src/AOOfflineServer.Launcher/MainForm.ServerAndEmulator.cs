@@ -402,7 +402,8 @@ public sealed partial class MainForm
                 _settings.MuMuManagerPath,
                 _settings.PackageName,
                 m => AppendLauncherLog(m, AtelierPalette.Mist),
-                _closingCts.Token);
+                _closingCts.Token,
+                protectedSerial: _activeGameSerial);
             if (_closingCts.IsCancellationRequested || IsDisposed) return;
             _devices = found;
 

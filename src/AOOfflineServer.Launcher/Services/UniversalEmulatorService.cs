@@ -15,7 +15,8 @@ public sealed record EmulatorDeviceInfo(
     int ApiLevel,
     string AbiList,
     bool SupportsArm,
-    bool ApkInstalled)
+    bool ApkInstalled,
+    string DeviceIdentity = "")
 {
     public string DisplayName
     {
@@ -157,6 +158,15 @@ public sealed class UniversalEmulatorService
         return matches.Count;
     }
 
+    private static readonly int[] PrimaryLocalPorts =
+    [
+        16384, 16416, 16448, 16480,
+        5555,
+        62001,
+        21503,
+        58526
+    ];
+
     private static readonly int[] KnownLocalPorts =
     [
         // MuMu Player 12 / 6
@@ -176,7 +186,8 @@ public sealed class UniversalEmulatorService
         string? muMuManagerPath,
         string packageName,
         Action<string>? log = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? protectedSerial = null)
     {
         if (!File.Exists(adbPath))
         {
@@ -188,16 +199,25 @@ public sealed class UniversalEmulatorService
         await ManagedProcess.RunOneShotAsync(adbPath, "start-server", adbDir, 10000, ct, attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
 
         // Collect candidate localhost ports from known emulators + BlueStacks config + MuMuManager
+        var blueStacksPorts = new HashSet<int>(ReadBlueStacksAdbPorts());
         var candidatePorts = new HashSet<int>(KnownLocalPorts);
-        foreach (var p in ReadBlueStacksAdbPorts())
+        foreach (var p in blueStacksPorts)
             candidatePorts.Add(p);
 
+        var mumuReportedPorts = new HashSet<int>();
+        var mumuCanonicalSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(muMuManagerPath) && File.Exists(muMuManagerPath))
         {
             var mumu = new MuMuAdbService();
             var vms = await mumu.QueryMuMuInstancesAsync(muMuManagerPath, ct).ConfigureAwait(false);
             foreach (var vm in vms.Where(v => v.IsStarted && v.AdbPort > 0))
+            {
                 candidatePorts.Add(vm.AdbPort);
+                mumuReportedPorts.Add(vm.AdbPort);
+                mumuCanonicalSerials.Add($"127.0.0.1:{vm.AdbPort}");
+                if (!string.IsNullOrWhiteSpace(vm.AdbHostIp))
+                    mumuCanonicalSerials.Add($"{vm.AdbHostIp}:{vm.AdbPort}");
+            }
         }
 
         // Fast parallel TCP probe so closed ports never stall discovery
@@ -223,16 +243,164 @@ public sealed class UniversalEmulatorService
             }
         }
 
-        // Deduplicate alias pairs (e.g., emulator-5554 and 127.0.0.1:5555) only when different serials remain readable
-        var results = new List<EmulatorDeviceInfo>();
-        foreach (var serial in onlineSerials.Distinct(StringComparer.OrdinalIgnoreCase))
+        // Inspect all online transports in parallel, then deduplicate VM aliases by kernel boot_id/android_id/ro.serialno
+        var distinctSerials = onlineSerials.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var inspected = await Task.WhenAll(distinctSerials.Select(s => InspectDeviceAsync(adbPath, s, packageName, ct))).ConfigureAwait(false);
+        var rawDevices = inspected.Where(d => d is not null).Cast<EmulatorDeviceInfo>().ToList();
+
+        var (unique, discarded) = DeduplicateDevicesCore(rawDevices, mumuReportedPorts, mumuCanonicalSerials, blueStacksPorts, protectedSerial);
+        foreach (var alias in discarded)
         {
-            var info = await InspectDeviceAsync(adbPath, serial, packageName, ct).ConfigureAwait(false);
-            if (info is not null)
-                results.Add(info);
+            if (!string.IsNullOrWhiteSpace(protectedSerial) && string.Equals(alias, protectedSerial.Trim(), StringComparison.OrdinalIgnoreCase))
+                continue;
+            var aliasIdentity = rawDevices.FirstOrDefault(r => string.Equals(r.Serial, alias, StringComparison.OrdinalIgnoreCase))?.DeviceIdentity;
+            var winner = unique.FirstOrDefault(u => string.Equals(u.DeviceIdentity, aliasIdentity, StringComparison.OrdinalIgnoreCase));
+            if (alias.StartsWith("127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || alias.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    await ManagedProcess.RunOneShotAsync(adbPath, $"disconnect {alias}", adbDir, 2500, ct, attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
+                    log?.Invoke($"[ADB] Deduplicated VM alias {alias} -> kept {winner?.Serial ?? "?"}");
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[UniversalEmulatorService] disconnect alias: " + ex.Message);
+                }
+            }
+            else
+            {
+                log?.Invoke($"[ADB] Deduplicated VM alias {alias} -> kept {winner?.Serial ?? "?"} (non-loopback transport kept connected)");
+            }
         }
 
-        return results;
+        return unique;
+    }
+
+    public static (List<EmulatorDeviceInfo> Unique, List<string> DiscardedSerials) DeduplicateDevices(
+        IEnumerable<EmulatorDeviceInfo> raw,
+        IReadOnlySet<int>? preferredPorts = null,
+        string? protectedSerial = null) =>
+        DeduplicateDevicesCore(raw, preferredPorts, preferredSerials: null, blueStacksPorts: null, protectedSerial: protectedSerial);
+
+    private static (List<EmulatorDeviceInfo> Unique, List<string> DiscardedSerials) DeduplicateDevicesCore(
+        IEnumerable<EmulatorDeviceInfo> raw,
+        IReadOnlySet<int>? preferredPorts,
+        IReadOnlySet<string>? preferredSerials,
+        IReadOnlySet<int>? blueStacksPorts,
+        string? protectedSerial = null)
+    {
+        var list = raw.Where(d => d is not null && !string.IsNullOrWhiteSpace(d.Serial)).ToList();
+        if (list.Count == 0) return ([], []);
+        var trimmedProtected = string.IsNullOrWhiteSpace(protectedSerial) ? null : protectedSerial.Trim();
+
+        (int Priority, int Port, string Serial) Rank(EmulatorDeviceInfo d)
+        {
+            var s = d.Serial.Trim();
+            var port = ParseEndpointPort(s);
+            var isLoopback = s.StartsWith("127.0.0.1:", StringComparison.OrdinalIgnoreCase)
+                || s.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase);
+
+            int priority;
+            if (trimmedProtected is not null && string.Equals(s, trimmedProtected, StringComparison.OrdinalIgnoreCase))
+            {
+                priority = 0; // Active game serial always wins its VM group and is never disconnected
+            }
+            else if ((preferredSerials is not null && preferredSerials.Contains(s))
+                || (isLoopback && port > 0 && preferredPorts is not null && preferredPorts.Contains(port)))
+            {
+                priority = 1; // MuMuManager reported running
+            }
+            else if (s.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase))
+            {
+                priority = 7; // Virtual emulator-* transport
+            }
+            else if (isLoopback)
+            {
+                if (port == 7555)
+                    priority = 6; // Legacy MuMu bridge
+                else if (port > 0 && (PrimaryLocalPorts.Contains(port) || (blueStacksPorts is not null && blueStacksPorts.Contains(port))))
+                    priority = 4; // Primary emulator localhost port
+                else
+                    priority = 5; // Other localhost port
+            }
+            else if (Regex.IsMatch(s, @"^\d+\.\d+\.\d+\.\d+:\d+$"))
+            {
+                priority = 3; // LAN Wi-Fi device
+            }
+            else
+            {
+                priority = 2; // Physical USB serial
+            }
+
+            return (priority, port > 0 ? port : int.MaxValue, s);
+        }
+
+        var unique = new List<EmulatorDeviceInfo>();
+        var discarded = new List<string>();
+
+        foreach (var grp in list.GroupBy(
+            d => string.IsNullOrWhiteSpace(d.DeviceIdentity) ? $"serial:{d.Serial.Trim().ToLowerInvariant()}" : d.DeviceIdentity.Trim(),
+            StringComparer.OrdinalIgnoreCase))
+        {
+            var ordered = grp
+                .Select(d => (Device: d, Key: Rank(d)))
+                .OrderBy(x => x.Key.Priority)
+                .ThenBy(x => x.Key.Port)
+                .ThenBy(x => x.Key.Serial, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            unique.Add(ordered[0].Device);
+            for (var i = 1; i < ordered.Count; i++)
+            {
+                discarded.Add(ordered[i].Device.Serial);
+            }
+        }
+
+        unique = unique
+            .Select(d => (Device: d, Key: Rank(d)))
+            .OrderBy(x => x.Key.Priority)
+            .ThenBy(x => x.Key.Port)
+            .ThenBy(x => x.Key.Serial, StringComparer.OrdinalIgnoreCase)
+            .Select(x => x.Device)
+            .ToList();
+
+        return (unique, discarded);
+    }
+
+    private static int ParseEndpointPort(string serial)
+    {
+        var colon = serial.LastIndexOf(':');
+        if (colon > 0 && colon + 1 < serial.Length && int.TryParse(serial[(colon + 1)..], out var p) && p > 0)
+            return p;
+        if (serial.StartsWith("emulator-", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(serial["emulator-".Length..], out var emuPort) && emuPort > 0)
+            return emuPort;
+        return -1;
+    }
+
+    public static string ComputeDeviceIdentity(string serial, string bootId, string androidId, string roSerialNo)
+    {
+        static bool IsUsable(string val, bool rejectDummyHex)
+        {
+            if (string.IsNullOrWhiteSpace(val)) return false;
+            var trimmed = val.Trim();
+            if (trimmed.Length < 4 || trimmed.Any(char.IsWhiteSpace)) return false;
+            var low = trimmed.ToLowerInvariant();
+            if (low is "null" or "unknown" or "none" or "emulator" or "localhost" or "error") return false;
+            if (low.StartsWith("error", StringComparison.Ordinal)) return false;
+            if (rejectDummyHex && (low is "0123456789abcdef" or "0000000000000000" or "1234567890abcdef" || low.All(c => c == '0')))
+                return false;
+            return true;
+        }
+
+        if (IsUsable(bootId, rejectDummyHex: false))
+            return "boot:" + bootId.Trim().ToLowerInvariant();
+        if (IsUsable(androidId, rejectDummyHex: true))
+            return "aid:" + androidId.Trim().ToLowerInvariant();
+        if (IsUsable(roSerialNo, rejectDummyHex: true))
+            return "ro:" + roSerialNo.Trim().ToLowerInvariant();
+        return "serial:" + serial.Trim().ToLowerInvariant();
     }
 
     private static async Task<List<int>> ProbeOpenLocalPortsAsync(IEnumerable<int> ports, int timeoutMs, CancellationToken ct)
@@ -294,7 +462,7 @@ public sealed class UniversalEmulatorService
         if (state.ExitCode != 0 || !state.StdOut.Contains("device", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var cmd = $"-s {serial} shell \"getprop ro.product.model; echo __SEP__; getprop ro.product.manufacturer; echo __SEP__; getprop ro.build.version.release; echo __SEP__; getprop ro.build.version.sdk; echo __SEP__; getprop ro.product.cpu.abilist; echo __SEP__; pm path {packageName}\"";
+        var cmd = $"-s {serial} shell \"getprop ro.product.model; echo __SEP__; getprop ro.product.manufacturer; echo __SEP__; getprop ro.build.version.release; echo __SEP__; getprop ro.build.version.sdk; echo __SEP__; getprop ro.product.cpu.abilist; echo __SEP__; pm path {packageName}; echo __SEP__; cat /proc/sys/kernel/random/boot_id 2>/dev/null; echo __SEP__; settings get secure android_id 2>/dev/null; echo __SEP__; getprop ro.serialno 2>/dev/null\"";
         var res = await ManagedProcess.RunOneShotAsync(adbPath, cmd, adbDir, 6000, ct, attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
         var segs = res.StdOut.Split("__SEP__");
         string GetSeg(int i) => i < segs.Length ? segs[i].Trim() : string.Empty;
@@ -305,6 +473,9 @@ public sealed class UniversalEmulatorService
         int.TryParse(GetSeg(3), out var api);
         var abis = GetSeg(4);
         var pmPath = GetSeg(5);
+        var bootId = GetSeg(6);
+        var androidId = GetSeg(7);
+        var roSerialNo = GetSeg(8);
 
         bool supportsArm = abis.Contains("arm64-v8a", StringComparison.OrdinalIgnoreCase)
             || abis.Contains("armeabi-v7a", StringComparison.OrdinalIgnoreCase)
@@ -312,7 +483,8 @@ public sealed class UniversalEmulatorService
         bool installed = pmPath.Contains("package:", StringComparison.OrdinalIgnoreCase);
 
         var guess = GuessEmulatorName(serial, model, mfg);
-        return new EmulatorDeviceInfo(serial, guess, model, ver, api, abis, supportsArm, installed);
+        var identity = ComputeDeviceIdentity(serial, bootId, androidId, roSerialNo);
+        return new EmulatorDeviceInfo(serial, guess, model, ver, api, abis, supportsArm, installed, identity);
     }
 
     private static string GuessEmulatorName(string serial, string model, string mfg)
@@ -451,7 +623,7 @@ public sealed class UniversalEmulatorService
         var tmp = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(tmp, originUrl.Trim().TrimEnd('/') + "\n", Encoding.UTF8);
+            File.WriteAllText(tmp, originUrl.Trim().TrimEnd('/') + "\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} shell mkdir -p \"{extDir}\"", adbDir, 8000, ct, attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
             var push = await ManagedProcess.RunOneShotAsync(adbPath, $"-s {serial} push \"{tmp}\" \"{remoteFile}\"", adbDir, 8000, ct, attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
             return (push.ExitCode == 0, push.ExitCode == 0 ? $"Configured LAN URL: {originUrl}" : $"{push.StdOut} {push.StdErr}".Trim());

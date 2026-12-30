@@ -420,7 +420,7 @@ internal static partial class Program
             var hSummary = await PostAoAsync<HuntSummaryResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Summary", ses);
             var hRec1 = await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
                 new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1 } });
-            var hChoose1 = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/MemberChoose", ses,
+            var hChoose1 = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/member/Choose", ses,
                 new HuntMemberChooseRequest { HUNTID = 101, HFM = hRec1.API!.HUNT.HFM });
 
             var ticketsBeforeStart = ticketAfterRecv;
@@ -428,6 +428,16 @@ internal static partial class Program
                 new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 55 });
             var ticketsAfterStart = (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.GVN ?? 0)
                 + (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 55)?.CHG.PRC ?? 0);
+
+            var coleBeforeSkip = (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.GVN ?? 0)
+                + (hStartImm.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.PRC ?? 0);
+            var hRecCole = await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
+                new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1 } });
+            var expectedColeSkipCost = (int)Math.Ceiling(hRecCole.API!.HUNT.LEFTTM / 600.0);
+            var hStartCole = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 1 });
+            var coleAfterSkip = (hStartCole.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.GVN ?? 0)
+                + (hStartCole.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.PRC ?? 0);
 
             await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
                 new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 2 } });
@@ -438,23 +448,40 @@ internal static partial class Program
                 new HuntResultRequest { FID = 2, RTN = 2, WTHDF = 0 });
             var hStatusFinal = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
 
-            var sumIds = (hSummary.API?.SUMMARY ?? []).Select(h => h.HUNTID).ToHashSet();
-            Check("5C Treasure Hunt 6 APIs: 3 non-null slots, 9 default routes (101..303; EV=68/48 off), JCND/HRT, Immediate w/ DF=55, Running->Retire->Idle",
+            var sumList = hSummary.API?.SUMMARY ?? [];
+            var sumIds = sumList.Select(h => h.HUNTID).ToHashSet();
+            var sumLeftTmOk = sumList.Count == 9
+                && sumList.All(h => h.STS == 0 && h.TM > 0 && h.LEFTTM == h.TM)
+                && sumList.FirstOrDefault(h => h.HUNTID == 101) is { TM: 600, LEFTTM: 600 }
+                && sumList.FirstOrDefault(h => h.HUNTID == 201) is { TM: 1800, LEFTTM: 1800 }
+                && sumList.FirstOrDefault(h => h.HUNTID == 301) is { TM: 18000, LEFTTM: 18000 };
+            var coleSkipOk = hRecCole.ERR == 0
+                && hRecCole.API.HUNT is { TM: 600, LEFTTM: 600 }
+                && expectedColeSkipCost == 1
+                && hStartCole.ERR == 0
+                && hStartCole.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && coleBeforeSkip - coleAfterSkip == expectedColeSkipCost;
+            Check("5C Treasure Hunt 6 APIs (OG /member/Choose, <=5 slots, Idle LEFTTM==TM, Cole-skip): 3 non-null slots, 9 default routes (101..303; EV=68/48 off), JCND/HRT, Immediate w/ DF=55 & DF=1, Running->Retire->Idle",
                 hStatus0.ERR == 0 && (hStatus0.API?.STS.Count ?? 0) == 3
-                && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0)
-                && (hSummary.API?.SUMMARY.Count ?? 0) == 9
+                && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0 && sl.TM == 0 && sl.LEFTTM == 0)
+                && sumLeftTmOk
                 && sumIds.Contains(101) && sumIds.Contains(303) && !sumIds.Contains(1001) && !sumIds.Contains(1011)
+                && (hRec1.API?.HUNT.HFM.FRM.Count ?? 0) is >= 2 and <= 5
+                && hRec1.API!.HUNT is { TM: 600, LEFTTM: 600 }
                 && (hChoose1.API?.HUNT.JCND.Any(c => c.ESS == 1 && c.ACVBNS == 1) ?? false)
+                && hChoose1.API?.HUNT is { TM: 600, LEFTTM: 600 }
                 && hChoose1.API?.HUNT.HRT.Sum(x => x.RATE) == 10000
                 && hStartImm.ERR == 0 && hStartImm.API?.RSLT is { SCS: >= 1 and <= 3 }
-                && (hStartImm.API.RSLT.RWD.ITM.Count > 0) && (hStartImm.API.RSLT.PT.Count >= 2)
+                && hStartImm.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && (hStartImm.API.RSLT.RWD.ITM.Count > 0) && (hStartImm.API.RSLT.PT.Count == hRec1.API!.HUNT.HFM.FRM.Count)
                 && ticketsAfterStart == ticketsBeforeStart - 1
+                && coleSkipOk
                 && hStartWait.ERR == 0 && hStartWait.API?.HUNT.STS == 1 && hStartWait.API.HUNT.LEFTTM > 0 && !string.IsNullOrEmpty(hStartWait.API.HUNT.CMPDT)
                 && hStatusRunning.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 1
                 && hRetire.ERR == 0
                 && hStatusFinal.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 0
                 && ctxB.CatchAllCount == 0,
-                $"routes={hSummary.API?.SUMMARY.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, t55={ticketsBeforeStart}->{ticketsAfterStart}, catchAll={ctxB.CatchAllCount}");
+                $"routes={sumList.Count}, sumLeftTmOk={sumLeftTmOk}, rec={hRec1.API?.HUNT.HFM.FRM.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, t55={ticketsBeforeStart}->{ticketsAfterStart}, cole={coleBeforeSkip}->{coleAfterSkip}(exp-{expectedColeSkipCost}), catchAll={ctxB.CatchAllCount}");
         }
         finally
         {

@@ -77,9 +77,15 @@ internal static class Program
             return;
         }
 
+        string appRoot = AppContext.BaseDirectory;
         try
         {
-            var appRoot = Models.LauncherSettings.FindRepoRoot();
+            appRoot = Models.LauncherSettings.FindRepoRoot();
+            if (Directory.Exists(appRoot))
+            {
+                try { Environment.CurrentDirectory = appRoot; }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[Program] CWD reset: " + ex.Message); }
+            }
             var settings = Models.LauncherSettings.Load(appRoot);
             Services.Loc.Initialize(appRoot, settings.Language);
 
@@ -107,7 +113,9 @@ internal static class Program
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    WorkingDirectory = Path.GetDirectoryName(_externalSwapScriptPath) ?? Environment.CurrentDirectory
+                    WorkingDirectory = Directory.Exists(appRoot)
+                        ? appRoot
+                        : (Path.GetDirectoryName(Path.GetDirectoryName(_externalSwapScriptPath)) ?? Environment.CurrentDirectory)
                 });
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[Program] " + ex.Message); }

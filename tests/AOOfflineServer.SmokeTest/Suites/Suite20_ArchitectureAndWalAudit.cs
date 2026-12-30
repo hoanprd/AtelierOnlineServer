@@ -1026,6 +1026,506 @@ internal static partial class Program
             {
                 await app20m.StopAsync();
             }
+
+            // 20N: QuestBossOverlapHideRadius (Wave 2 AC-01, AC-02, AC-03)
+            var db20n = Path.Combine(tempRoot, "suite20n.db");
+            var (app20n, ctx20n, url20n, _) = await StartTestServerAsync(db20n);
+            try
+            {
+                using var http20n = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anon20n = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var c20n = await PostAoAsync<TitleUserCreateResponse>(http20n, url20n, "/aoserver/nat/api/title/user/Create", anon20n,
+                    new CreateUserRequest { GUID = "suite20n-boss-overlap", PLAT = 2, CV = 31503 });
+                var accId20n = c20n.API!.USER.ID;
+                var ses20n = new SessionData { ID = (int)accId20n, CNT = 2, CV = 31503 };
+                await PostAoAsync<SalonChooseResponse>(http20n, url20n, "/aoserver/nat/api/home/salon/Choose", ses20n,
+                    new SalonChooseRequest
+                    {
+                        DF = 1,
+                        MAKE = new AppearanceInfoData { NAME = "重なり", GEN = 1, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+                    });
+                foreach (var tdf in ctx20n.ConfigStore.Current.Global.ForceTutorialDfs)
+                    ctx20n.Db.MarkTutorialFinished(accId20n, tdf);
+
+                var defRadius = ctx20n.ConfigStore.Current.Global.QuestBossOverlapHideRadius;
+                var st20n = JsonSerializer.Deserialize<PlayerGameState>(ctx20n.Db.GetStateJson(accId20n))!;
+                st20n.ClearedQuestDfs.Add(100001001);
+                st20n.ClearedQuestDfs.Add(200006002); // unlock Area 2
+                st20n.ClearedQuestDfs.Add(100011003); // unlock Area 3
+                ctx20n.Db.SaveStateJson(accId20n, JsonSerializer.Serialize(st20n));
+                ctx20n.StateSvc.EvictPlayerState(accId20n);
+
+                // Baseline inactive: 12026 visible in Area 1, 20030 & 20023 visible in Area 3
+                var rmA1Off = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 1, PHO = "n_a1_off" });
+                var fA1Off = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA1Off.API!.RID, RNO = 1 });
+                var rmA3Off = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 3, PHO = "n_a3_off" });
+                var fA3Off = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA3Off.API!.RID, RNO = 1 });
+
+                var offOk = (fA1Off.API?.ENS?.Any(e => e.POS == 12026) ?? false)
+                    && !(fA1Off.API?.ENS?.Any(e => e.POS == 100003003) ?? false)
+                    && (fA1Off.API?.ENS?.Any(e => e.POS == 12024 && e.DF == 3112) ?? false)
+                    && (fA1Off.API?.ENS?.Any(e => e.POS == 12025 && e.DF == 3112) ?? false)
+                    && (fA3Off.API?.ENS?.Any(e => e.POS == 20030) ?? false)
+                    && (fA3Off.API?.ENS?.Any(e => e.POS == 20023) ?? false);
+
+                // Activate Area 1 boss 100003003 + in-place 500005003 (POS=4..6), Area 2 in-place 200008002 (POS=1..5), Area 3 bosses 200013007 & 200016008
+                var st20nAct = JsonSerializer.Deserialize<PlayerGameState>(ctx20n.Db.GetStateJson(accId20n))!;
+                void AddOrderingEnm(int qdf, int enemyDf)
+                {
+                    st20nAct.Quests.RemoveAll(q => q.DF == qdf);
+                    st20nAct.Quests.Add(new QuestDetailData
+                    {
+                        DF = qdf,
+                        NAME = $"Q{qdf}",
+                        STT = (int)AoQuestState.Ordering,
+                        STP = (int)AoQuestStep.TryTarget,
+                        ENM = [new QuestConditionsData { DF = enemyDf, NOW = 0, BDR = 1 }]
+                    });
+                }
+                AddOrderingEnm(100003003, 100003003);
+                AddOrderingEnm(500005003, 500005003);
+                AddOrderingEnm(200008002, 200008002);
+                AddOrderingEnm(200013007, 200013007);
+                ctx20n.Db.SaveStateJson(accId20n, JsonSerializer.Serialize(st20nAct));
+                ctx20n.StateSvc.EvictPlayerState(accId20n);
+
+                var rmA1On = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 1, PHO = "n_a1_on" });
+                var fA1On = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA1On.API!.RID, RNO = 1 });
+                var a1OnEns = fA1On.API?.ENS ?? [];
+
+                // Kill 100003003 -> KILL=1 -> reload Area 1 -> 12026 un-hides!
+                _ = await PostAoAsync<BattleStartResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/battle/Start", ses20n,
+                    new BattleStartRequest { BT = 100003003 });
+                _ = await PostAoAsync<BattleFinishResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/battle/Finish", ses20n,
+                    new BattleFinishRequest { BT = 100003003, KD = [new BattleKillEnemyRequest { NO = 1 }] });
+                var fA1AfterKill = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Reload", ses20n,
+                    new ExploreFieldReloadRequest { RID = rmA1On.API!.RID });
+
+                var rmA2On = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 2, PHO = "n_a2_on" });
+                var fA2On = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA2On.API!.RID, RNO = 1 });
+                var a2OnEns = fA2On.API?.ENS ?? [];
+
+                // Area 3: first only 200013007 active (hides 20030, keeps 20023)
+                var rmA3One = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 3, PHO = "n_a3_one" });
+                var fA3One = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA3One.API!.RID, RNO = 1 });
+                var a3OneEns = fA3One.API?.ENS ?? [];
+
+                // Now activate 200016008 too (hides both 20030 & 20023)
+                var st20nAct2 = JsonSerializer.Deserialize<PlayerGameState>(ctx20n.Db.GetStateJson(accId20n))!;
+                st20nAct2.Quests.Add(new QuestDetailData
+                {
+                    DF = 200016008,
+                    NAME = "Q200016008",
+                    STT = (int)AoQuestState.Ordering,
+                    STP = (int)AoQuestStep.TryTarget,
+                    ENM = [new QuestConditionsData { DF = 200016008, NOW = 0, BDR = 1 }]
+                });
+                ctx20n.Db.SaveStateJson(accId20n, JsonSerializer.Serialize(st20nAct2));
+                ctx20n.StateSvc.EvictPlayerState(accId20n);
+                var rmA3Both = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20n, "/aoserver/nat/api/explore/room/Create", ses20n,
+                    new ExploreRoomCreateRequest { DF = 3, PHO = "n_a3_both" });
+                var fA3Both = await PostAoAsync<FieldEnterResponse>(http20n, url20n, "/aoserver/nat/api/explore/field/Enter2", ses20n,
+                    new ExploreFieldEnter2Request { RID = rmA3Both.API!.RID, RNO = 1 });
+                var a3BothEns = fA3Both.API?.ENS ?? [];
+
+                // Toggle QuestBossOverlapHideRadius = 0 in isolated temp config -> 12026 stays visible even while 100003003 is Ordering
+                var cfg20nDir = Path.Combine(tempRoot, "cfg_20n_r0");
+                CopyDirectoryRecursive(Path.Combine(srcCfgDir, "table"), Path.Combine(cfg20nDir, "table"));
+                var gc20nPath = Path.Combine(cfg20nDir, "table", "GlobalConfig.csv");
+                var gc20nLines = File.ReadAllLines(gc20nPath, Encoding.UTF8);
+                for (var i = 2; i < gc20nLines.Length; i++)
+                {
+                    if (gc20nLines[i].StartsWith("Quest,QuestBossOverlapHideRadius,", StringComparison.Ordinal))
+                        gc20nLines[i] = "Quest,QuestBossOverlapHideRadius,\"disabled test\",0";
+                }
+                File.WriteAllLines(gc20nPath, gc20nLines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                var db20nR0 = Path.Combine(tempRoot, "suite20n_r0.db");
+                var (app20nr, ctx20nr) = AoServerApp.Build(
+                    [],
+                    configOverrides: new Dictionary<string, string?>
+                    {
+                        ["AOServer:DatabasePath"] = db20nR0,
+                        ["AOServer:ConfigDir"] = cfg20nDir,
+                        ["AOServer:AutoReloadConfig"] = "false",
+                        ["AOServer:VerboseLogging"] = "false",
+                        ["Logging:LogLevel:Default"] = "Error"
+                    },
+                    listenUrlOverride: "http://127.0.0.1:0",
+                    skipAssetStoreInit: true);
+                await app20nr.StartAsync();
+                bool radiusZeroOk;
+                try
+                {
+                    var url20nr = app20nr.Urls.First().TrimEnd('/');
+                    var cR0 = await PostAoAsync<TitleUserCreateResponse>(http20n, url20nr, "/aoserver/nat/api/title/user/Create", anon20n,
+                        new CreateUserRequest { GUID = "suite20n-r0", PLAT = 2, CV = 31503 });
+                    var accR0 = cR0.API!.USER.ID;
+                    var sesR0 = new SessionData { ID = (int)accR0, CNT = 2, CV = 31503 };
+                    await PostAoAsync<SalonChooseResponse>(http20n, url20nr, "/aoserver/nat/api/home/salon/Choose", sesR0,
+                        new SalonChooseRequest
+                        {
+                            DF = 1,
+                            MAKE = new AppearanceInfoData { NAME = "重零", GEN = 1, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+                        });
+                    foreach (var tdf in ctx20nr.ConfigStore.Current.Global.ForceTutorialDfs)
+                        ctx20nr.Db.MarkTutorialFinished(accR0, tdf);
+                    var stR0 = JsonSerializer.Deserialize<PlayerGameState>(ctx20nr.Db.GetStateJson(accR0))!;
+                    stR0.ClearedQuestDfs.Add(100001001);
+                    stR0.Quests.Add(new QuestDetailData
+                    {
+                        DF = 100003003,
+                        NAME = "Q100003003",
+                        STT = (int)AoQuestState.Ordering,
+                        STP = (int)AoQuestStep.TryTarget,
+                        ENM = [new QuestConditionsData { DF = 100003003, NOW = 0, BDR = 1 }]
+                    });
+                    ctx20nr.Db.SaveStateJson(accR0, JsonSerializer.Serialize(stR0));
+                    ctx20nr.StateSvc.EvictPlayerState(accR0);
+                    var rmR0 = await PostAoAsync<ExploreRoomCreateResponse>(http20n, url20nr, "/aoserver/nat/api/explore/room/Create", sesR0,
+                        new ExploreRoomCreateRequest { DF = 1, PHO = "n_r0" });
+                    var fR0 = await PostAoAsync<FieldEnterResponse>(http20n, url20nr, "/aoserver/nat/api/explore/field/Enter2", sesR0,
+                        new ExploreFieldEnter2Request { RID = rmR0.API!.RID, RNO = 1 });
+                    var r0Ens = fR0.API?.ENS ?? [];
+                    radiusZeroOk = ctx20nr.ConfigStore.Current.Global.QuestBossOverlapHideRadius == 0.0
+                        && r0Ens.Any(e => e.POS == 100003003)
+                        && r0Ens.Any(e => e.POS == 12026);
+                }
+                finally
+                {
+                    await app20nr.StopAsync();
+                }
+
+                var a1Ok = a1OnEns.Any(e => e.POS == 100003003)
+                    && !a1OnEns.Any(e => e.POS == 12026)
+                    && a1OnEns.Any(e => e.POS == 12024 && e.DF == 3112)
+                    && a1OnEns.Any(e => e.POS == 12025 && e.DF == 3112)
+                    && a1OnEns.Any(e => e.POS == 12001)
+                    && new[] { 4, 5, 6 }.All(p => a1OnEns.Any(e => e.POS == p && e.DF == 500005003));
+                var unhideOk = fA1AfterKill.API?.ENS?.Any(e => e.POS == 12026) ?? false;
+                var a2ProtectedOk = new[] { 1, 2, 3, 4, 5 }.All(p => a2OnEns.Any(e => e.POS == p && e.DF == 200008002));
+                var a3Ok = a3OneEns.Any(e => e.POS == 200013007)
+                    && !a3OneEns.Any(e => e.POS == 20030)
+                    && a3OneEns.Any(e => e.POS == 20023)
+                    && a3BothEns.Any(e => e.POS == 200016008)
+                    && !a3BothEns.Any(e => e.POS == 20030)
+                    && !a3BothEns.Any(e => e.POS == 20023);
+
+                Check("20N QuestBossOverlapHideRadius=5.0 (AC-01/02/03): Area 1 100003003/12026 & Area 3 200013007/20030 + 200016008/20023 hidden, KILL=1 un-hides, 0 disables, Silver Puni & in-place quests protected",
+                    Math.Abs(defRadius - 5.0) < 0.001
+                    && offOk && a1Ok && unhideOk && a2ProtectedOk && a3Ok && radiusZeroOk
+                    && ctx20n.CatchAllCount == 0,
+                    $"r={defRadius}, off={offOk}, a1={a1Ok}, unhide={unhideOk}, a2={a2ProtectedOk}, a3={a3Ok}, r0={radiusZeroOk}, catchAll={ctx20n.CatchAllCount}");
+            }
+            finally
+            {
+                await app20n.StopAsync();
+            }
+
+            // 20O: Treasure Hunt 5-Slot / Exact Sparse NO / OG Route + Sibling Gacha lot/P (Wave 2 AC-04..AC-07)
+            var db20o = Path.Combine(tempRoot, "suite20o.db");
+            var (app20o, ctx20o, url20o, _) = await StartTestServerAsync(db20o);
+            try
+            {
+                using var http20o = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anon20o = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var c20o = await PostAoAsync<TitleUserCreateResponse>(http20o, url20o, "/aoserver/nat/api/title/user/Create", anon20o,
+                    new CreateUserRequest { GUID = "suite20o-hunt5-lotp", PLAT = 2, CV = 31503 });
+                var accId20o = c20o.API!.USER.ID;
+                var ses20o = new SessionData { ID = (int)accId20o, CNT = 2, CV = 31503 };
+                await PostAoAsync<SalonChooseResponse>(http20o, url20o, "/aoserver/nat/api/home/salon/Choose", ses20o,
+                    new SalonChooseRequest
+                    {
+                        DF = 1,
+                        MAKE = new AppearanceInfoData { NAME = "トレジャ", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+                    });
+                foreach (var tdf in ctx20o.ConfigStore.Current.Global.ForceTutorialDfs)
+                    ctx20o.Db.MarkTutorialFinished(accId20o, tdf);
+
+                var st20o = JsonSerializer.Deserialize<PlayerGameState>(ctx20o.Db.GetStateJson(accId20o))!;
+                st20o.Party.MMB ??= [];
+                var hero20o = st20o.Party.MMB.First(m => m.DF == 1);
+                hero20o.LV = 10;
+                hero20o.EXP = 950;
+                foreach (var extraDf in new[] { 3, 4, 5, 6, 7 })
+                {
+                    if (st20o.Party.MMB.Any(m => m.DF == extraDf)) continue;
+                    st20o.Party.MMB.Add(new PartyMemberData
+                    {
+                        DF = extraDf,
+                        NA = $"Chara{extraDf}",
+                        ICON = "./chara.png",
+                        GEN = 2,
+                        LV = 10,
+                        EXP = 950,
+                        LVCAP = 20,
+                        GRD = 2,
+                        ROLE = new MemberRoleData(),
+                        CD_V = new int[9],
+                        MK = new AppearanceInfoData { NAME = $"Chara{extraDf}", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+                        EQU = new EquipDataModel(),
+                        CD_EQU = new EquipDataModel(),
+                        BAL = []
+                    });
+                }
+                st20o.Wealth.LIST ??= [];
+                void SeedWealth(int wdf, int amt)
+                {
+                    var w = st20o.Wealth.LIST.FirstOrDefault(x => x.DF == wdf);
+                    if (w is null)
+                    {
+                        w = new WealthInfoData { DF = wdf, CHG = new WealthCompensationData() };
+                        st20o.Wealth.LIST.Add(w);
+                    }
+                    w.CHG ??= new WealthCompensationData();
+                    w.CHG.GVN = Math.Max(w.CHG.GVN, amt);
+                }
+                SeedWealth((int)AoWealthType.Cole, 5000);
+                SeedWealth((int)AoWealthType.Ether, 5000);
+                SeedWealth((int)AoWealthType.InstantReturnTicket, 50);
+                ctx20o.Db.SaveStateJson(accId20o, JsonSerializer.Serialize(st20o));
+                ctx20o.StateSvc.EvictPlayerState(accId20o);
+
+                // Sparse [1,3,5], remove slot 3, empty []
+                var chSparse = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 3, DF = 4, IA = 2 },
+                                new FormationInfoData { NO = 5, DF = 6, IA = 1 }
+                            ]
+                        }
+                    });
+                var sparseFrm = chSparse.API?.HUNT?.HFM?.FRM ?? [];
+                var sparseOk = chSparse.ERR == 0 && sparseFrm.Count == 3
+                    && sparseFrm[0] is { NO: 1, DF: 1, IA: 1 }
+                    && sparseFrm[1] is { NO: 3, DF: 4, IA: 2 }
+                    && sparseFrm[2] is { NO: 5, DF: 6, IA: 1 };
+
+                var chEmpty = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [] } });
+                var emptyOk = chEmpty.ERR == 0 && chEmpty.API?.HUNT?.HFM?.FRM is { Count: 0 };
+
+                // Duplicate NO (preserves NO=2, puts overflow in slot 3), duplicate DF, out-of-range NO
+                var chDupNo = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 3, IA = 1 },
+                                new FormationInfoData { NO = 2, DF = 4, IA = 1 }
+                            ]
+                        }
+                    });
+                var dupNoFrm = chDupNo.API?.HUNT?.HFM?.FRM ?? [];
+                var dupNoOk = chDupNo.ERR == 0 && dupNoFrm.Count == 3
+                    && dupNoFrm[0] is { NO: 1, DF: 1 }
+                    && dupNoFrm[1] is { NO: 2, DF: 4 }
+                    && dupNoFrm[2] is { NO: 3, DF: 3 };
+
+                var chDupDf = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 3, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 4, DF = 4, IA = 1 }
+                            ]
+                        }
+                    });
+                var dupDfFrm = chDupDf.API?.HUNT?.HFM?.FRM ?? [];
+                var dupDfOk = chDupDf.ERR == 0 && dupDfFrm.Count == 2
+                    && dupDfFrm[0] is { NO: 1, DF: 1 }
+                    && dupDfFrm[1] is { NO: 4, DF: 4 };
+
+                var chOor = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 9, DF = 3, IA = 1 },
+                                new FormationInfoData { NO = 2, DF = 4, IA = 1 }
+                            ]
+                        }
+                    });
+                var oorFrm = chOor.API?.HUNT?.HFM?.FRM ?? [];
+                var oorOk = chOor.ERR == 0 && oorFrm.Count == 2
+                    && oorFrm[0] is { NO: 1, DF: 3 }
+                    && oorFrm[1] is { NO: 2, DF: 4 };
+
+                // Legacy alias /com/hunt/MemberChoose preserves sparse [1,4]
+                var chAlias = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/MemberChoose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 4, DF = 5, IA = 1 }
+                            ]
+                        }
+                    });
+                var aliasFrm = chAlias.API?.HUNT?.HFM?.FRM ?? [];
+                var aliasOk = chAlias.ERR == 0 && aliasFrm.Count == 2
+                    && aliasFrm[0] is { NO: 1, DF: 1 }
+                    && aliasFrm[1] is { NO: 4, DF: 5 };
+
+                // Sparse immediate Start+Result preserves NO=[1,3,5]
+                _ = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData
+                        {
+                            FID = 1,
+                            FRM =
+                            [
+                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 3, DF = 4, IA = 1 },
+                                new FormationInfoData { NO = 5, DF = 6, IA = 1 }
+                            ]
+                        }
+                    });
+                var spImm = await PostAoAsync<HuntStartResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/Start", ses20o,
+                    new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 55 });
+                var sparsePtOk = spImm.ERR == 0
+                    && (spImm.API?.RSLT?.PT.Select(p => p.NO).SequenceEqual([1, 3, 5]) ?? false);
+
+                // Recommend 5/5 -> Start (Wait) -> Result (Immediate ticket 55) grants EXP to all 5 matching NO=[1..5]
+                var rec5 = await PostAoAsync<HuntRecommendResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/Recommend", ses20o,
+                    new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 2 } });
+                var rec5Nos = (rec5.API?.HUNT?.HFM?.FRM ?? []).Select(x => x.NO).ToArray();
+                var st5 = await PostAoAsync<HuntStartResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/Start", ses20o,
+                    new HuntStartRequest { HUNTID = 101, FID = 2, RTN = 0, WTHDF = 0 });
+                var res5 = await PostAoAsync<HuntResultResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/Result", ses20o,
+                    new HuntResultRequest { FID = 2, RTN = 1, WTHDF = 55 });
+                var pt5 = res5.API?.RSLT?.PT ?? [];
+                var fiveOk = rec5.ERR == 0 && rec5Nos.SequenceEqual([1, 2, 3, 4, 5])
+                    && st5.ERR == 0 && st5.API?.HUNT?.HFM?.FRM.Count == 5
+                    && res5.ERR == 0 && pt5.Count == 5
+                    && pt5.Select(p => p.NO).SequenceEqual([1, 2, 3, 4, 5])
+                    && pt5.All(p => p.AF.LV > p.BF.LV || p.AF.EXP > p.BF.EXP);
+
+                // Sibling Gacha routes: /home/shop/gacha/lot/P & /home/shop/gacha/LotP
+                var lotLower = await PostAoAsync<ShopGachaLotResponse>(http20o, url20o, "/aoserver/nat/api/home/shop/gacha/lot/P", ses20o,
+                    new GachaLotSimpleRequest { DF = 20001 });
+                var lotLegacy = await PostAoAsync<ShopGachaLotResponse>(http20o, url20o, "/aoserver/nat/api/home/shop/gacha/LotP", ses20o,
+                    new GachaLotSimpleRequest { DF = 20001 });
+                var lotPOk = lotLower.ERR == 0 && lotLower.API?.LOT.Count == 1
+                    && lotLegacy.ERR == 0 && lotLegacy.API?.LOT.Count == 1;
+
+                Check("20O Treasure Hunt 5-Slot / Exact Sparse NO / OG Route & Sibling Gacha lot/P (AC-04..AC-07)",
+                    sparseOk && emptyOk && dupNoOk && dupDfOk && oorOk && aliasOk && sparsePtOk && fiveOk && lotPOk
+                    && ctx20o.CatchAllCount == 0,
+                    $"sparse={sparseOk}, empty={emptyOk}, dupNo={dupNoOk}, dupDf={dupDfOk}, oor={oorOk}, alias={aliasOk}, spPt={sparsePtOk}, five={fiveOk}(rec=[{string.Join(",", rec5Nos)}],pt={pt5.Count}), lotP={lotPOk}, catchAll={ctx20o.CatchAllCount}");
+            }
+            finally
+            {
+                await app20o.StopAsync();
+            }
+
+            // 20P: Field entry clears stale ActiveDungeon & Field battle never marks cached dungeon dspot.KILL = 1 (P1-5)
+            var db20p = Path.Combine(tempRoot, "suite20p.db");
+            var (app20p, ctx20p, url20p, _) = await StartTestServerAsync(db20p);
+            try
+            {
+                using var http20p = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anon20p = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var c20p = await PostAoAsync<TitleUserCreateResponse>(http20p, url20p, "/aoserver/nat/api/title/user/Create", anon20p,
+                    new CreateUserRequest { GUID = "suite20p-active-dgn-guard", PLAT = 2, CV = 31503 });
+                var accId20p = c20p.API!.USER.ID;
+                var ses20p = new SessionData { ID = (int)accId20p, CNT = 2, CV = 31503 };
+                await PostAoAsync<SalonChooseResponse>(http20p, url20p, "/aoserver/nat/api/home/salon/Choose", ses20p,
+                    new SalonChooseRequest
+                    {
+                        DF = 1,
+                        MAKE = new AppearanceInfoData { NAME = "隔離", GEN = 1, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 }
+                    });
+                foreach (var tdf in ctx20p.ConfigStore.Current.Global.ForceTutorialDfs)
+                    ctx20p.Db.MarkTutorialFinished(accId20p, tdf);
+                var st20p = JsonSerializer.Deserialize<PlayerGameState>(ctx20p.Db.GetStateJson(accId20p))!;
+                st20p.ClearedQuestDfs.Add(100001001);
+                st20p.ClearedQuestDfs.Add(100004003);
+                ctx20p.Db.SaveStateJson(accId20p, JsonSerializer.Serialize(st20p));
+                ctx20p.StateSvc.EvictPlayerState(accId20p);
+
+                // Seed ActiveDungeon (10001 1F) with cached enemy spot NO=1 (accessed via reflection since internal)
+                var store20p = ctx20p.StateSvc.Store;
+                var activeDgnProp = typeof(PlayerStateStore).GetProperty("ActiveDungeon", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+                var dgnCacheProp = typeof(PlayerStateStore).GetProperty("DungeonFloorCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+                var activeDgnDict = (System.Collections.Concurrent.ConcurrentDictionary<long, (int DungeonId, int FloorNo)>)activeDgnProp.GetValue(store20p)!;
+                var dgnFloorDict = (System.Collections.Concurrent.ConcurrentDictionary<(long PlayerId, int DungeonId, int FloorNo), FieldDataPayload>)dgnCacheProp.GetValue(store20p)!;
+                activeDgnDict[accId20p] = (10001, 1);
+                dgnFloorDict[(accId20p, 10001, 1)] = new FieldDataPayload
+                {
+                    ENS = [new EnemySpotData { NO = 1, POS = 2001, DF = 201, LV = 6, RP = string.Empty, KILL = 0 }]
+                };
+
+                // 1) Field room/Create clears ActiveDungeon
+                var rm20p = await PostAoAsync<ExploreRoomCreateResponse>(http20p, url20p, "/aoserver/nat/api/explore/room/Create", ses20p,
+                    new ExploreRoomCreateRequest { DF = 1, PHO = "p20_room" });
+                var clearedByCreate = !activeDgnDict.ContainsKey(accId20p);
+
+                // 2) Re-seed stale ActiveDungeon, then field/Enter clears it too
+                activeDgnDict[accId20p] = (10001, 1);
+                _ = await PostAoAsync<FieldEnterResponse>(http20p, url20p, "/aoserver/nat/api/explore/field/Enter", ses20p,
+                    new ExploreFieldEnterRequest { DF = 1 });
+                var clearedByEnter = !activeDgnDict.ContainsKey(accId20p);
+
+                // 3) Re-seed stale ActiveDungeon with NO=12024 matching field battle spotNo, then finish Field battle -> cached dspot.KILL must remain 0
+                activeDgnDict[accId20p] = (10001, 1);
+                var cachedFloor = new FieldDataPayload
+                {
+                    ENS = [new EnemySpotData { NO = 12024, POS = 2001, DF = 201, LV = 6, RP = string.Empty, KILL = 0 }]
+                };
+                dgnFloorDict[(accId20p, 10001, 1)] = cachedFloor;
+                _ = await PostAoAsync<BattleStartResponse>(http20p, url20p, "/aoserver/nat/api/explore/field/battle/Start", ses20p,
+                    new BattleStartRequest { BT = 12024 });
+                var fin20p = await PostAoAsync<BattleFinishResponse>(http20p, url20p, "/aoserver/nat/api/explore/field/battle/Finish", ses20p,
+                    new BattleFinishRequest { BT = 12024, KD = [new BattleKillEnemyRequest { NO = 1 }] });
+                var dspotKillAfterFieldBattle = cachedFloor.ENS[0].KILL;
+
+                Check("20P Field entry clears stale ActiveDungeon & Field battle never marks cached dungeon dspot.KILL=1 (P1-5)",
+                    rm20p.ERR == 0 && clearedByCreate && clearedByEnter && fin20p.ERR == 0
+                    && dspotKillAfterFieldBattle == 0 && ctx20p.CatchAllCount == 0,
+                    $"clrCreate={clearedByCreate}, clrEnter={clearedByEnter}, dspotKill={dspotKillAfterFieldBattle}, catchAll={ctx20p.CatchAllCount}");
+            }
+            finally
+            {
+                await app20p.StopAsync();
+            }
         }
         finally
         {

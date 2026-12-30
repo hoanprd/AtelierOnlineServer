@@ -623,6 +623,7 @@ public static class AlchemyAndShopEndpoints
         }
         app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot", (HttpRequest req) => HandleGachaLot(req, 1, hasSellId: true));
         app.MapPost("/aoserver/nat/api/home/shop/gacha/Lot10", (HttpRequest req) => HandleGachaLot(req, 10, hasSellId: false));
+        app.MapPost("/aoserver/nat/api/home/shop/gacha/lot/P", (HttpRequest req) => HandleGachaLot(req, 1, hasSellId: false));
         app.MapPost("/aoserver/nat/api/home/shop/gacha/LotP", (HttpRequest req) => HandleGachaLot(req, 1, hasSellId: false));
 
         app.MapPost("/aoserver/nat/api/home/shop/gacha/Disassemble", async (HttpRequest req) =>

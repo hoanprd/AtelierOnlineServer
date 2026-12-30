@@ -189,6 +189,12 @@ public sealed partial class MainForm : Form
 
         if (!string.IsNullOrWhiteSpace(_postUpdateVersion))
         {
+            try
+            {
+                if (Directory.Exists(_appRoot))
+                    Environment.CurrentDirectory = _appRoot;
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[MainForm] " + ex.Message); }
             _patchSvc.CleanupStaging(_appRoot);
             AppendLauncherLog(Loc.F("LNC_UPD_POST_OK_LOG", "[Update OK] Successfully updated to v{0}!", _postUpdateVersion), AtelierPalette.EmeraldBright);
             RefreshVersionBadge();

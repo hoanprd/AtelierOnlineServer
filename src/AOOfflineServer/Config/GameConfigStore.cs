@@ -445,6 +445,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             ContainerAutoMoveMinChapter = Int("ContainerAutoMoveMinChapter", d.ContainerAutoMoveMinChapter),
             AllowDeliverFromContainerAtHome = Bool("AllowDeliverFromContainerAtHome", d.AllowDeliverFromContainerAtHome),
             RetroactiveGetQuestCheck = Bool("RetroactiveGetQuestCheck", d.RetroactiveGetQuestCheck),
+            QuestBossOverlapHideRadius = Math.Max(0.0, Dbl("QuestBossOverlapHideRadius", d.QuestBossOverlapHideRadius)),
             ManualItemSlotLimit = Int("ManualItemSlotLimit", d.ManualItemSlotLimit),
             EquipFavMax = Int("EquipFavMax", d.EquipFavMax),
             SubEquipBaseSlots = Int("SubEquipBaseSlots", d.SubEquipBaseSlots),

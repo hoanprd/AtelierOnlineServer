@@ -94,15 +94,24 @@ public final class AoUrlRewriter {
                     String line;
                     while ((line = br.readLine()) != null) {
                         String trimmed = line.trim();
+                        while (trimmed.length() > 0 && trimmed.charAt(0) == '\uFEFF') {
+                            trimmed = trimmed.substring(1).trim();
+                        }
                         if (trimmed.length() == 0 || trimmed.startsWith("#")) {
                             continue;
                         }
-                        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                            while (trimmed.endsWith("/")) {
-                                trimmed = trimmed.substring(0, trimmed.length() - 1);
+                        String low = trimmed.toLowerCase(java.util.Locale.ROOT);
+                        int schemeLen = low.startsWith("https://") ? 8 : (low.startsWith("http://") ? 7 : 0);
+                        if (schemeLen > 0) {
+                            String scheme = schemeLen == 8 ? "https://" : "http://";
+                            String rest = trimmed.substring(schemeLen);
+                            while (rest.endsWith("/")) {
+                                rest = rest.substring(0, rest.length() - 1);
                             }
-                            origin = trimmed;
-                            break;
+                            if (rest.length() > 0 && !rest.startsWith("/") && rest.indexOf(' ') < 0 && rest.indexOf('\t') < 0) {
+                                origin = scheme + rest;
+                                break;
+                            }
                         }
                     }
                 } finally {

@@ -30,11 +30,63 @@ public sealed class TreasureService
         _grow = grow;
     }
 
+    private const int MaxHuntMembers = 5;
+
     private const int HuntBaseNormalBps = 7000;
 
     private const int HuntBaseGreatBps = 2000;
 
     private const int HuntBaseSuperBps = 1000;
+
+    internal static List<FormationInfoData> NormalizeFormation(
+        IEnumerable<FormationInfoData>? raw,
+        HashSet<int>? ownedSet = null,
+        HashSet<int>? busySet = null)
+    {
+        if (raw is null) return [];
+
+        var seenDfs = new HashSet<int>();
+        var takenSlots = new HashSet<int>();
+        var placed = new List<FormationInfoData>(MaxHuntMembers);
+        var overflow = new List<FormationInfoData>();
+
+        foreach (var f in raw)
+        {
+            if (f is null || f.DF <= 0) continue;
+            if (ownedSet is not null && !ownedSet.Contains(f.DF)) continue;
+            if (busySet is not null && busySet.Contains(f.DF)) continue;
+            if (!seenDfs.Add(f.DF)) continue;
+
+            var ia = f.IA > 0 ? f.IA : 1;
+            if (f.NO is >= 1 and <= MaxHuntMembers && takenSlots.Add(f.NO))
+            {
+                placed.Add(new FormationInfoData { NO = f.NO, DF = f.DF, IA = ia });
+            }
+            else
+            {
+                overflow.Add(new FormationInfoData { NO = f.NO, DF = f.DF, IA = ia });
+            }
+        }
+
+        foreach (var f in overflow)
+        {
+            if (placed.Count >= MaxHuntMembers) break;
+            var freeSlot = 0;
+            for (var sNo = 1; sNo <= MaxHuntMembers; sNo++)
+            {
+                if (takenSlots.Add(sNo))
+                {
+                    freeSlot = sNo;
+                    break;
+                }
+            }
+            if (freeSlot <= 0) break;
+            placed.Add(new FormationInfoData { NO = freeSlot, DF = f.DF, IA = f.IA });
+        }
+
+        placed.Sort((a, b) => a.NO.CompareTo(b.NO));
+        return placed;
+    }
 
     internal bool EnsureTreasureSlotsLocked(PlayerGameState s)
     {
@@ -227,6 +279,11 @@ public sealed class TreasureService
         };
     }
 
+    internal static int ResolveInstantCostUnitSeconds(TreasureHuntCatalogRow row, int wealthDf, int rawCnt, int scaledDurSec) =>
+        wealthDf == (int)AoWealthType.InstantReturnTicket && rawCnt == row.DurationSec
+            ? scaledDurSec
+            : rawCnt;
+
     internal int GetScaledHuntDurationSeconds(TreasureHuntCatalogRow row)
     {
         var scale = _store.Config.Global.TreasureTimeScale > 0 ? _store.Config.Global.TreasureTimeScale : 1.0;
@@ -264,6 +321,7 @@ public sealed class TreasureService
         var sts = slot?.Status ?? (int)AoHuntStatus.Idle;
         var leftTm = sts switch
         {
+            (int)AoHuntStatus.Idle => durSec,
             (int)AoHuntStatus.Running when slot?.CompleteAtUtc.HasValue == true =>
                 Math.Max(0, (int)Math.Ceiling((slot.CompleteAtUtc.Value - nowUtc).TotalSeconds)),
             (int)AoHuntStatus.Completed => 0,
@@ -282,7 +340,7 @@ public sealed class TreasureService
             ICON = string.IsNullOrEmpty(row.Icon) ? "none" : row.Icon,
             TM = durSec,
             DEPWTH = new DfCntInfoData { DF = row.DepWealthDf, CNT = row.DepWealthCnt },
-            INSWTH = [.. row.InstantCosts.Select(c => new DfCntInfoData { DF = c.Df, CNT = c.Cnt })],
+            INSWTH = [.. row.InstantCosts.Select(c => new DfCntInfoData { DF = c.Df, CNT = ResolveInstantCostUnitSeconds(row, c.Df, c.Cnt, durSec) })],
             DESC = row.Desc,
             MRK = new EventInfoData { SALE = 0, EVE = row.IsEvent ? 1 : 0 },
             JCND = jcnd,
@@ -293,7 +351,7 @@ public sealed class TreasureService
             HFM = new HuntFormData
             {
                 FID = fid,
-                FRM = frmList.Select((m, idx) => new FormationInfoData { NO = idx + 1, DF = m.DF, IA = 1 }).ToList()
+                FRM = NormalizeFormation(frmList)
             },
             HRT = ComputeHuntRates(jcnd, members.Count > 0)
         };
@@ -319,7 +377,7 @@ public sealed class TreasureService
         HFM = new HuntFormData
         {
             FID = slot.Fid,
-            FRM = (slot.Members ?? []).Select((m, idx) => new FormationInfoData { NO = idx + 1, DF = m.DF, IA = 1 }).ToList()
+            FRM = NormalizeFormation(slot.Members)
         },
         HRT =
         [
@@ -412,15 +470,7 @@ public sealed class TreasureService
 
             var ownedSet = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
             var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
-            var chosen = new List<FormationInfoData>(4);
-
-            foreach (var f in (req.HFM.FRM ?? []).OrderBy(x => x.NO))
-            {
-                if (f.DF <= 0 || !ownedSet.Contains(f.DF) || busySet.Contains(f.DF)) continue;
-                if (chosen.Any(x => x.DF == f.DF)) continue;
-                chosen.Add(new FormationInfoData { NO = chosen.Count + 1, DF = f.DF, IA = 1 });
-                if (chosen.Count >= 4) break;
-            }
+            var chosen = NormalizeFormation(req.HFM.FRM, ownedSet, busySet);
 
             slot.HuntId = row.HuntId;
             slot.Members = chosen;
@@ -466,7 +516,7 @@ public sealed class TreasureService
                 .OrderByDescending(m => targetWeights.TryGetValue(m.DF, out var w) ? w : 0)
                 .ThenByDescending(m => m.LV)
                 .ThenBy(m => m.DF)
-                .Take(4)
+                .Take(MaxHuntMembers)
                 .ToList();
 
             slot.HuntId = row.HuntId;
@@ -496,20 +546,27 @@ public sealed class TreasureService
                 return (null, s.Wealth, null, null, 1);
             }
 
-            if (slot.Members.Count == 0 || slot.HuntId != row.HuntId)
+            var membersToUse = slot.Members;
+            if (membersToUse.Count == 0 || slot.HuntId != row.HuntId)
             {
                 var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
-                var fallback = (s.Party.MMB ?? []).Where(m => !busySet.Contains(m.DF)).Take(4).ToList();
+                var fallback = (s.Party.MMB ?? []).Where(m => !busySet.Contains(m.DF)).Take(MaxHuntMembers).ToList();
                 if (fallback.Count == 0)
                 {
                     return (null, s.Wealth, null, null, 1);
                 }
-                slot.HuntId = row.HuntId;
-                slot.Members = fallback.Select((m, idx) => new FormationInfoData { NO = idx + 1, DF = m.DF, IA = 1 }).ToList();
+                membersToUse = fallback.Select((m, idx) => new FormationInfoData { NO = idx + 1, DF = m.DF, IA = 1 }).ToList();
             }
 
             var nowUtc = DateTime.UtcNow;
-            var previewInfo = BuildHuntInfoLocked(s, row, slot, nowUtc);
+            var previewSlot = new TreasureSlotState
+            {
+                Fid = slot.Fid,
+                HuntId = row.HuntId,
+                Status = slot.Status,
+                Members = membersToUse
+            };
+            var previewInfo = BuildHuntInfoLocked(s, row, previewSlot, nowUtc);
             if (previewInfo.JCND.Any(c => c.ESS != 0 && c.ACVBNS == 0))
             {
                 return (null, s.Wealth, null, null, 1);
@@ -532,6 +589,8 @@ public sealed class TreasureService
                     return (null, s.Wealth, null, null, 1);
                 }
 
+                slot.HuntId = row.HuntId;
+                slot.Members = membersToUse;
                 _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.TreasureHuntStart, 1);
                 var (result, addedItems) = ResolveHuntCompletionLocked(s, row, slot, previewInfo.HRT);
                 ResetHuntSlotLocked(slot);
@@ -548,6 +607,7 @@ public sealed class TreasureService
             }
 
             slot.HuntId = row.HuntId;
+            slot.Members = membersToUse;
             slot.Status = (int)AoHuntStatus.Running;
             slot.StartedAtUtc = nowUtc;
             slot.CompleteAtUtc = nowUtc.AddSeconds(durSec);
@@ -644,7 +704,8 @@ public sealed class TreasureService
             spec = row.InstantCosts[0];
         }
 
-        var cost = Math.Max(1, (int)Math.Ceiling((double)Math.Max(1, remainSec) / Math.Max(1, spec.Cnt)));
+        var unitSec = ResolveInstantCostUnitSeconds(row, spec.Df, spec.Cnt, GetScaledHuntDurationSeconds(row));
+        var cost = Math.Max(1, (int)Math.Ceiling((double)Math.Max(1, remainSec) / Math.Max(1, unitSec)));
         return PlayerStateStore.TrySpendWealthLocked(s, spec.Df, cost);
     }
 

@@ -51,7 +51,7 @@ public static class TreasureHuntEndpoints
             });
         });
 
-        app.MapPost("/aoserver/nat/api/com/hunt/MemberChoose", async (HttpRequest req) =>
+        async Task<IResult> HandleMemberChoose(HttpRequest req)
         {
             ctx.Log($"\n[API] POST {req.Path}");
             var (sesBytes, reqBytes, _) = await ctx.ParseAoRequestAsync(req);
@@ -69,7 +69,9 @@ public static class TreasureHuntEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 API = data
             });
-        });
+        }
+        app.MapPost("/aoserver/nat/api/com/hunt/member/Choose", HandleMemberChoose);
+        app.MapPost("/aoserver/nat/api/com/hunt/MemberChoose", HandleMemberChoose);
 
         app.MapPost("/aoserver/nat/api/com/hunt/Recommend", async (HttpRequest req) =>
         {
