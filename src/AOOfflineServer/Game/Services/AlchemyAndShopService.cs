@@ -1123,7 +1123,77 @@ public sealed class AlchemyAndShopService
 
     internal ShopComItemInfoData ToShopItemData(ShopCatalogRow e, int used = 0)
     {
-        var icon = e.Icon > 0 ? e.Icon : (e.RewardKind == AoShopRewardKind.Wealth ? e.RewardWealthDf : e.ItemDf);
+        var isWealthOnly = e.RewardKind == AoShopRewardKind.Wealth || (e.ItemDf <= 0 && e.RewardWealthDf > 0);
+        var icon = e.Icon > 0 ? e.Icon : (isWealthOnly ? e.RewardWealthDf : e.ItemDf);
+
+        var masterName = string.Empty;
+        var masterKana = string.Empty;
+        var masterDesc = string.Empty;
+        string? mstNameKey = null;
+        string? mstDescKey = null;
+
+        if (isWealthOnly && e.RewardWealthDf > 0)
+        {
+            if (_master.GetWealthMasterLookup().TryGetValue(e.RewardWealthDf, out var wm))
+            {
+                masterName = wm.Name;
+                masterDesc = wm.Desc;
+            }
+            mstNameKey = $"MST_wealth_{e.RewardWealthDf}_NAME";
+            mstDescKey = $"MST_wealth_{e.RewardWealthDf}_DESC";
+        }
+        else if (e.ItemDf > 0)
+        {
+            if (_master.GetItemMasterLookup().ByDf.TryGetValue(e.ItemDf, out var im))
+            {
+                masterName = im.Name;
+                masterKana = im.Kana;
+                masterDesc = im.Desc;
+            }
+            mstNameKey = $"MST_item_{e.ItemDf}_NAME";
+            mstDescKey = $"MST_item_{e.ItemDf}_DESC";
+        }
+
+        var jpName = !string.IsNullOrWhiteSpace(e.Name)
+            ? e.Name
+            : (!string.IsNullOrWhiteSpace(masterName) ? masterName : $"Shop {e.ShopDf}");
+        var jpDesc = !string.IsNullOrWhiteSpace(e.Desc) ? e.Desc : masterDesc;
+        var jpKana = !string.IsNullOrWhiteSpace(e.Kana)
+            ? e.Kana
+            : ((string.IsNullOrWhiteSpace(e.Name) || string.Equals(e.Name, masterName, StringComparison.Ordinal))
+                ? masterKana
+                : string.Empty);
+
+        string name;
+        string desc;
+        string kana;
+        if (_store.Loc.IsEnglish)
+        {
+            name = _store.Loc.TryT($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", out var sn)
+                ? sn
+                : ((string.IsNullOrWhiteSpace(e.Name) || string.Equals(e.Name, masterName, StringComparison.Ordinal))
+                    && mstNameKey is not null
+                    && _store.Loc.TryT(mstNameKey, out var mn))
+                    ? mn
+                    : jpName;
+
+            desc = _store.Loc.TryT($"SRV_SHOP_ITEM_{e.ShopDf}_DESC", out var sd)
+                ? sd
+                : ((string.IsNullOrWhiteSpace(e.Desc) || string.Equals(e.Desc, masterDesc, StringComparison.Ordinal))
+                    && mstDescKey is not null
+                    && _store.Loc.TryT(mstDescKey, out var md))
+                    ? md
+                    : jpDesc;
+
+            kana = name;
+        }
+        else
+        {
+            name = jpName;
+            desc = jpDesc;
+            kana = jpKana;
+        }
+
         var lmt = new ShopLimitInfoData { NUM = e.LimitNum, USD = used };
         return new()
         {
@@ -1131,9 +1201,9 @@ public sealed class AlchemyAndShopService
             CATEG = e.CategNo,
             ICON = icon,
             IMG = string.Empty,
-            NAME = _store.L($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", e.Name),
-            KANA = _store.Loc.IsEnglish ? _store.L($"SRV_SHOP_ITEM_{e.ShopDf}_NAME", e.Name) : e.Kana,
-            DESC = _store.L($"SRV_SHOP_ITEM_{e.ShopDf}_DESC", e.Desc),
+            NAME = name,
+            KANA = kana,
+            DESC = desc,
             BNR = new ShopBannerData { ATTRS = [] },
             BNR_L = new ShopBannerData { ATTRS = [] },
             MRK = new ShopEventInfoData(),

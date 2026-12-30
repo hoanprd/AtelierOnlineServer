@@ -13,6 +13,7 @@ public interface ILocalizationProvider
     string SourceMode { get; }
     string? LastError { get; }
     void Reload(string? languageOverride = null);
+    bool TryT(string idText, out string localized);
     string T(string idText, string fallbackJp);
     string Format(string idText, string fallbackJpFormat, params object[] args);
 }
@@ -92,6 +93,17 @@ public sealed class LocalizationStore : ILocalizationProvider
                 AoDiag.Warn("Loc", "Failed loading localization table", ex);
             }
         }
+    }
+
+    public bool TryT(string idText, out string localized)
+    {
+        if (IsEnglish && _entries.TryGetValue(idText, out var row) && !string.IsNullOrEmpty(row.En))
+        {
+            localized = row.En;
+            return true;
+        }
+        localized = string.Empty;
+        return false;
     }
 
     public string T(string idText, string fallbackJp)

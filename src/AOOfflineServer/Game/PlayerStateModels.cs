@@ -122,7 +122,11 @@ public sealed record ItemMasterData(
     (int Df, int NeedCount)[] RecipeMaterials,
     (int Thr, int[] SkillDfs)[] SpcSkills,
     int RstMn = 0,
-    int GroupDf = 0);
+    int GroupDf = 0,
+    string Kana = "",
+    string Desc = "");
+
+public sealed record WealthMasterData(int Df, int Categ, int Icon, string Name, string Desc);
 
 public sealed record SkillMasterMeta(
     int Id,

@@ -20,9 +20,13 @@ Gender,2,Female,"Nữ (Nhân vật chính Nữ hoặc đồng đội Nữ như S
 
 ItemCategory,11,Material,Nguyên liệu thu thập / giả kim (LƯU Ý: luôn bị lọc khỏi màn Trang bị CATEG 20..49)
 
-ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / Dụng cụ tiên / Bột tiên (Healing Salve, Fairy Tool, Fairy Powder)"
+ItemCategory,12,SupportItem,"Vật phẩm hồi phục / hỗ trợ / chữa lành (Healing Salve, Healing Water...)"
 
 ItemCategory,13,AttackItem,"Vật phẩm tấn công chiến đấu (Puni Ball, Uni Bomb, Jam...)"
+
+ItemCategory,14,BuffItem,"Vật phẩm tăng chỉ số chiến đấu (戦士の秘薬, 魔法使いの秘薬...)"
+
+ItemCategory,15,ExploreTool,"Dụng cụ tiên & Bột tiên dùng khi thu thập ngoài bản đồ (10440002 Cuốc, 10460002 Cần câu, 10470001 Găng tay, 10510001 Bột tiên)"
 
 ItemCategory,16,FoodItem,Vật phẩm món ăn / 料理 chế tác trong Atelier
 

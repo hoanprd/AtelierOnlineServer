@@ -134,7 +134,9 @@ internal static partial class Program
             var shopItems = shopInfo.CTG.SelectMany(c => c.LIST).ToDictionary(x => x.DF, x => x.NAME);
             var w69En = ctx.Localization.T("MST_wealth_69_NAME", "メルルの限界キャンディ");
             var g33En = ctx.Localization.T("MST_gateInfo_33_strName", "ロルカ山脈麓");
-            var shopFixOk = shopItems.GetValueOrDefault(403) == "Adventure Support Pack"
+            var shopFixOk = shopItems.GetValueOrDefault(205) == "Fairy's Fishing Rod"
+                && shopItems.GetValueOrDefault(206) == "Fairy's Gloves"
+                && shopItems.GetValueOrDefault(403) == "Adventure Support Pack"
                 && shopItems.GetValueOrDefault(533) == "Lulua's Limit Candy"
                 && shopItems.GetValueOrDefault(534) == "Adult Rorona's Limit Candy"
                 && shopItems.GetValueOrDefault(535) == "Meruru's Limit Candy"
@@ -166,6 +168,31 @@ internal static partial class Program
             await app.StopAsync();
             SqliteConnection.ClearAllPools();
             try { if (File.Exists(tempDb)) File.Delete(tempDb); } catch { }
+        }
+
+        // 17D: BIN-only LocalizationStore (loc_table.bin without Localization.csv) exposes MST_item/wealth NAME & DESC
+        var binOnlyDir = Path.Combine(Path.GetTempPath(), $"ao_loc_bin_{Guid.NewGuid():N}");
+        try
+        {
+            var srcBin = Path.Combine(locDir, "compiled", "loc_table.bin");
+            Directory.CreateDirectory(Path.Combine(binOnlyDir, "compiled"));
+            if (File.Exists(srcBin))
+            {
+                File.Copy(srcBin, Path.Combine(binOnlyDir, "compiled", "loc_table.bin"), overwrite: true);
+            }
+            var binStore = new LocalizationStore(binOnlyDir, "en");
+            static bool HasCjk(string s) => s.Any(c => c >= '\u3040' && c <= '\u9fff');
+            var okItemN = binStore.TryT("MST_item_10470001_NAME", out var itN) && itN == "Fairy's Gloves";
+            var okItemD = binStore.TryT("MST_item_10470001_DESC", out var itD) && !string.IsNullOrWhiteSpace(itD) && !HasCjk(itD);
+            var okWthN = binStore.TryT("MST_wealth_55_NAME", out var wN) && wN == "Recall Ticket";
+            var okWthD = binStore.TryT("MST_wealth_55_DESC", out var wD) && !string.IsNullOrWhiteSpace(wD) && !HasCjk(wD);
+            Check("17D BIN-only LocalizationStore exposes MST_item_10470001 & MST_wealth_55 NAME/DESC in EN (0 CJK)",
+                binStore.SourceMode == "BIN" && okItemN && okItemD && okWthN && okWthD,
+                $"mode={binStore.SourceMode}, count={binStore.EntryCount}, itN={itN}, itD_len={itD.Length}, wN={wN}, wD_len={wD.Length}");
+        }
+        finally
+        {
+            try { if (Directory.Exists(binOnlyDir)) Directory.Delete(binOnlyDir, recursive: true); } catch { }
         }
     }
 

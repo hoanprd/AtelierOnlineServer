@@ -44,6 +44,8 @@ public sealed class MasterDataRepository : IMasterDataRepository
 
     private HashSet<int>? _knownWealthDfsCache;
 
+    private Dictionary<int, WealthMasterData>? _wealthMasterLookupCache;
+
     private Dictionary<int, (int ReturnArea, int MaxFloor)>? _dungeonMasterLookupCache;
 
     private (Dictionary<int, List<int>> GroundStagesByArea, Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)> FieldDungeonStageMap)? _mapInfoLookupCache;
@@ -78,6 +80,7 @@ public sealed class MasterDataRepository : IMasterDataRepository
             _gateNameLookupCache = null;
             _wealthNameLookupCache = null;
             _knownWealthDfsCache = null;
+            _wealthMasterLookupCache = null;
             _dungeonMasterLookupCache = null;
             _mapInfoLookupCache = null;
             _masterQuestCatalog = null;
@@ -247,6 +250,41 @@ public sealed class MasterDataRepository : IMasterDataRepository
         return (names, knownDfs);
     }
 
+    public Dictionary<int, WealthMasterData> GetWealthMasterLookup()
+    {
+        lock (_masterLock)
+        {
+            return _wealthMasterLookupCache ??= LoadWealthMasterLookup();
+        }
+    }
+
+    private Dictionary<int, WealthMasterData> LoadWealthMasterLookup()
+    {
+        var map = new Dictionary<int, WealthMasterData>();
+        var path = MasterFile("wealth.json");
+        if (!File.Exists(path)) return map;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Value.ValueKind != JsonValueKind.Array) continue;
+                foreach (var el in prop.Value.EnumerateArray())
+                {
+                    if (!el.TryGetProperty("DF", out var dfEl) || !dfEl.TryGetInt32(out var df) || df <= 0) continue;
+                    var categ = el.TryGetProperty("CATEG", out var catEl) && catEl.TryGetInt32(out var cv) ? cv : 0;
+                    var icon = el.TryGetProperty("ICON", out var icEl) && icEl.TryGetInt32(out var iv) ? iv : 0;
+                    var name = el.TryGetProperty("NAME", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
+                    var desc = el.TryGetProperty("DESC", out var dsEl) ? (dsEl.GetString() ?? string.Empty) : string.Empty;
+                    map[df] = new WealthMasterData(df, categ, icon, name, desc);
+                }
+                break;
+            }
+        }
+        catch (Exception ex) { AoDiag.Warn("PlayerStateService", "Ignored non-fatal error", ex); }
+        return map;
+    }
+
     public Dictionary<int, (int ReturnArea, int MaxFloor)> GetDungeonMasterLookup()
     {
         lock (_masterLock)
@@ -372,6 +410,8 @@ public sealed class MasterDataRepository : IMasterDataRepository
                         var groupDf = el.TryGetProperty("GROUP_DF", out var grpEl) && grpEl.TryGetInt32(out var grpv) ? grpv : 0;
                         var rar = el.TryGetProperty("RAR", out var rarEl) && rarEl.TryGetInt32(out var rv) ? rv : 1;
                         var name = el.TryGetProperty("NAME", out var nmEl) ? (nmEl.GetString() ?? string.Empty) : string.Empty;
+                        var kana = el.TryGetProperty("KANA", out var knEl) ? (knEl.GetString() ?? string.Empty) : string.Empty;
+                        var desc = el.TryGetProperty("DESC", out var dsEl) ? (dsEl.GetString() ?? string.Empty) : string.Empty;
 
                         var equipGenderFlags = new Dictionary<int, int>();
                         if (el.TryGetProperty("EQU_GND", out var gndArr) && gndArr.ValueKind == JsonValueKind.Array)
@@ -458,7 +498,7 @@ public sealed class MasterDataRepository : IMasterDataRepository
                         byDf[df] = new ItemMasterData(
                             df, categ, gen, wpnKind, rar, name, equipGenderFlags, equCurves,
                             fire, water, wind, earth, light, dark,
-                            altCst, altLv, altExp, [.. rspMats], [.. spcList], rstMn, groupDf);
+                            altCst, altLv, altExp, [.. rspMats], [.. spcList], rstMn, groupDf, kana, desc);
                         if (!string.IsNullOrEmpty(name) && !nameToDf.ContainsKey(name))
                         {
                             nameToDf[name] = df;

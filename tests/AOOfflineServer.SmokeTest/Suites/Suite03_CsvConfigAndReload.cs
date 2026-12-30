@@ -24,11 +24,26 @@ internal static partial class Program
 
         var repoConfigDir = GameConfigStore.ResolveConfigDir(null);
         var enumTable = CsvTableReader.ReadTable(Path.Combine(repoConfigDir, "table", "EnumReference.csv"));
+        var itemRefTable = CsvTableReader.ReadTable(Path.Combine(repoConfigDir, "table", "ItemReference.csv"));
+        var itemRefItems = itemRefTable.Rows.Count(r => r.GetString("Kind") == "Item");
+        var itemRefWealths = itemRefTable.Rows.Count(r => r.GetString("Kind") == "Wealth");
+        var itemRefHasExploreTools = new[] { 10440002, 10460002, 10470001, 10510001 }
+            .All(df => itemRefTable.Rows.Any(r => r.GetString("Kind") == "Item" && r.GetInt("DF") == df && r.GetInt("Categ") == 15 && r.GetString("CategName") == "ExploreTool"));
+        var itemRefHasWealthKeys = new[] { 1, 6, 55, 86 }
+            .All(df => itemRefTable.Rows.Any(r => r.GetString("Kind") == "Wealth" && r.GetInt("DF") == df));
+        var enumHasExploreTool = enumTable.Rows.Any(r => r.GetString("EnumGroup") == "ItemCategory" && r.GetInt("Code", -1) == 15 && r.GetString("Name") == "ExploreTool");
         var store = new GameConfigStore(repoConfigDir, autoReload: false);
         var snap = store.Current;
-        Check("3A Repo CSV config tables & EnumReference loaded cleanly + compiled JSON emitted",
+        Check("3A Repo CSV config tables, EnumReference (ExploreTool=15) & ItemReference (1695 rows) loaded cleanly + compiled JSON emitted",
             enumTable.Rows.Count >= 100
+            && enumHasExploreTool
+            && itemRefTable.Rows.Count == 1695
+            && itemRefItems == 1568
+            && itemRefWealths == 127
+            && itemRefHasExploreTools
+            && itemRefHasWealthKeys
             && snap.LoadedTableCount == 49
+            && snap.Global.GachaDuplicateCandyCount == 10
             && snap.CharaStarterWeapons.Count == 33
             && !snap.Global.RetroactiveGetQuestCheck
             && snap.DungeonAnchorAliases.Count == 23
@@ -75,7 +90,7 @@ internal static partial class Program
             && snap.SourceMode == "CSV"
             && File.Exists(store.CompiledJsonPath)
             && store.LastError is null,
-            $"enums={enumTable.Rows.Count}, tables={snap.LoadedTableCount}, compiled={File.Exists(store.CompiledJsonPath)}");
+            $"enums={enumTable.Rows.Count}, exploreTool={enumHasExploreTool}, itemRef={itemRefItems}+{itemRefWealths}={itemRefTable.Rows.Count}, tables={snap.LoadedTableCount}, dupCandy={snap.Global.GachaDuplicateCandyCount}, compiled={File.Exists(store.CompiledJsonPath)}");
 
         // 3E: Compiled JSON round-trip & JSON-only fallback when CSV table/ dir is absent
         var jsonOnlyRoot = Path.Combine(Path.GetTempPath(), $"ao_json_only_{Guid.NewGuid():N}");
@@ -121,6 +136,17 @@ internal static partial class Program
 
             var shopCatalogPath = Path.Combine(tempCfgDir, "table", "ShopCatalog.csv");
             var origShopCsv = await File.ReadAllTextAsync(shopCatalogPath, Encoding.UTF8);
+
+            // 3G: FileSystemWatcher ignores *Reference.csv (ItemReference.csv & EnumReference.csv)
+            var refReloadBefore = ctx.ConfigStore.ReloadCount;
+            var itemRefPath = Path.Combine(tempCfgDir, "table", "ItemReference.csv");
+            var enumRefPath = Path.Combine(tempCfgDir, "table", "EnumReference.csv");
+            await File.AppendAllTextAsync(itemRefPath, "\r\n", new UTF8Encoding(true));
+            await File.AppendAllTextAsync(enumRefPath, "\r\n", new UTF8Encoding(true));
+            await Task.Delay(700);
+            Check("3G FileSystemWatcher ignores *Reference.csv (ReloadCount unchanged)",
+                ctx.ConfigStore.ReloadCount == refReloadBefore,
+                $"reloads={refReloadBefore}->{ctx.ConfigStore.ReloadCount}");
 
             // 3B: Edit price 101 (300 -> 777) & comment out 102 with '//' -> verify FileSystemWatcher auto-reload
             var initialCount = ctx.ConfigStore.ReloadCount;
@@ -196,6 +222,86 @@ internal static partial class Program
             Check("3D MasterOverride_Enemy.csv hot-reloaded via /admin/reload-config applies HP=999 to BattleStart",
                 goodDoc.RootElement.GetProperty("ok").GetBoolean() && enmHp == 999 && ctx.CatchAllCount == 0,
                 $"enmHP={enmHp}, catchAll={ctx.CatchAllCount}");
+
+            // 3H: ShopCatalog blank-column auto-fill (Icon/Name/Kana/Desc/QtExp/RewardKind) in JP, EN CSV, and EN BIN-only
+            var blankCfgDir = Path.Combine(tempRoot, "blank_shop_cfg");
+            CopyDirectoryRecursive(repoConfigDir, blankCfgDir);
+            var blankShopPath = Path.Combine(blankCfgDir, "table", "ShopCatalog.csv");
+            var blankShopBase = await File.ReadAllTextAsync(blankShopPath, Encoding.UTF8);
+            await File.WriteAllTextAsync(
+                blankShopPath,
+                blankShopBase.TrimEnd()
+                + "\r\n,9901,2,10470001,,,,,1,80,,1,400,,,,None,0,1,0"
+                + "\r\n,9902,9,0,,,,,0,50,,1,80,,55,1,None,0,1,0\r\n",
+                new UTF8Encoding(true));
+
+            var repoLocDir = Path.Combine(AoPathResolver.FindRepoRoot(), "localization");
+            var binOnlyLocDir = Path.Combine(tempRoot, "loc_bin_only");
+            Directory.CreateDirectory(Path.Combine(binOnlyLocDir, "compiled"));
+            var srcLocBin = Path.Combine(repoLocDir, "compiled", "loc_table.bin");
+            var hasLocBin = File.Exists(srcLocBin);
+            if (hasLocBin)
+            {
+                File.Copy(srcLocBin, Path.Combine(binOnlyLocDir, "compiled", "loc_table.bin"), overwrite: true);
+            }
+
+            static bool HasCjk(string? s) => !string.IsNullOrEmpty(s) && s.Any(c => c >= '\u3040' && c <= '\u9fff');
+
+            async Task<(bool Ok, string Detail)> VerifyBlankShopAsync(string modeTag, string lang, string locDirPath, string dbName)
+            {
+                var ovr = new Dictionary<string, string?>
+                {
+                    ["AOServer:DatabasePath"] = Path.Combine(tempRoot, dbName),
+                    ["AOServer:ConfigDir"] = blankCfgDir,
+                    ["AOServer:AutoReloadConfig"] = "false",
+                    ["AOServer:VerboseLogging"] = "false",
+                    ["AOServer:Language"] = lang,
+                    ["AOServer:LocalizationDir"] = locDirPath,
+                    ["Logging:LogLevel:Default"] = "Error"
+                };
+                var (bApp, bCtx) = AoServerApp.Build([], ovr, "http://127.0.0.1:0", skipAssetStoreInit: true);
+                await bApp.StartAsync();
+                try
+                {
+                    var sInfo = bCtx.StateSvc.GetShopComInfo();
+                    var map = sInfo.CTG.SelectMany(c => c.LIST).ToDictionary(x => x.DF, x => x);
+                    var s9901 = map.GetValueOrDefault(9901);
+                    var s9902 = map.GetValueOrDefault(9902);
+                    var s403 = map.GetValueOrDefault(403);
+                    var s533 = map.GetValueOrDefault(533);
+
+                    var expectedQtExp = AOOfflineServer.Game.Services.EnhanceService.ComputeQualityExp(80, bCtx.ConfigStore.Current);
+                    var acc = bCtx.Db.GetOrCreateByGuid($"blank-shop-{modeTag}", "BlankShop", 2);
+                    var (buyErr, _, _, invAdd, _, _, _, _) = bCtx.StateSvc.BuyShopComItem(acc, 9901, 9901);
+                    var bought9901 = invAdd?.RCK?.FirstOrDefault(x => x.DF == 10470001);
+
+                    var namesOk = lang == "jp"
+                        ? s9901 is { ICON: 10470001, NAME: "妖精の軍手", KANA: "ヨウセイノグンテ" } && !string.IsNullOrWhiteSpace(s9901.DESC)
+                            && s9902 is { ICON: 55, NAME: "即帰還チケット" } && !string.IsNullOrWhiteSpace(s9902.DESC)
+                            && s403?.NAME == "冒険応援パック" && s533?.NAME == "ルルアの限界キャンディ"
+                        : s9901 is { ICON: 10470001, NAME: "Fairy's Gloves" } && !string.IsNullOrWhiteSpace(s9901.DESC) && !HasCjk(s9901.DESC)
+                            && s9902 is { ICON: 55, NAME: "Recall Ticket" } && !string.IsNullOrWhiteSpace(s9902.DESC) && !HasCjk(s9902.DESC)
+                            && s403?.NAME == "Adventure Support Pack" && s533?.NAME == "Lulua's Limit Candy";
+
+                    var buyOk = buyErr == 0 && bought9901 is { QTY: 80, QUA: 7 } && bought9901.QTEXP == expectedQtExp;
+                    return (namesOk && buyOk && bCtx.CatchAllCount == 0,
+                        $"{modeTag}({bCtx.Localization.SourceMode}): 9901=({s9901?.ICON},{s9901?.NAME},{s9901?.KANA},descLen={s9901?.DESC?.Length},cjk={HasCjk(s9901?.DESC)}), 9902=({s9902?.ICON},{s9902?.NAME},descLen={s9902?.DESC?.Length},cjk={HasCjk(s9902?.DESC)}), buy=({buyErr},q={bought9901?.QTY},qua={bought9901?.QUA},qte={bought9901?.QTEXP}/{expectedQtExp}), s403={s403?.NAME}");
+                }
+                finally
+                {
+                    await bApp.StopAsync();
+                    SqliteConnection.ClearAllPools();
+                }
+            }
+
+            var jpAuto = await VerifyBlankShopAsync("JP-CSV", "jp", repoLocDir, "blank_jp.db");
+            var enCsvAuto = await VerifyBlankShopAsync("EN-CSV", "en", repoLocDir, "blank_en_csv.db");
+            var enBinAuto = hasLocBin
+                ? await VerifyBlankShopAsync("EN-BIN", "en", binOnlyLocDir, "blank_en_bin.db")
+                : (Ok: false, Detail: "EN-BIN: missing localization/compiled/loc_table.bin");
+            Check("3H ShopCatalog blank-column auto-fill (JP-CSV, EN-CSV, EN-BIN) + Qty=80 QUA=7 QTEXP + custom rows intact",
+                jpAuto.Ok && enCsvAuto.Ok && enBinAuto.Ok,
+                $"{jpAuto.Detail} | {enCsvAuto.Detail} | {enBinAuto.Detail}");
         }
         finally
         {

@@ -1667,3 +1667,37 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `P2-7`: `AoUrlRewriter.java` (source-only) chuyển check `http://`/`https://` sang `Locale.ROOT` lowercase, cắt `/`, chặn host rỗng hoặc chứa khoảng trắng/tab.
   - `P2-10`: Xóa ví dụ `D:\OT\csv_2\csv\table` tại `config/README.md:3`.
   - **Kiểm chứng (`prd-online-tester`):** `dotnet build 0W/0E`, **`SmokeTest PASS=212, FAIL=0` (`67.12s`)**, `CatchAllCount=0`, `javac --release 8` exit `0` + JVM unit harness **`9/9` PASS**, `4/4` SHA-256 bảo vệ giữ nguyên. *(5 mục `P2` Nhóm B giữ dời sang `v1.0.3+`; chưa đóng gói/phát hành `v1.0.2`.)*
+
+## 53. Community Bugfix Wave 3 — Gacha Dup `×10`, 4 Dụng cụ Tiên Tab 2, `ItemReference.csv` & Auto-Fill `ShopCatalog.csv` (`1A + 2A + 3A`) (`2026-12-31`)
+
+### 1. Bối cảnh OG & GDD (`prd-online-gd`, `v1.1 — Approved`)
+- **GDD:** [docs/gdd/community_bugfix_wave3_gacha_shop_itemref.md](file:///e:/PostGitHub/AOPrivateServer/docs/gdd/community_bugfix_wave3_gacha_shop_itemref.md) (`AC-01..AC-10`). Quyết định user chốt: **`1A + 2A + 3A`** (gộp chung `v1.0.2`, chưa commit/push/tag/build `dist/patches/v1.0.2/`).
+- **Xác minh OG:**
+  - `1A`: `Dir_Gacha.unity` (`Iten_Num_Lab mText="×10"`, `CandyNumLab mText="×100"`, `ShrinkContent` không tràn chữ); `master/chara.json GROW` (`7` nhân vật cốt truyện `[10×7]`, `33` Gacha `[2,6,10,10,10,10,10]` nhưng khởi điểm `GRD=3..5` → mỗi mốc đột phá cần `10` viên); `GameUtil__GetNeedLimitBreakCount` fallback `return 10`.
+  - `2A`: Toàn bộ `1,568` item chỉ có đúng `4` vật phẩm `CATEG=15` (`10440002`, `10460002`, `10470001`, `10510001`), tất cả đều `RSP=[]` (không chế tạo được). `master/shop.json` chỉ chứa 12 Tab, cả Shop Học viện & Làng dùng chung `ShopManager`.
+  - `3A`: Wealth `55` (`即帰還チケット`) có tên EN chuẩn là `"Recall Ticket"` trong `Localization.csv`; `LoadSnapshotStrict` nạp tường minh theo tên (`LoadedTableCount=49`) nên `ItemReference.csv` không ảnh hưởng startup/JSON compile.
+
+### 2. Thay đổi đã triển khai (`17` file sửa + `3` file mới)
+- **`prd-online-dev-server` (Server/CSV/Tool/SmokeTest — `17` file):**
+  - `config/table/GlobalConfig.csv` (`Economy,GachaDuplicateCandyCount = 10`) & `src/AOOfflineServer/Config/GameConfigModels.cs` (default `= 10`).
+  - `config/table/ShopCatalog.csv`: giữ `204` (`10510001`), chuyển `402` (`10440002`, giữ `ShopDF=402`) từ `CategNo=4 → 2` (Tab 4 còn `401, 403..406`), thêm `205` (`10460002 妖精のつりざお`) và `206` (`10470001 妖精の軍手`) tại `CategNo=2` (`200 Cole, QTY=50, QUA=3, Limit=None`), cập nhật chú thích auto-fill ở header dòng 2.
+  - `scripts/generate_item_reference.py` (NEW, portable qua `_ao_paths.py`, `0` drive path) → `config/table/ItemReference.csv` (NEW, `287,779 B`, `UTF-8 BOM + CRLF`, `1,695` dòng = `1,568 Item + 127 Wealth`, `0` duplicate `(Kind,DF)`).
+  - `GameConfigEnums.cs` (`+BuffItem = 14`, `+ExploreTool = 15`), `config/table/EnumReference.csv` (sửa `12`, thêm `14/15`), `config/README.md`.
+  - `GameConfigStore.cs`: watcher bỏ qua `*Reference.csv`; `LoadShopCatalog` đổi default `QtExp` `-1` và suy luận `RewardKind` khi trống.
+  - `LocalizationStore.cs` (`+TryT`, chỉ trả `true` khi `IsEnglish && !empty En`), `PlayerStateModels.cs` (`ItemMasterData` `+Kana/+Desc`, `+WealthMasterData`), `IMasterDataRepository.cs` / `MasterDataRepository.cs` (`+GetWealthMasterLookup()`), `AlchemyAndShopService.cs` (`ToShopItemData` auto-fill `Icon/Name/Kana/Desc` từ MasterData + `MST_item_*`/`MST_wealth_*` ở cả `CSV` lẫn `BIN`, bảo toàn `403/404/533..537`).
+  - `SmokeTest`: `Suite03_CsvConfigAndReload.cs` (`3A`, `3G` watcher ignore, `3H` auto-fill `JP-CSV`/`EN-CSV`/`EN-BIN` + `Qty=80 → QUA=7`), `Suite09_Phase1Economy.cs` (`badShopIcons` `x.Icon > 0`, `9A-1` Tab 2/4, `9A-3` mua `205/206` & Field `Pick`, `9B-3` `WTH=10`, `9B-3b` 10-pull new+dup `+90` & all-dup `+100`), `Suite17_Localization.cs` (`17C` `205/206`, `17D` BIN-only `MST_item_10470001`/`MST_wealth_55`).
+- **`prd-online-dev-client` (`Localization` — `3` file):**
+  - `localization/Localization.csv` (`+SRV_SHOP_ITEM_205/206_{NAME,DESC}`, `86,462` dòng, `UTF-8 BOM`).
+  - `scripts/build_localization.py`: đưa `MST_item_*_DESC` + `MST_wealth_*_DESC` vào `loc_table.bin`, thêm `--only-table`, thêm Invariant 11 guards `205/206` & kiểm `MST_item_10470001_DESC`/`MST_wealth_55_DESC`.
+  - `localization/compiled/loc_table.bin` (gitignored): **`334,400 B` / `9,633` runtime keys** (`0` diff ở `bundles/en/` và `banners/en/`).
+
+### 3. Kiểm chứng & Nghiệm thu (`prd-online-tester` + `prd-online-qa` — **`GO`**, `0 × P0, 0 × P1`)
+- **Tier 1 (QA re-run độc lập):** `dotnet build AOOfflineServer.sln --no-restore` (`0W/0E`); `AOOfflineServer.SmokeTest` **`PASS=217, FAIL=0` (`86.92s`)**, `CatchAllCount=0`; `build_localization.py --verify` **`[VERIFY PASS]`** (`86,462` rows, `empty_EN=0`, `9,633` keys, `1,601` manifest entries); `verify_bundle.py --manifest --check-known` (`8,226` PASS); `test_hybrid_updater.py` exit `0`.
+- **Tier 2 Live MuMu E2E (DB clone cô lập, `7/7` PNG duyệt trực tiếp tại `<artifact>/wave3_gacha_shop_proofs/`):**
+  - `01_gacha_dup_x10.png`: 10-pull Banner `20001` nổ **5 chara dup**, hiện sắc nét **`×10`**, DB cộng `{8:+10, 72:+10, 14:+10, 35:+10, 70:+10}`.
+  - `02b_shop_tab2_scrolled.png` / `02c_shop_tab4_no_402.png`: Tab `2 アイテム` đủ `4/4` Dụng cụ Tiên; Tab `4 パック` sạch `402` (5 mục).
+  - `03b_shop_buy_2.png` / `03_shop_buy_gloves_ok.png`: mua UI `205` (`10460002`) & `206` (`10470001`), `-200 Cole` mỗi món (`CATEG=15, QTY=50, QUA=3`).
+  - `04_field_gloves_equipped.png` / `04_field_gather_gloves.png`: Albus `PP=11006` dùng `妖精の軍手` (`US=1962`), badge `3 → 2`, rớt `4` nguyên liệu.
+  - `ao_e2e.py audit` (`server.log` `990` dòng + `logcat*.txt`): **`AUDIT_EXIT=0`**, `0` Catch-All/404/5xx/Exception/asset-miss.
+- **Dry-run `v1.0.2` cumulative patch (`%TEMP%`, đã xóa):** `AO_Patch_v1.0.2.zip` **`50.29 MB` (`20` files, `includesLauncher=True`, `0` blacklist, `0` hardcoded dev paths, `0` Wave-3 EN bundle diff)**; `dist/patches/` vẫn chỉ có `v1.0.0`/`v1.0.1`. `4/4` SHA-256 bảo vệ không đổi (`ao_private.db`, `base_snapshot_v1.0.0.json.gz`, JP APK, EN APK).
+- **2 ghi chú P2 nhỏ (non-blocking):** `build_localization.py` chưa có assert `has_cjk` riêng từng dòng cho `205_DESC`/`206_DESC` (global `empty_EN=0` & QA đã kiểm trực tiếp `loc_table.bin` sạch EN); `AlchemyAndShopService.cs:1159` fallback cuối cho ID không tồn tại dùng `$"Shop {e.ShopDf}"` thay vì `$"Item #{e.ItemDf}"`. Chưa commit/push/đóng gói/phát hành `v1.0.2`.

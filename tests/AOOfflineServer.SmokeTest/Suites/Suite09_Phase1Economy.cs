@@ -98,10 +98,16 @@ internal static partial class Program
                     new ShopComBuyRequest { DF = 907, SELLID = 907 }); // Wealth DF=34 (user bug #8 repro)
 
                 var badShopIcons = ctx.ConfigStore.Current.ShopCatalog
-                    .Where(x => (x.RewardKind == AoShopRewardKind.Wealth && x.RewardWealthDf > 0 && x.Icon != x.RewardWealthDf)
-                        || (x.RewardKind is AoShopRewardKind.Item or AoShopRewardKind.Pack && x.ItemDf > 0 && x.Icon != x.ItemDf))
+                    .Where(x => x.Icon > 0
+                        && ((x.RewardKind == AoShopRewardKind.Wealth && x.RewardWealthDf > 0 && x.Icon != x.RewardWealthDf)
+                            || (x.RewardKind is AoShopRewardKind.Item or AoShopRewardKind.Pack && x.ItemDf > 0 && x.Icon != x.ItemDf)))
                     .Select(x => $"{x.ShopDf}:{x.Icon}")
                     .ToList();
+                var tab2Dfs = shopInfo.API?.CTG.FirstOrDefault(c => c.NO == 2)?.LIST.Select(x => x.DF).ToHashSet() ?? [];
+                var tab4Dfs = shopInfo.API?.CTG.FirstOrDefault(c => c.NO == 4)?.LIST.Select(x => x.DF).ToHashSet() ?? [];
+                var tab2HasAll4Tools = new[] { 204, 402, 205, 206 }.All(tab2Dfs.Contains);
+                var tab4Clean = !tab4Dfs.Contains(402) && tab4Dfs.Count >= 5;
+                var shopUniqueDfs = ctx.ConfigStore.Current.ShopCatalog.Select(x => x.ShopDf).Distinct().Count() == ctx.ConfigStore.Current.ShopCatalog.Count;
                 var dupGachaSellGrps = ctx.ConfigStore.Current.GachaBanners
                     .Where(b => b.SellOptions is { Length: > 1 } && b.SellOptions.Select(o => o.SellGrpId).Distinct().Count() != b.SellOptions.Length)
                     .Select(b => b.GachaDf)
@@ -115,9 +121,12 @@ internal static partial class Program
                         && PlayerStateService.ResolveEquipQualityTier(p.Qty, ctx.ConfigStore.Current.Global.DefaultQualityLimit, ctx.ConfigStore.Current).StarCount != p.Grade)
                     .Select(p => $"{p.GachaDf}:{p.ItemDf}:G{p.Grade}/Q{p.Qty}")
                     .ToList();
-                Check("9A-1 Shop 12 tabs + Pack (Item+WTH) + Once/Daily limits + WTH candy/ticket + icon parity + Gacha SellGrpId <=3 + StarTier parity",
+                Check("9A-1 Shop 12 tabs + Tab2 4 Fairy Tools (204/402/205/206) + Pack (Item+WTH) + Once/Daily limits + WTH candy/ticket + icon parity + Gacha SellGrpId <=3 + StarTier parity",
                     shopInfo.ERR == 0
                     && shopInfo.API?.CTG.Count == 12
+                    && tab2HasAll4Tools
+                    && tab4Clean
+                    && shopUniqueDfs
                     && badShopIcons.Count == 0
                     && dupGachaSellGrps.Count == 0
                     && oversizedGachaBanners.Count == 0
@@ -130,7 +139,42 @@ internal static partial class Program
                     && buyFairyTkt.ERR == 1 && (buyFairyTkt.POP?.Count ?? 0) > 0
                     && buyStar3Tkt.ERR == 0 && buyStar3Tkt.INV_ADD is not null && Wth(buyStar3Tkt.WTH, 34) >= 1
                     && ctx.CatchAllCount == 0,
-                    $"tabs={shopInfo.API?.CTG.Count}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy901Err={buyFairyTkt.ERR}, t34={Wth(buyStar3Tkt.WTH, 34)}");
+                    $"tabs={shopInfo.API?.CTG.Count}, tab2Tools={tab2HasAll4Tools}, tab4Clean={tab4Clean}, uniqDf={shopUniqueDfs}, badIcons={badShopIcons.Count}, pack1Err={buyPack1.ERR}, pack2Err={buyPack2.ERR}, spoon4Err={buySpoon4.ERR}, candy={Wth(buyCandy.WTH, 6)}, fairy901Err={buyFairyTkt.ERR}, t34={Wth(buyStar3Tkt.WTH, 34)}");
+
+                // 9A-3: Buy Fairy Fishing Rod (205 -> 10460002) & Gloves (206 -> 10470001) and use on Area 1 Field spots (QUA 3->2, +2 extra drops)
+                var toolCr = await PostAoAsync<TitleUserCreateResponse>(
+                    http, baseUrl, "/aoserver/nat/api/title/user/Create", anonSes,
+                    new CreateUserRequest { GUID = "phase9-fairy-tools-guid", PLAT = 2, CV = 31503 });
+                var sesTool = new SessionData { ID = (int)toolCr.API!.USER.ID, CNT = 2, CV = 31503 };
+                var homeToolInit = await PostAoAsync<HomeEnterResponse>(http, baseUrl, "/aoserver/nat/api/home/Enter", sesTool);
+                var coleBefore205 = Wth(homeToolInit.WTH, 1);
+                var buy205 = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", sesTool,
+                    new ShopComBuyRequest { DF = 205, SELLID = 205 });
+                var coleAfter205 = Wth(buy205.WTH, 1);
+                var buy206 = await PostAoAsync<ShopBuyResponse>(http, baseUrl, "/aoserver/nat/api/home/shop/com/Buy", sesTool,
+                    new ShopComBuyRequest { DF = 206, SELLID = 206 });
+                var coleAfter206 = Wth(buy206.WTH, 1);
+                var rodItem = buy205.INV_ADD?.RCK?.FirstOrDefault(x => x.DF == 10460002);
+                var gloveItem = buy206.INV_ADD?.RCK?.FirstOrDefault(x => x.DF == 10470001);
+
+                await PostAoAsync<ExploreRoomCreateResponse>(http, baseUrl, "/aoserver/nat/api/explore/room/Create", sesTool, new ExploreRoomCreateRequest { PHO = "p9_tools", DF = 1 });
+                await PostAoAsync<FieldEnterResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/Enter", sesTool, new ExploreFieldEnterRequest { DF = 1 });
+                var fishPick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/spot/Pick", sesTool,
+                    new SpotPickRequest { PP = 11012, US = rodItem?.ID ?? 0 }); // SpotKind=5 Fishing
+                var grassPick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/field/spot/Pick", sesTool,
+                    new SpotPickRequest { PP = 11001, US = gloveItem?.ID ?? 0 }); // SpotKind=2 Grass
+                var partyAfterTools = await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/home/party/Info", sesTool);
+                var rodAfter = partyAfterTools.INV?.RCK?.FirstOrDefault(x => x.ID == rodItem?.ID);
+                var gloveAfter = partyAfterTools.INV?.RCK?.FirstOrDefault(x => x.ID == gloveItem?.ID);
+                Check("9A-3 Buy 205/206 (CATEG=15, QTY=50, QUA=3, -200 Cole each) & Field Pick uses QUA 3->2 with +2 extra drops",
+                    buy205.ERR == 0 && coleBefore205 - coleAfter205 == 200
+                    && rodItem is { CATEG: 15, QTY: 50, QUA: 3 }
+                    && buy206.ERR == 0 && coleAfter205 - coleAfter206 == 200
+                    && gloveItem is { CATEG: 15, QTY: 50, QUA: 3 }
+                    && (fishPick.INV_ADD?.RCK?.Count ?? 0) is >= 3 and <= 5 && rodAfter?.QUA == 2
+                    && (grassPick.INV_ADD?.RCK?.Count ?? 0) is >= 3 and <= 5 && gloveAfter?.QUA == 2
+                    && ctx.CatchAllCount == 0,
+                    $"cole={coleBefore205}->{coleAfter205}->{coleAfter206}, rod=({rodItem?.CATEG},Q{rodItem?.QTY},U{rodItem?.QUA}->{rodAfter?.QUA},cnt={fishPick.INV_ADD?.RCK?.Count}), glove=({gloveItem?.CATEG},Q{gloveItem?.QTY},U{gloveItem?.QUA}->{gloveAfter?.QUA},cnt={grassPick.INV_ADD?.RCK?.Count})");
             }
             finally
             {
@@ -367,13 +411,35 @@ internal static partial class Program
                 var sorel = pullNew.PTY?.MMB?.FirstOrDefault(m => m.DF == 3);
                 var sorelNotInFrm = !(pullNew.PTY?.FRM?.Any(f => f.DF == 3) ?? false);
                 var sorelBody = pullNew.INV?.EQU?.FirstOrDefault(e => e.ID == sorel?.EQU?.BD);
-                Check("9B-3 Deterministic Chara pull: NEW (ID=0,NEW=1,WTH=0,not in FRM,rookie body) & DUP (NEW=0,WTH=1,EXC candy DF=7)",
+                Check("9B-3 Deterministic Chara pull: NEW (ID=0,NEW=1,WTH=0,not in FRM,rookie body) & DUP (NEW=0,WTH=10,EXC candy DF=7)",
                     pullNew.ERR == 0 && pullNew.INV_ADD is not null && newLot is { ID: 0, DF: 3, NEW: 1, WTH: 0 }
                     && sorel is not null && sorel.ROLE?.ROLETYPE == 0 && sorelNotInFrm && sorelBody?.DF == 30029999
-                    && pullDup.ERR == 0 && pullDup.INV_ADD is not null && dupLot is { ID: 0, DF: 3, NEW: 0, WTH: 1 }
-                    && Wth(pullDup.WTH, 7) == 1
+                    && pullDup.ERR == 0 && pullDup.INV_ADD is not null && dupLot is { ID: 0, DF: 3, NEW: 0, WTH: 10 }
+                    && Wth(pullDup.WTH, 7) == 10
                     && ctxC.CatchAllCount == 0,
                     $"new=({newLot?.DF},N{newLot?.NEW},W{newLot?.WTH}), dup=({dupLot?.DF},N{dupLot?.NEW},W{dupLot?.WTH}), candy7={Wth(pullDup.WTH, 7)}, notInFrm={sorelNotInFrm}, body={sorelBody?.DF}");
+
+                // 9B-3b: 10-pull new+dup (+90 candy) and double-dup all-owned (+100 candy)
+                var cr10 = await PostAoAsync<TitleUserCreateResponse>(
+                    http, baseUrlC, "/aoserver/nat/api/title/user/Create", anonSes,
+                    new CreateUserRequest { GUID = "phase9-det-chara-10pull-guid", PLAT = 2, CV = 31503 });
+                var sesC10 = new SessionData { ID = (int)cr10.API!.USER.ID, CNT = 2, CV = 31503 };
+                var pull10New = await PostAoAsync<ShopGachaLotResponse>(http, baseUrlC, "/aoserver/nat/api/home/shop/gacha/Lot10", sesC10,
+                    new GachaLotRequest { DF = 20004, SELLID = 200042 });
+                var pull10Dup = await PostAoAsync<ShopGachaLotResponse>(http, baseUrlC, "/aoserver/nat/api/home/shop/gacha/Lot10", sesC10,
+                    new GachaLotRequest { DF = 20004, SELLID = 200042 });
+                var lots10New = pull10New.API?.LOT ?? [];
+                var lots10Dup = pull10Dup.API?.LOT ?? [];
+                Check("9B-3b 10-pull Chara New+Dup (+90 candy) & All-Dup (+100 candy)",
+                    pull10New.ERR == 0 && lots10New.Count == 10
+                    && lots10New[0] is { ID: 0, DF: 3, NEW: 1, WTH: 0 }
+                    && lots10New.Skip(1).All(l => l is { ID: 0, DF: 3, NEW: 0, WTH: 10 })
+                    && Wth(pull10New.WTH, 7) == 90
+                    && pull10Dup.ERR == 0 && lots10Dup.Count == 10
+                    && lots10Dup.All(l => l is { ID: 0, DF: 3, NEW: 0, WTH: 10 })
+                    && Wth(pull10Dup.WTH, 7) == 190
+                    && ctxC.CatchAllCount == 0,
+                    $"new10=({lots10New.Count},c7={Wth(pull10New.WTH, 7)}), dup10=({lots10Dup.Count},c7={Wth(pull10Dup.WTH, 7)})");
             }
             finally
             {

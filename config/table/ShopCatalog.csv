@@ -1,16 +1,18 @@
 ﻿//,ShopDF,CategNo,ItemDF,Icon,Name,Kana,Desc,Count,Qty,QtExp,PriceWealthDF,PriceAmount,RewardKind,RewardWealthDF,RewardWealthCnt,LimitKind,LimitNum,Enabled,RequiredEventID
-Gõ // hoặc # để ẩn dòng,Mã gói hàng duy nhất trong Shop,Tab ShopCategory.No (1..12),Mã vật phẩm trao cho người chơi (0 nếu chỉ là gói WTH),Mã icon hiển thị,Tên hiển thị ở cửa hàng,Phiên âm Katakana,Mô tả vật phẩm,Số lượng Item nhận được,Phẩm chất Item,Điểm QTEXP,"Loại tiền dùng mua (1=Cole, 2=Ether, 32=Mảnh Kẹo...)",Giá mua,Loại thưởng (Item/Wealth/Pack),Mã Wealth thưởng thêm (0 nếu không),Số lượng Wealth thưởng thêm,Giới hạn mua (None/Once/Daily/Monthly),Số lượt mua tối đa,"1=đang bán, 0=ẩn",EventID yêu cầu đang mở (0=luôn bán)
+Gõ // hoặc # để ẩn dòng,Mã gói hàng duy nhất trong Shop,Tab ShopCategory.No (1..12),Mã vật phẩm trao cho người chơi (0 nếu chỉ là gói WTH),Mã icon hiển thị (để trống/0 = tự điền theo ItemDF hoặc RewardWealthDF),Tên hiển thị ở cửa hàng (để trống = tự điền từ MasterData/Localization),Phiên âm Katakana (để trống = tự điền từ MasterData),Mô tả vật phẩm (để trống = tự điền từ MasterData/Localization),Số lượng Item nhận được,Phẩm chất Item,"Điểm QTEXP (để trống = tự tính theo Qty)","Loại tiền dùng mua (1=Cole, 2=Ether, 32=Mảnh Kẹo...)",Giá mua,"Loại thưởng Item/Wealth/Pack (để trống = tự suy luận từ ItemDF/RewardWealthDF)",Mã Wealth thưởng thêm (0 nếu không),Số lượng Wealth thưởng thêm,Giới hạn mua (None/Once/Daily/Monthly),Số lượt mua tối đa,"1=đang bán, 0=ẩn",EventID yêu cầu đang mở (0=luôn bán)
 ,101,1,20010002,20010002,騎士の剣,キシノケン,扱いやすい万人向けの剣。,1,50,13090,1,300,Item,0,0,None,0,1,0
 ,102,1,30010003,30010003,アカデミーの魔法使い帽,アカデミーノマホウツカイボウ,魔法使いを目指すアカデミー生の制帽。,1,50,13090,1,250,Item,0,0,None,0,1,0
 ,201,2,10490001,10490001,ヒーリングサルブ,ヒーリングサルブ,別名『妖精の塗り薬』と呼ばれる家庭用の傷薬。,1,50,13090,1,100,Item,0,0,None,0,1,0
 ,202,2,10200001,10200001,うに,ウニ,森などで採取できるウニのような植物。,1,50,13090,1,80,Item,0,0,None,0,1,0
 ,203,2,10500001,10500001,戦士の秘薬,センシノヒヤク,一時的に物理攻撃力を高める秘薬。,1,50,13090,1,150,Item,0,0,None,0,1,0
 ,204,2,10510001,10510001,妖精の粉,ヨウセイノコナ,フィールドで使うと一定時間、採取アイテムの品質がアップする不思議な粉。,1,50,13090,1,150,Item,0,0,Daily,5,1,0
+,402,2,10440002,10440002,妖精のピッケル,ヨウセイノピッケル,妖精の力が宿る採掘用ピッケル。,1,50,13090,1,200,Item,0,0,None,0,1,0
+,205,2,10460002,10460002,妖精のつりざお,ヨウセイノツリザオ,［探索］妖精の力が宿るつりざお。使える回数は限られているが、品質の良い魚が釣れやすくなる。,1,50,13090,1,200,Item,0,0,None,0,1,0
+,206,2,10470001,10470001,妖精の軍手,ヨウセイノグンテ,［探索］妖精の力が宿る軍手。使える回数は限られているが、品質の良い材料が採取しやすくなる。,1,50,13090,1,200,Item,0,0,None,0,1,0
 ,301,3,10010002,10010002,鉄鉱石,テッコウセキ,オルビュースの岩などから採掘できる鉄を多く含んだ石。,1,50,13090,1,60,Item,0,0,None,0,1,0
 ,302,3,10010003,10010003,黒曜石,コクヨウセキ,オルビュースの岩などから採掘できる漆黒に輝く火山岩。,1,50,13090,1,90,Item,0,0,None,0,1,0
 ,303,3,10340001,10340001,ジャム,ジャム,リンゴを煮詰めた甘くて美味しいジャム。,1,50,13090,1,120,Item,0,0,None,0,1,0
 ,401,4,10490001,10490001,ヒーリングサルブ,ヒーリングサルブ,冒険の助けになる傷薬のセット。,3,50,13090,1,100,Item,0,0,None,0,1,0
-,402,4,10440002,10440002,妖精のピッケル,ヨウセイノピッケル,妖精の力が宿る採掘用ピッケル。,1,50,13090,1,200,Item,0,0,None,0,1,0
 ,403,4,10490001,10490001,冒険応援パック,ボウケンオウエンパック,ヒーリングサルブ×3と妖精スプーン×3のお得なパック。,3,60,46950,1,300,Pack,4,3,Once,1,1,0
 ,404,4,0,4,妖精スプーン×5,ヨウセイスプーン,特性継承に使う妖精スプーン5本セット。,0,50,0,1,200,Wealth,4,5,Daily,3,1,0
 ,405,4,0,86,リミットフラッド×1,リミットフラッド,品質上限を120に突破する秘薬。,0,50,0,1,500,Wealth,86,1,Monthly,3,1,0

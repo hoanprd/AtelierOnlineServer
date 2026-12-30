@@ -110,7 +110,7 @@ Battle,StealEtherRate,Tỉ lệ Ether trộm được so với Ether rớt của
 Battle,StealEtherMinAmount,Lượng Ether trộm tối thiểu mỗi quái bị skill 117 スティール (chốt = 5),5
 Treasure,TreasureMaxSlots,Số lượng đội Thám hiểm (トレジャー) tối đa hoạt động song song (mặc định OG = 3),3
 Treasure,TreasureTimeScale,Hệ số nhân thời gian thám hiểm (1.0 = chuẩn OG; giảm vd 0.05 để test nhanh),1.0
-Economy,GachaDuplicateCandyCount,Số Kẹo Giới hạn (DF=chara.EXC) cộng khi quay Gacha trùng nhân vật (mặc định 1),1
+Economy,GachaDuplicateCandyCount,Số Kẹo Giới hạn (DF=chara.EXC) cộng khi quay Gacha trùng nhân vật (mặc định OG = 10),10
 Economy,UnlockGachaEquipRecipeOnKeep,"Quay Gacha ra trang bị có công thức (Keep hoặc Disassemble) sẽ tự mở khóa công thức chế tạo (1=bật, 0=chỉ mở khi đủ nguyên liệu)",1
 Economy,BattleReviveTicketCost,Số Vé Hồi sinh (DF=11) tiêu tốn khi hồi sinh trong trận (chuẩn OG = 1),1
 Economy,BattleReviveColeCost,Số Cole (DF=1) tiêu tốn khi hồi sinh bằng Cole trong trận (chuẩn OG BattleContinue = 10),10

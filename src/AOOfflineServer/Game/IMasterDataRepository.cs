@@ -18,6 +18,7 @@ public interface IMasterDataRepository
     int[] GetAreaDrops(int areaId);
     Dictionary<int, string> GetGateNameLookup();
     (Dictionary<int, string> Names, HashSet<int> KnownWealthDfs) GetWealthNameLookup();
+    Dictionary<int, WealthMasterData> GetWealthMasterLookup();
     Dictionary<int, (int ReturnArea, int MaxFloor)> GetDungeonMasterLookup();
     (Dictionary<int, List<int>> GroundStagesByArea, Dictionary<(int DungeonId, int FloorNo), (int AreaId, int StageId)> FieldDungeonStageMap) GetMapInfoLookup();
     (Dictionary<int, ItemMasterData> ByDf, Dictionary<string, int> NameToDf) GetItemMasterLookup();

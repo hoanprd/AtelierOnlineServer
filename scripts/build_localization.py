@@ -1296,14 +1296,14 @@ def cmd_compile(args: argparse.Namespace) -> None:
     loc_by_id: dict[str, tuple[str, str, str]] = {id_t: (jp, en, vi) for id_t, jp, en, vi in rows}
     print(f"[COMPILE] Loaded {len(rows):,} entries from {CSV_PATH}")
 
-    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName + MST_chara_* + MST_quest_*_{NAME,DESC} + MST_wealth_*_NAME + MST_item_*_NAME)
+    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName + MST_chara_* + MST_quest_*_{NAME,DESC} + MST_wealth_*_{NAME,DESC} + MST_item_*_{NAME,DESC})
     runtime_entries: dict[str, list[str]] = {}
     for id_t, jp, en, vi in rows:
         if (
             id_t.startswith(("LNC_", "SRV_", "UI_", "MST_chara_"))
             or (id_t.startswith("MST_gateInfo_") and id_t.endswith("_strName"))
             or (id_t.startswith("MST_quest_") and id_t.endswith(("_NAME", "_DESC")))
-            or (id_t.startswith(("MST_wealth_", "MST_item_")) and id_t.endswith("_NAME"))
+            or (id_t.startswith(("MST_wealth_", "MST_item_")) and id_t.endswith(("_NAME", "_DESC")))
         ):
             runtime_entries[id_t] = [jp, en, vi]
     payload = json.dumps(
@@ -1319,6 +1319,9 @@ def cmd_compile(args: argparse.Namespace) -> None:
     COMPILED_DIR.mkdir(parents=True, exist_ok=True)
     LOC_BIN_PATH.write_bytes(ao_encrypt_bytes(payload))
     print(f"[COMPILE] Wrote {LOC_BIN_PATH} ({LOC_BIN_PATH.stat().st_size:,} B, {len(runtime_entries):,} runtime keys)")
+    if args.only_table:
+        print("[COMPILE OK] --only-table set; skipped EN bundles and EN banners.")
+        return
 
     # 2. Build EN AssetBundles (localization/compiled/bundles/en/)
     if EN_BUNDLES_DIR.exists():
@@ -1811,7 +1814,14 @@ def cmd_verify(args: argparse.Namespace) -> None:
     else:
         raw = ao_decrypt_bytes(LOC_BIN_PATH.read_bytes())
         obj = json.loads(raw.decode("utf-8"))
-        print(f"[VERIFY] loc_table.bin decrypt OK ({len(obj['entries']):,} runtime keys)")
+        entries = obj["entries"]
+        print(f"[VERIFY] loc_table.bin decrypt OK ({len(entries):,} runtime keys)")
+        for req_k in ("MST_item_10470001_DESC", "MST_wealth_55_DESC"):
+            vals = entries.get(req_k)
+            if not isinstance(vals, list) or len(vals) < 2 or not str(vals[1]).strip():
+                errors.append(f"loc_table.bin missing non-empty EN entry for {req_k}: {vals!r}")
+            elif has_cjk(str(vals[1])):
+                errors.append(f"loc_table.bin EN entry contains CJK for {req_k}: {vals[1]!r}")
 
     # Check loc_manifest.json hashes/sizes & MasterOverride invariants
     if not EN_MANIFEST_PATH.exists():
@@ -2096,6 +2106,8 @@ def cmd_verify(args: argparse.Namespace) -> None:
                         break
 
         for gk, expected in [
+            ("SRV_SHOP_ITEM_205_NAME", "Fairy's Fishing Rod"),
+            ("SRV_SHOP_ITEM_206_NAME", "Fairy's Gloves"),
             ("SRV_SHOP_ITEM_403_NAME", "Adventure Support Pack"),
             ("SRV_SHOP_ITEM_533_NAME", "Lulua's Limit Candy"),
             ("SRV_SHOP_ITEM_535_NAME", "Meruru's Limit Candy"),
@@ -2133,6 +2145,7 @@ def main() -> None:
     parser.add_argument("--work-dir", type=str, default="", help="Optional scratch directory for missing-EN translation chunks")
     parser.add_argument("--merge-translations", type=str, default="", help="Merge translated chunk JSONs from dir into Localization.csv")
     parser.add_argument("--compile", action="store_true", help="Compile Localization.csv -> loc_table.bin + EN bundles + EN banners")
+    parser.add_argument("--only-table", action="store_true", help="With --compile, rebuild only localization/compiled/loc_table.bin without touching EN bundles/banners")
     parser.add_argument("--verify", action="store_true", help="Verify CSV, loc_table.bin, and EN bundle integrity")
     parser.add_argument("--apk", type=str, default="", help="Path to OG JP APK (for --extract)")
     parser.add_argument("--en-obb", type=str, default="", help="Path to EN OBB assets dir")

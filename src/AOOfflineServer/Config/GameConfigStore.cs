@@ -89,7 +89,8 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
         {
             if (_disposed) return;
             var name = Path.GetFileName(e.FullPath);
-            if (name.StartsWith("~$", StringComparison.Ordinal)) return;
+            if (name.StartsWith("~$", StringComparison.Ordinal)
+                || name.EndsWith("Reference.csv", StringComparison.OrdinalIgnoreCase)) return;
             _debounceTimer?.Change(500, Timeout.Infinite);
         }
 
@@ -802,26 +803,41 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
     {
         var tbl = CsvTableReader.ReadTable(path);
         tableCount++;
-        return tbl.Rows.Select(r => new ShopCatalogRow(
-            r.GetInt("ShopDF"),
-            r.GetInt("CategNo"),
-            r.GetInt("ItemDF"),
-            r.GetInt("Icon"),
-            r.GetString("Name"),
-            r.GetString("Kana"),
-            r.GetString("Desc"),
-            r.GetInt("Count", 1),
-            r.GetInt("Qty", 50),
-            r.GetInt("QtExp", 13090),
-            ParseFlexibleWealthType(r, "PriceWealthDF", AoWealthType.Cole),
-            r.GetInt("PriceAmount", 100),
-            r.HasColumn("RewardKind") ? r.GetEnum("RewardKind", AoShopRewardKind.Item) : AoShopRewardKind.Item,
-            r.HasColumn("RewardWealthDF") ? r.GetInt("RewardWealthDF", 0) : 0,
-            r.HasColumn("RewardWealthCnt") ? r.GetInt("RewardWealthCnt", 0) : 0,
-            r.HasColumn("LimitKind") ? r.GetEnum("LimitKind", AoShopLimitKind.None) : AoShopLimitKind.None,
-            r.HasColumn("LimitNum") ? r.GetInt("LimitNum", 0) : 0,
-            !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
-            r.HasColumn("RequiredEventID") ? r.GetInt("RequiredEventID", 0) : 0)).ToList();
+        return tbl.Rows.Select(r =>
+        {
+            var itemDf = r.GetInt("ItemDF");
+            var rewardWealthDf = r.HasColumn("RewardWealthDF") ? r.GetInt("RewardWealthDF", 0) : 0;
+            var rewardWealthCnt = r.HasColumn("RewardWealthCnt") ? r.GetInt("RewardWealthCnt", 0) : 0;
+            var rawKind = r.HasColumn("RewardKind") ? r.GetString("RewardKind") : string.Empty;
+            var rewardKind = !string.IsNullOrWhiteSpace(rawKind)
+                ? r.GetEnum("RewardKind", AoShopRewardKind.Item)
+                : (itemDf <= 0 && rewardWealthDf > 0
+                    ? AoShopRewardKind.Wealth
+                    : (itemDf > 0 && rewardWealthDf > 0 && rewardWealthCnt > 0
+                        ? AoShopRewardKind.Pack
+                        : AoShopRewardKind.Item));
+
+            return new ShopCatalogRow(
+                r.GetInt("ShopDF"),
+                r.GetInt("CategNo"),
+                itemDf,
+                r.GetInt("Icon"),
+                r.GetString("Name"),
+                r.GetString("Kana"),
+                r.GetString("Desc"),
+                r.GetInt("Count", 1),
+                r.GetInt("Qty", 50),
+                r.GetInt("QtExp", -1),
+                ParseFlexibleWealthType(r, "PriceWealthDF", AoWealthType.Cole),
+                r.GetInt("PriceAmount", 100),
+                rewardKind,
+                rewardWealthDf,
+                rewardWealthCnt,
+                r.HasColumn("LimitKind") ? r.GetEnum("LimitKind", AoShopLimitKind.None) : AoShopLimitKind.None,
+                r.HasColumn("LimitNum") ? r.GetInt("LimitNum", 0) : 0,
+                !r.HasColumn("Enabled") || r.GetBool("Enabled", true),
+                r.HasColumn("RequiredEventID") ? r.GetInt("RequiredEventID", 0) : 0);
+        }).ToList();
     }
 
     private static AoWealthType ParseFlexibleWealthType(CsvRow row, string col, AoWealthType fallback)
