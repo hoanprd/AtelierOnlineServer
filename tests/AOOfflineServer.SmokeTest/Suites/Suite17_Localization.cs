@@ -117,19 +117,34 @@ internal static partial class Program
             var gateInfoInv1Na = gateInfoInv.GT?.LIST?.FirstOrDefault(g => g.DF == 1)?.NA ?? "";
 
             var enBanners = ctx.StateSvc.BuildHomeBanners(baseUrl);
+            var expectedEnBnrSuffixes = new[] { "/banners/en_banner_ev_14.png", "/banners/en_banner_ev_32.png", "/banners/en_banner_ev_63.png" };
             var enBnrUrl = enBanners.FirstOrDefault()?.IMG ?? "";
             var enBnrResp = await http.GetAsync($"{baseUrl}/banners/en_banner_ev_14.png");
             var jpBnrResp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_14.png");
             var enBnrBytes = await enBnrResp.Content.ReadAsByteArrayAsync();
             var jpBnrBytes = await jpBnrResp.Content.ReadAsByteArrayAsync();
-            var bnrDistinctOk = enBnrUrl.EndsWith("/banners/en_banner_ev_14.png")
-                && !enBnrUrl.Contains('?')
-                && enBnrResp.StatusCode == System.Net.HttpStatusCode.OK
-                && jpBnrResp.StatusCode == System.Net.HttpStatusCode.OK
-                && enBnrResp.Content.Headers.ContentType?.MediaType == "image/png"
-                && jpBnrResp.Content.Headers.ContentType?.MediaType == "image/png"
-                && enBnrBytes.Length > 1000 && jpBnrBytes.Length > 1000
-                && !enBnrBytes.SequenceEqual(jpBnrBytes);
+            var en32Resp = await http.GetAsync($"{baseUrl}/banners/en_banner_ev_32.png");
+            var jp32Resp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_32.png");
+            var en32Bytes = await en32Resp.Content.ReadAsByteArrayAsync();
+            var jp32Bytes = await jp32Resp.Content.ReadAsByteArrayAsync();
+            var en63Resp = await http.GetAsync($"{baseUrl}/banners/en_banner_ev_63.png");
+            var jp63Resp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_63.png");
+            var en63Bytes = await en63Resp.Content.ReadAsByteArrayAsync();
+            var jp63Bytes = await jp63Resp.Content.ReadAsByteArrayAsync();
+            static bool PairDistinctPng(HttpResponseMessage enR, byte[] enB, HttpResponseMessage jpR, byte[] jpB) =>
+                enR.StatusCode == System.Net.HttpStatusCode.OK
+                && jpR.StatusCode == System.Net.HttpStatusCode.OK
+                && enR.Content.Headers.ContentType?.MediaType == "image/png"
+                && jpR.Content.Headers.ContentType?.MediaType == "image/png"
+                && enB.Length > 1000 && jpB.Length > 1000
+                && !enB.SequenceEqual(jpB);
+            var bnrDistinctOk = enBanners.Count == 3
+                && Enumerable.Range(0, 3).All(i =>
+                    enBanners[i].IMG.EndsWith(expectedEnBnrSuffixes[i])
+                    && !enBanners[i].IMG.Contains('?'))
+                && PairDistinctPng(enBnrResp, enBnrBytes, jpBnrResp, jpBnrBytes)
+                && PairDistinctPng(en32Resp, en32Bytes, jp32Resp, jp32Bytes)
+                && PairDistinctPng(en63Resp, en63Bytes, jp63Resp, jp63Bytes);
 
             var shopItems = shopInfo.CTG.SelectMany(c => c.LIST).ToDictionary(x => x.DF, x => x.NAME);
             var w69En = ctx.Localization.T("MST_wealth_69_NAME", "メルルの限界キャンディ");

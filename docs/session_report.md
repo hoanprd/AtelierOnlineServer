@@ -1753,3 +1753,20 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - Chạy đúng 6 bước: Auto-Fill `5/5` (`01_autofill.png`) → Instant đầu bằng Cole (`02_first_instant_result.png`) → Repeat-Instant `#1` (`03_repeat_instant_1_result.png`) → Repeat-Instant `#2` (`04_repeat_instant_2_result.png`, kích hoạt live Level Up `04a_sorel_levelup.png` `ソレル Lv10→11` & `トトリ Lv12→13`) → Repeat-Normal `RTN=0` (`05_repeat_normal_running.png`) → Retire `RTN=2` → Pre-Exit Instant + Repeat-Instant `#3` (`05a_repeat_instant_3_before_exit.png`) → Exit về `TreasureManager` `3/3` ô `未設定` (`05b_idle_after_exit.png`) → Học viện phản hồi mượt (`06_exit_to_academy.png`).
   - Delta DB qua 8 Instant + 1 Normal/Retire: `Cole -8`, `Ether +345`, `RCK +34 stacks / +2,075 qty`, `EXP +310` cho cả 5 thành viên (0 mất thưởng).
   - `ao_e2e.py audit --log-dir`: **`AUDIT_EXIT=0`**, `0` `[CATCH-ALL]` / HTTP 5xx / Exception / logcat errors (`5/5` file logcat `0 B`), **`4/4` SHA-256 bảo vệ không đổi**. Đã đẩy lên `origin/Develop` chờ cắt gói `AO_Patch_v1.0.3.zip` cùng Wave 4 (§54).
+
+## 56. Mở 2 Sự kiện Năm Mới (`EV=32`, `EV=63`) cho Bản vá `v1.0.3` & Kiểm nhanh Học viện (`2027-01-01`)
+
+### 1. Nguồn đối chiếu & Thay đổi (`Scale S`, `prd-online-dev-server` — `3` file)
+- Hai sự kiện Năm Mới thống nhất từ chat `Trợ lý AOPrivateServer` (`279db2a4-4d2e-4e4e-b488-1b0bee5b1f66`): **`EV=32` `新春イベント`** (21 quest `800032001..800032021`, `banner_ev_32.png` sẵn có JP/EN) và **`EV=63` `新春王座決定戦、開幕！`** (17 quest `800063001..800063032`, `banner_ev_63.png` sẵn có JP/EN, tự mở `ShopDF=1020` `１月ランキング参加券`).
+- [EventSchedule.csv](file:///e:/PostGitHub/AOPrivateServer/config/table/EventSchedule.csv) (giữ UTF-8 BOM `EF BB BF`, CRLF, `2` header rows): đổi `Enabled` `0 → 1` và `ShowHomeBanner` `0 → 1` cho dòng `32` (`Priority=232`) và `63` (`Priority=263`); giữ `ShowGateMapBanner=0` (chỉ dành cho Advent Area 90) và giữ `EV=14` ở `Priority=10`.
+- [Suite15_Phase4EventAndRanking.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOOfflineServer.SmokeTest/Suites/Suite15_Phase4EventAndRanking.cs) (`15A-2`/`15A-2b`): kiểm đủ 3 event mặc định (`14, 32, 63`), `Home.BNRS=3`, `cat=3=3` (`TYPE=1, ID=[14,32,63]`), PNG JP `200 OK` không query (`19,993 B`, `11,179 B`, `17,270 B`), khóa `800014002/800032002/800063002`, giữ `EV=14/32/63` trên legacy save khi dọn event tắt & Area 90.
+- [Suite17_Localization.cs](file:///e:/PostGitHub/AOPrivateServer/tests/AOOfflineServer.SmokeTest/Suites/Suite17_Localization.cs) (`17C`): kiểm `enBanners.Count == 3` và 3 cặp PNG `en_/jp_banner_ev_{14,32,63}.png` không query, khác byte nhau.
+
+### 2. Kiểm chứng (`prd-online-tester` — `3/3` AC PASS, chế độ kiểm nhanh theo yêu cầu user)
+- **Tier 1:** `dotnet build AOOfflineServer.sln --no-restore` (`0W/0E`); full `AOOfflineServer.SmokeTest` **`PASS=225, FAIL=0` (`83.17s`)**, `CatchAllCount=0` (`Suite 15: 11/11`, `Suite 17: 4/4`); `verify_bundle.py --manifest --check-known` (`entries=8226, missing=0, bad_size=0, bad_hash=0`).
+- **Tier 2 Live MuMu 12 (`PatchedApk`, DB cô lập `--AOServer:DatabasePath`, `<artifact>/newyear_events_proofs/`):**
+  - `01_academy_home_banner.png`: Khung banner Học viện hiển thị `期間限定 新春イベント EVENT #32` với **`3` chấm carousel**.
+  - `02_event_banner_list.png`: `注目イベント！` hiển thị sạch **`3/3` banner** (`花の妖精姉妹との邂逅`, `New 期間限定 新春イベント EVENT #32`, `New 期間限定 新春王座決定戦、開幕！ EVENT #63`).
+  - `03_event_quests_list.png` & `03b_event63_quests_list.png`: chạm banner `EV=32`/`EV=63` mở đúng danh sách quest (`新春近ければ……？` + 4 `挑戦状`; `新春王座決定戦、開幕！` + các `ランキングボス`).
+  - `ao_e2e.py audit --log-dir`: **`AUDIT_EXIT=0`**, `0` `[CATCH-ALL]` / 404 / 5xx / Exception / logcat error (`2/2` file logcat `0 B`), **`4/4` SHA-256 bảo vệ không đổi**.
+- **Phạm vi chưa kiểm (user chủ động hoãn do kiểm nhanh):** chưa chơi thử 38 quest bên trong `EV=32`/`EV=63`; chưa kiểm giao diện EN live cho 2 banner mới (đã pass Tier-1 `17C`). Chưa commit/push/đóng gói `v1.0.3`.

@@ -45,31 +45,54 @@ internal static partial class Program
             var postCh1Q = await PostAoAsync<QuestSummaryResponse>(http, baseUrl, "/aoserver/nat/api/home/quest2/Summary", ses, null);
             var qList = postCh1Q.API?.LIST ?? [];
             var evGroup4Dfs = qList.Where(q => q.DF >= 600000000 && q.DF < 850000000).Select(q => q.DF).ToList();
-            var onlyEv14Quest = evGroup4Dfs.Count == 1 && evGroup4Dfs[0] == 800014001;
+            var activeEvSet = new HashSet<int> { 14, 32, 63 };
+            var mqCatalog = ctx.StateSvc.Master.GetMasterQuestCatalog();
+            var onlyActiveEvQuests = evGroup4Dfs.Count >= 3
+                && evGroup4Dfs.All(df => mqCatalog.QuestsByDf.TryGetValue(df, out var mq) && activeEvSet.Contains(mq.Event));
             var hasEv14Start = qList.Any(q => q.DF == 800014001 && q.STT == (int)AoQuestState.Orderable);
             var hasEv14Locked002 = qList.Any(q => q.DF == 800014002 && q.STT == (int)AoQuestState.Orderable);
-            var homeBnrOk = (postCh1Home.API?.BNRS?.Count ?? 0) == 1
-                && postCh1Home.API!.BNRS![0].IMG.EndsWith("/banners/jp_banner_ev_14.png")
-                && !postCh1Home.API!.BNRS![0].IMG.Contains('?');
+            var hasEv32Start = qList.Any(q => q.DF == 800032001 && q.STT == (int)AoQuestState.Orderable);
+            var hasEv32Locked002 = qList.Any(q => q.DF == 800032002 && q.STT == (int)AoQuestState.Orderable);
+            var hasEv63Start = qList.Any(q => q.DF == 800063001 && q.STT == (int)AoQuestState.Orderable);
+            var hasEv63Locked002 = qList.Any(q => q.DF == 800063002 && q.STT == (int)AoQuestState.Orderable);
+            var expectedBannerSuffixes = new[] { "/banners/jp_banner_ev_14.png", "/banners/jp_banner_ev_32.png", "/banners/jp_banner_ev_63.png" };
+            var expectedEventIds = new[] { 14, 32, 63 };
+            var homeBnrOk = (postCh1Home.API?.BNRS?.Count ?? 0) == 3
+                && Enumerable.Range(0, 3).All(i =>
+                    postCh1Home.API!.BNRS![i].IMG.EndsWith(expectedBannerSuffixes[i])
+                    && !postCh1Home.API!.BNRS![i].IMG.Contains('?'));
             var bnrCat3 = await PostAoAsync<BannerInfoResponse>(http, baseUrl, "/aoserver/nat/api/com/banner/Info", ses, new BannerInfoRequest { category = (int)AoBannerCategory.EventList });
             var cat3List = bnrCat3.API?.bannerList ?? [];
-            var hasEv14Banner = cat3List.Count == 1
-                && cat3List[0].ATTRS is { Length: > 0 } ev14Attrs && ev14Attrs[0].TYPE == 1 && ev14Attrs[0].ID == 14
-                && cat3List[0].IMG.EndsWith("/banners/jp_banner_ev_14.png")
-                && !cat3List[0].IMG.Contains('?');
+            var hasActiveBanners = cat3List.Count == 3
+                && Enumerable.Range(0, 3).All(i =>
+                    cat3List[i].ATTRS is { Length: > 0 } attrs && attrs[0].TYPE == 1 && attrs[0].ID == expectedEventIds[i]
+                    && cat3List[i].IMG.EndsWith(expectedBannerSuffixes[i])
+                    && !cat3List[i].IMG.Contains('?'));
             var jpPrefixedResp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_14.png");
             var jpPrefixedBytes = await jpPrefixedResp.Content.ReadAsByteArrayAsync();
+            var jp32Resp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_32.png");
+            var jp32Bytes = await jp32Resp.Content.ReadAsByteArrayAsync();
+            var jp63Resp = await http.GetAsync($"{baseUrl}/banners/jp_banner_ev_63.png");
+            var jp63Bytes = await jp63Resp.Content.ReadAsByteArrayAsync();
             var pngResp = await http.GetAsync($"{baseUrl}/banners/banner_ev_14.png");
             var pngBytes = await pngResp.Content.ReadAsByteArrayAsync();
             var travResp = await http.GetAsync($"{baseUrl}/banners/..%2Fappsettings.json");
-            Check("15A-2 Post-Ch.1 default-off keeps ONLY EV=14 (Home BNRS=1, cat=3=1, GROUP=4 quest=800014001, queryless JP PNG + compat 200, traversal 404)",
-                onlyEv14Quest && hasEv14Start && !hasEv14Locked002 && homeBnrOk && hasEv14Banner
+            Check("15A-2 Post-Ch.1 default-active keeps ONLY EV=14/32/63 (Home BNRS=3, cat=3=3, GROUP=4 starters 800014001/800032001/800063001, queryless JP PNGs + compat 200, traversal 404)",
+                onlyActiveEvQuests
+                && hasEv14Start && !hasEv14Locked002
+                && hasEv32Start && !hasEv32Locked002
+                && hasEv63Start && !hasEv63Locked002
+                && homeBnrOk && hasActiveBanners
                 && jpPrefixedResp.StatusCode == System.Net.HttpStatusCode.OK && jpPrefixedBytes.Length > 1000
                 && jpPrefixedResp.Content.Headers.ContentType?.MediaType == "image/png"
+                && jp32Resp.StatusCode == System.Net.HttpStatusCode.OK && jp32Bytes.Length > 1000
+                && jp32Resp.Content.Headers.ContentType?.MediaType == "image/png"
+                && jp63Resp.StatusCode == System.Net.HttpStatusCode.OK && jp63Bytes.Length > 1000
+                && jp63Resp.Content.Headers.ContentType?.MediaType == "image/png"
                 && pngResp.StatusCode == System.Net.HttpStatusCode.OK && pngBytes.Length > 1000
                 && pngResp.Content.Headers.ContentType?.MediaType == "image/png"
                 && travResp.StatusCode == System.Net.HttpStatusCode.NotFound,
-                $"evQs=[{string.Join(",", evGroup4Dfs)}], ev14={hasEv14Start}, no002={(!hasEv14Locked002)}, bnrs={postCh1Home.API?.BNRS?.Count}, cat3={bnrCat3.API?.bannerList.Count}, jpPng={jpPrefixedResp.StatusCode}/{jpPrefixedBytes.Length}B, png={pngResp.StatusCode}/{pngBytes.Length}B, trav={travResp.StatusCode}");
+                $"evQs=[{string.Join(",", evGroup4Dfs)}], ev14={hasEv14Start}/{!hasEv14Locked002}, ev32={hasEv32Start}/{!hasEv32Locked002}, ev63={hasEv63Start}/{!hasEv63Locked002}, bnrs={postCh1Home.API?.BNRS?.Count}, cat3={cat3List.Count}, jpPngs=({jpPrefixedBytes.Length}B,{jp32Bytes.Length}B,{jp63Bytes.Length}B), compat={pngBytes.Length}B, trav={travResp.StatusCode}");
 
             // Verify legacy save cleanup: Area 90 + disabled event quests (810010001, 800029001, 800001001) pruned on home/Enter + quest2/Summary while EV=14 stays
             var tempLegacyDb = Path.Combine(Path.GetTempPath(), $"ao_smoke_p4_legacy_{Guid.NewGuid():N}.db");
@@ -116,9 +139,11 @@ internal static partial class Program
                     var prunedArea90 = !legRegDfs.Contains(90);
                     var prunedDisabledQs = !legQList.Any(q => q.DF is 810010001 or 800029001 or 800001001);
                     var keptEv14 = legQList.Any(q => q.DF == 800014001 && q.STT == (int)AoQuestState.Orderable);
-                    Check("15A-2b Legacy save auto-prunes disabled Area 90 & inactive event quests while preserving EV=14",
-                        prunedArea90 && prunedDisabledQs && keptEv14 && legCtx2.CatchAllCount == 0,
-                        $"reg=[{string.Join(",", legRegDfs)}], pruned90={prunedArea90}, prunedQs={prunedDisabledQs}, kept14={keptEv14}, catchAll={legCtx2.CatchAllCount}");
+                    var keptEv32 = legQList.Any(q => q.DF == 800032001 && q.STT == (int)AoQuestState.Orderable);
+                    var keptEv63 = legQList.Any(q => q.DF == 800063001 && q.STT == (int)AoQuestState.Orderable);
+                    Check("15A-2b Legacy save auto-prunes disabled Area 90 & inactive event quests while preserving EV=14/32/63",
+                        prunedArea90 && prunedDisabledQs && keptEv14 && keptEv32 && keptEv63 && legCtx2.CatchAllCount == 0,
+                        $"reg=[{string.Join(",", legRegDfs)}], pruned90={prunedArea90}, prunedQs={prunedDisabledQs}, kept14/32/63={keptEv14}/{keptEv32}/{keptEv63}, catchAll={legCtx2.CatchAllCount}");
                 }
                 finally
                 {
