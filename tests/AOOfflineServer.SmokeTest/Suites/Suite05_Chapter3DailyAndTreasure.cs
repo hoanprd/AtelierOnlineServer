@@ -439,6 +439,50 @@ internal static partial class Program
             var coleAfterSkip = (hStartCole.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.GVN ?? 0)
                 + (hStartCole.WTH?.LIST?.FirstOrDefault(w => w.DF == 1)?.CHG.PRC ?? 0);
 
+            static bool SameFormationPairs(IReadOnlyList<FormationInfoData>? a, IReadOnlyList<FormationInfoData>? b) =>
+                a is not null && b is not null
+                && a.Select(f => (f.NO, f.DF)).SequenceEqual(b.Select(f => (f.NO, f.DF)));
+
+            static int WealthTotal(WealthListData? w, int df) =>
+                (w?.LIST?.FirstOrDefault(x => x.DF == df)?.CHG.GVN ?? 0)
+                + (w?.LIST?.FirstOrDefault(x => x.DF == df)?.CHG.PRC ?? 0);
+
+            var hImmFrmOk = hStartImm.API?.HUNT?.HFM?.FID == 1
+                && SameFormationPairs(hStartImm.API.HUNT.HFM.FRM, hRec1.API!.HUNT.HFM.FRM)
+                && hStartImm.API.HUNT.HFM.FRM.Select(f => f.NO).SequenceEqual(hStartImm.API.RSLT!.PT.Select(p => p.NO));
+            var hColeFrmOk = hStartCole.API?.HUNT?.HFM?.FID == 1
+                && SameFormationPairs(hStartCole.API.HUNT.HFM.FRM, hRecCole.API.HUNT.HFM.FRM)
+                && hStartCole.API.HUNT.HFM.FRM.Select(f => f.NO).SequenceEqual(hStartCole.API.RSLT!.PT.Select(p => p.NO));
+
+            // Repeat-Instant 2-loop simulation (client TreasureResult.RetryStart uses previous API.HUNT.HFM)
+            _ = await PostAoAsync<HuntSummaryResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Summary", ses);
+            _ = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/member/Choose", ses,
+                new HuntMemberChooseRequest { HUNTID = 101, HFM = hStartCole.API!.HUNT.HFM });
+            var hRepeatStart1 = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 1 });
+            var coleAfterRepeat1 = WealthTotal(hRepeatStart1.WTH, 1);
+
+            _ = await PostAoAsync<HuntSummaryResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Summary", ses);
+            _ = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/member/Choose", ses,
+                new HuntMemberChooseRequest { HUNTID = 101, HFM = hRepeatStart1.API!.HUNT.HFM });
+            var hRepeatStart2 = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 1 });
+            var coleAfterRepeat2 = WealthTotal(hRepeatStart2.WTH, 1);
+
+            var hStatusAfterRepeat = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
+            var slot1AfterRepeat = hStatusAfterRepeat.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 1);
+
+            // Repeat-Normal after Repeat-Instant
+            _ = await PostAoAsync<HuntSummaryResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Summary", ses);
+            _ = await PostAoAsync<HuntMemberChooseResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/member/Choose", ses,
+                new HuntMemberChooseRequest { HUNTID = 101, HFM = hRepeatStart2.API!.HUNT.HFM });
+            var hRepeatNormalStart = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
+                new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 0, WTHDF = 0 });
+            var hRepeatNormalRetire = await PostAoAsync<HuntResultResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Result", ses,
+                new HuntResultRequest { FID = 1, RTN = 2, WTHDF = 0 });
+            var hStatusAfterRepeatNormal = await PostAoAsync<HuntStatusResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Status", ses);
+            var slot1AfterNormal = hStatusAfterRepeatNormal.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 1);
+
             await PostAoAsync<HuntRecommendResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Recommend", ses,
                 new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 2 } });
             var hStartWait = await PostAoAsync<HuntStartResponse>(http, baseUrlB, "/aoserver/nat/api/com/hunt/Start", ses,
@@ -460,8 +504,31 @@ internal static partial class Program
                 && expectedColeSkipCost == 1
                 && hStartCole.ERR == 0
                 && hStartCole.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && hColeFrmOk
                 && coleBeforeSkip - coleAfterSkip == expectedColeSkipCost;
-            Check("5C Treasure Hunt 6 APIs (OG /member/Choose, <=5 slots, Idle LEFTTM==TM, Cole-skip): 3 non-null slots, 9 default routes (101..303; EV=68/48 off), JCND/HRT, Immediate w/ DF=55 & DF=1, Running->Retire->Idle",
+            var repeatLoopOk = hRepeatStart1.ERR == 0
+                && hRepeatStart1.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && hRepeatStart1.API.HUNT.HFM.FID == 1
+                && hRepeatStart1.API.HUNT.HFM.FRM.Count > 0
+                && SameFormationPairs(hRepeatStart1.API.HUNT.HFM.FRM, hRecCole.API.HUNT.HFM.FRM)
+                && hRepeatStart1.API.HUNT.HFM.FRM.Select(f => f.NO).SequenceEqual(hRepeatStart1.API.RSLT!.PT.Select(p => p.NO))
+                && hRepeatStart1.API.RSLT.RWD.ITM.Count > 0
+                && coleAfterSkip - coleAfterRepeat1 == expectedColeSkipCost
+                && hRepeatStart2.ERR == 0
+                && hRepeatStart2.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && hRepeatStart2.API.HUNT.HFM.FID == 1
+                && hRepeatStart2.API.HUNT.HFM.FRM.Count > 0
+                && SameFormationPairs(hRepeatStart2.API.HUNT.HFM.FRM, hRecCole.API.HUNT.HFM.FRM)
+                && hRepeatStart2.API.HUNT.HFM.FRM.Select(f => f.NO).SequenceEqual(hRepeatStart2.API.RSLT!.PT.Select(p => p.NO))
+                && hRepeatStart2.API.RSLT.RWD.ITM.Count > 0
+                && coleAfterRepeat1 - coleAfterRepeat2 == expectedColeSkipCost
+                && slot1AfterRepeat is { STS: 0 } && slot1AfterRepeat.HFM.FRM.Count == 0
+                && hRepeatNormalStart.ERR == 0
+                && hRepeatNormalStart.API?.HUNT is { STS: 1 } && hRepeatNormalStart.API.RSLT is null
+                && SameFormationPairs(hRepeatNormalStart.API.HUNT.HFM.FRM, hRecCole.API.HUNT.HFM.FRM)
+                && hRepeatNormalRetire.ERR == 0
+                && slot1AfterNormal is { STS: 0 } && slot1AfterNormal.HFM.FRM.Count == 0;
+            Check("5C Treasure Hunt 6 APIs (OG /member/Choose, <=5 slots, Idle LEFTTM==TM, Cole-skip, Repeat-Instant 2-loop & Repeat-Normal): 3 non-null slots, 9 default routes (101..303; EV=68/48 off), JCND/HRT, Immediate w/ DF=55 & DF=1, Running->Retire->Idle",
                 hStatus0.ERR == 0 && (hStatus0.API?.STS.Count ?? 0) == 3
                 && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0 && sl.TM == 0 && sl.LEFTTM == 0)
                 && sumLeftTmOk
@@ -473,15 +540,17 @@ internal static partial class Program
                 && hChoose1.API?.HUNT.HRT.Sum(x => x.RATE) == 10000
                 && hStartImm.ERR == 0 && hStartImm.API?.RSLT is { SCS: >= 1 and <= 3 }
                 && hStartImm.API?.HUNT is { STS: 0, TM: 600, LEFTTM: 600 }
+                && hImmFrmOk
                 && (hStartImm.API.RSLT.RWD.ITM.Count > 0) && (hStartImm.API.RSLT.PT.Count == hRec1.API!.HUNT.HFM.FRM.Count)
                 && ticketsAfterStart == ticketsBeforeStart - 1
                 && coleSkipOk
+                && repeatLoopOk
                 && hStartWait.ERR == 0 && hStartWait.API?.HUNT.STS == 1 && hStartWait.API.HUNT.LEFTTM > 0 && !string.IsNullOrEmpty(hStartWait.API.HUNT.CMPDT)
                 && hStatusRunning.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 1
                 && hRetire.ERR == 0
                 && hStatusFinal.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 0
                 && ctxB.CatchAllCount == 0,
-                $"routes={sumList.Count}, sumLeftTmOk={sumLeftTmOk}, rec={hRec1.API?.HUNT.HFM.FRM.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, t55={ticketsBeforeStart}->{ticketsAfterStart}, cole={coleBeforeSkip}->{coleAfterSkip}(exp-{expectedColeSkipCost}), catchAll={ctxB.CatchAllCount}");
+                $"routes={sumList.Count}, sumLeftTmOk={sumLeftTmOk}, rec={hRec1.API?.HUNT.HFM.FRM.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, immFrmOk={hImmFrmOk}, t55={ticketsBeforeStart}->{ticketsAfterStart}, cole={coleBeforeSkip}->{coleAfterSkip}->{coleAfterRepeat1}->{coleAfterRepeat2}(exp-{expectedColeSkipCost}), repeatOk={repeatLoopOk}, slot1Clr={slot1AfterRepeat?.HFM.FRM.Count}/{slot1AfterNormal?.HFM.FRM.Count}, catchAll={ctxB.CatchAllCount}");
         }
         finally
         {

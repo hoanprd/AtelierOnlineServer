@@ -1421,6 +1421,8 @@ internal static partial class Program
                 var spImm = await PostAoAsync<HuntStartResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/Start", ses20o,
                     new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 1, WTHDF = 55 });
                 var sparsePtOk = spImm.ERR == 0
+                    && spImm.API?.HUNT?.HFM?.FID == 1
+                    && (spImm.API?.HUNT?.HFM?.FRM.Select(f => f.NO).SequenceEqual([1, 3, 5]) ?? false)
                     && (spImm.API?.RSLT?.PT.Select(p => p.NO).SequenceEqual([1, 3, 5]) ?? false);
 
                 // Recommend 5/5 -> Start (Wait) -> Result (Immediate ticket 55) grants EXP to all 5 matching NO=[1..5]

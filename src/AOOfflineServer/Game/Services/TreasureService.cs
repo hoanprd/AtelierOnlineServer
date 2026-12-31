@@ -546,10 +546,11 @@ public sealed class TreasureService
                 return (null, s.Wealth, null, null, 1);
             }
 
-            var membersToUse = slot.Members;
+            var ownedSet = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
+            var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
+            var membersToUse = NormalizeFormation(slot.Members, ownedSet, busySet);
             if (membersToUse.Count == 0 || slot.HuntId != row.HuntId)
             {
-                var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
                 var fallback = (s.Party.MMB ?? []).Where(m => !busySet.Contains(m.DF)).Take(MaxHuntMembers).ToList();
                 if (fallback.Count == 0)
                 {
@@ -593,10 +594,20 @@ public sealed class TreasureService
                 slot.Members = membersToUse;
                 _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.TreasureHuntStart, 1);
                 var (result, addedItems) = ResolveHuntCompletionLocked(s, row, slot, previewInfo.HRT);
+                var completedMembers = slot.Members
+                    .Select(m => new FormationInfoData { NO = m.NO, DF = m.DF, IA = m.IA })
+                    .ToList();
                 ResetHuntSlotLocked(slot);
                 _store.SaveLocked(acc.Id, s);
 
-                var postInfo = BuildHuntInfoLocked(s, row, slot, nowUtc);
+                var completedSlotSnapshot = new TreasureSlotState
+                {
+                    Fid = slot.Fid,
+                    HuntId = row.HuntId,
+                    Status = (int)AoHuntStatus.Idle,
+                    Members = completedMembers
+                };
+                var postInfo = BuildHuntInfoLocked(s, row, completedSlotSnapshot, nowUtc);
                 return (
                     new HuntStartData { HUNT = postInfo, RSLT = result },
                     s.Wealth,
