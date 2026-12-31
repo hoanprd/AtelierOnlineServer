@@ -726,11 +726,18 @@ public sealed class AlchemyAndShopService
 
         var snap = _store.Config;
         var g = snap.Global;
+        var maxGrd = _grow.ResolveMaxGrade(master);
+        var gachaGrade = Math.Clamp(initGrade > 0 ? initGrade : g.DefaultHeroGrade, 2, maxGrd);
         if (snap.CompanionJoins.ContainsKey(charaDf))
         {
             var joined = StarterStateBuilder.CreateCompanionJoinData(charaDf, () => ++s.NextItemId, snap);
             if (joined is not null)
             {
+                joined.Value.Member.GRD = Math.Max(joined.Value.Member.GRD, gachaGrade);
+                joined.Value.Member.LVCAP = Math.Clamp(
+                    Math.Max(joined.Value.Member.LVCAP, joined.Value.Member.GRD * 10),
+                    g.DefaultHeroLvCap,
+                    maxGrd * 10);
                 joined.Value.Member.ROLE = new MemberRoleData { ROLETYPE = 0, FID = 0, ROLETM = string.Empty };
                 s.Party.MMB.Add(joined.Value.Member);
                 _grow.EnsureBlazeArtsInitializedLocked(joined.Value.Member);
@@ -745,7 +752,7 @@ public sealed class AlchemyAndShopService
         var gender = master is { Gender: > 0 } ? master.Gender : 2;
         var name = !string.IsNullOrEmpty(master?.Name) ? master.Name : _store.LF("SRV_CHARA_FMT", "キャラ{0}", charaDf);
         var desc = master?.Desc ?? string.Empty;
-        var grade = Math.Clamp(initGrade > 0 ? initGrade : g.DefaultHeroGrade, 2, 7);
+        var grade = gachaGrade;
         var expLv = StarterStateBuilder.BuildExpTable(100, snap);
         var itemMasters = _master.GetItemMasterLookup().ByDf;
 
@@ -801,7 +808,7 @@ public sealed class AlchemyAndShopService
             MK = new AppearanceInfoData { NAME = name, GEN = gender, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
             GRD = grade,
             FDM = 0,
-            LVCAP = g.DefaultHeroLvCap,
+            LVCAP = Math.Clamp(grade * 10, g.DefaultHeroLvCap, maxGrd * 10),
             CD_EQU = new EquipDataModel { AC = [] },
             CD_V = new int[9],
             EXP_LV = expLv,

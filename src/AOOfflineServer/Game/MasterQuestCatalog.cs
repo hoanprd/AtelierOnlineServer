@@ -300,6 +300,35 @@ public sealed class MasterQuestCatalog
         }
     }
 
+    internal static bool IsAraConditionMatchingArea(
+        MasterQuestCatalog catalog,
+        int questDf,
+        int index,
+        int araDf,
+        int targetArea)
+    {
+        if (!catalog.QuestsByDf.TryGetValue(questDf, out var mq))
+        {
+            return true;
+        }
+        if (index >= 0 && index < mq.Ara.Length && mq.Ara[index].Df == araDf)
+        {
+            var ma = mq.Ara[index];
+            return ma.Area == targetArea || (ma.Area == 0 && (mq.Area == 0 || mq.Area == targetArea));
+        }
+        var hasEntry = false;
+        foreach (var ma in mq.Ara)
+        {
+            if (ma.Df != araDf) continue;
+            hasEntry = true;
+            if (ma.Area == targetArea || (ma.Area == 0 && (mq.Area == 0 || mq.Area == targetArea)))
+            {
+                return true;
+            }
+        }
+        return !hasEntry && (mq.Area == 0 || mq.Area == targetArea);
+    }
+
     public static bool AreAllConditionsSatisfied(QuestDetailData q)
     {
         var hasAny = false;

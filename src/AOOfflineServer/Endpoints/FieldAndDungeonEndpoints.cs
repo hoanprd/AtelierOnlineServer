@@ -153,7 +153,7 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ExploreFieldEnter2Request>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var areaId = stateSvc.ResolveRoomArea(parsed?.RID ?? 0);
+            var areaId = stateSvc.ResolveRoomArea(parsed?.RID ?? 0, account);
             return BuildFieldEnterPayload(ctx, account, scnt, areaId, "FieldEnter2", $" (RID={parsed?.RID}, RNO={parsed?.RNO})");
         });
 
@@ -164,7 +164,7 @@ public static class FieldAndDungeonEndpoints
             var parsed = AoEndpointContext.TryDeserialize<ExploreFieldReloadRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var areaId = stateSvc.ResolveRoomArea(parsed?.RID ?? 0);
+            var areaId = stateSvc.ResolveRoomArea(parsed?.RID ?? 0, account);
             return BuildFieldEnterPayload(ctx, account, scnt, areaId, "FieldReload", $" (RID={parsed?.RID})", isReload: true);
         });
 

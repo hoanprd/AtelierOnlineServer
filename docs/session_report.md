@@ -1701,3 +1701,35 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `ao_e2e.py audit` (`server.log` `990` dòng + `logcat*.txt`): **`AUDIT_EXIT=0`**, `0` Catch-All/404/5xx/Exception/asset-miss.
 - **Dry-run `v1.0.2` cumulative patch (`%TEMP%`, đã xóa):** `AO_Patch_v1.0.2.zip` **`50.29 MB` (`20` files, `includesLauncher=True`, `0` blacklist, `0` hardcoded dev paths, `0` Wave-3 EN bundle diff)**; `dist/patches/` vẫn chỉ có `v1.0.0`/`v1.0.1`. `4/4` SHA-256 bảo vệ không đổi (`ao_private.db`, `base_snapshot_v1.0.0.json.gz`, JP APK, EN APK).
 - **2 ghi chú P2 nhỏ (non-blocking):** `build_localization.py` chưa có assert `has_cjk` riêng từng dòng cho `205_DESC`/`206_DESC` (global `empty_EN=0` & QA đã kiểm trực tiếp `loc_table.bin` sạch EN); `AlchemyAndShopService.cs:1159` fallback cuối cho ID không tồn tại dùng `$"Shop {e.ShopDf}"` thay vì `$"Item #{e.ItemDf}"`. Chưa commit/push/đóng gói/phát hành `v1.0.2`.
+
+## 54. Community Bugfix Wave 4 — Ch.7 `ARA.DF` Area Scoping & Restart Persistence, Gacha `LVCAP` + `10★/Lv100` Limit Break, Launcher `dumpsys` Activity Guard (`7A + 8A + 9A + No.10 + P-A`) (`2026-12-31`)
+
+### 1. Bối cảnh OG, Quyết định Chốt & GDD (`prd-online-gd`, `v1.1 — Approved`)
+- **GDD:** [docs/gdd/community_bugfix_wave4_ch7_lvcap_launcher.md](file:///e:/PostGitHub/AOPrivateServer/docs/gdd/community_bugfix_wave4_ch7_lvcap_launcher.md) (`AC-01..AC-12`). Quyết định người dùng: **`7A` (bỏ qua No.7 Container), `8A` (vá Server, không patch APK), `9A` (`LVCAP=GRD*10`, trần `10★/Lv100`, auto-migrate `"chara_lvcap_sync_v1"`), `No.10` (`AdbActivityParser` + `dumpsys`), `P-A` (dừng trên local `Develop`, chưa build `v1.0.3` / chưa commit / chưa push)**.
+- **Kiểm toán Cổng #1 (UI Bounds `GRD=9..10` & `SEL`):** Client gốc hỗ trợ native tối đa **`12★`** (`Limit_Break_Mark_02/03`, `GameUtil__GetLimitBreakSpriteName`, 2 lưới `6+6`) và tối thiểu **`20` ô SubEquip** (`EquipmentList__InitSub`, `Sub_Scroll_View`) → `ResolveMaxGrade` kẹp `HomeLvLimitMax` vào `1..12`, giữ nguyên `GetSubSlotLimit(grade)` (`10★ → SEL=13`).
+- **Sửa đổi GDD `v1.0 → v1.1`:** `prd-online-dev-server` phát hiện `EquipmentService.cs:820` gọi sẵn `StarterStateBuilder.SyncLevelFromExp` khi nạp save nên case tổng hợp `LV=70, EXP=0` bị kẹp `LV=1`. PM chốt Phương án A giữ nguyên `EquipmentService.cs`, `prd-online-gd` cập nhật `AC-07 (c)` dùng `EXP = minExp(70)` khớp `Suite04_LegacyMigrationAndGrow.cs:79`.
+
+### 2. Thay đổi đã triển khai (`prd-online-dev-server` — `12` file sửa + `3` file mới)
+- **Bug No.8 (`AC-01..AC-03`):**
+  - `src/AOOfflineServer/Game/MasterQuestCatalog.cs`: thêm `IsAraConditionMatchingArea(catalog, questDf, index, araDf, targetArea)`.
+  - `src/AOOfflineServer/Game/PlayerStateModels.cs`: thêm `LastRoomId` (`long`) & `LastAreaId` (`int`) vào `PlayerGameState`.
+  - `src/AOOfflineServer/Game/Services/FieldService.cs`: lưu `LastRoomId`/`LastAreaId` trong `CreateRoom` & `LastAreaId` trong `OnEnterField` (`!isReload`); `ResolveRoomArea(rid, acc)` khôi phục `LastAreaId` khi miss RAM (giữ `RID=0 → 1`); lọc `q.ARA` qua `IsAraConditionMatchingArea` trong `BuildFieldData`.
+  - `src/AOOfflineServer/Game/Services/DungeonAndVillageService.cs` (sibling branch): lọc `q.ARA` theo `dCfg.ReturnArea` trong `BuildFieldDungeonPayloadLocked`.
+  - `src/AOOfflineServer/Game/PlayerStateService.cs` & `src/AOOfflineServer/Endpoints/FieldAndDungeonEndpoints.cs`: truyền `account` vào `ResolveRoomArea` tại `/explore/field/Enter2` và `/explore/field/Reload`.
+- **Bug No.9 (`AC-05..AC-07`):**
+  - `src/AOOfflineServer/Game/Services/GrowService.cs`: thêm `ResolveMaxGrade(master)`, wire vào `BuildGrowLevelLimit` & `ApplyGrowExceed` (`LVCAP = Math.Min(maxGrd * 10, Math.Max(mmb.LVCAP + 10, mmb.GRD * 10))`), và thêm migration idempotent chỉ-nâng `"chara_lvcap_sync_v1"` trong `ReconcileOnLoadLocked` (không hạ `LVCAP`, không gọi `SyncLevelFromExp`).
+  - `src/AOOfflineServer/Game/Services/AlchemyAndShopService.cs`: đồng bộ `GRD` & `LVCAP = GRD * 10` cho cả Gacha thường lẫn Companion quay ra từ Gacha (giữ Story Companion Join `2★/20` ở `QuestService.cs` nguyên vẹn).
+  - `src/AOOfflineServer/Game/PlayerStateStore.cs`: pre-mark `"chara_lvcap_sync_v1"` trong `CreateInitialState`.
+- **Bug No.10 (`AC-09..AC-10`):**
+  - `src/AOOfflineServer.Core/Adb/AdbActivityParser.cs` *(NEW)*: `LooksLikeValidActivitiesDump` & `HasLiveActivityInDumpsys` (Android 7–14 gồm `* Hist  #0:`, biên gói `" pkg/"`/`"{pkg/"`, loại `" f}"`/`" f}}"`/`finishing=true`/`state=DESTROYED`, bỏ qua `mLastPausedActivity`/`mLastReportedActivity`/`mPreviousProcess`/`FinishingActivities`/`LastPaused`).
+  - `src/AOOfflineServer.Launcher/Services/UniversalEmulatorService.cs`: thêm wrapper `HasLiveActivityInDumpsys` và nâng cấp `IsGameRunningAsync` gọi `dumpsys activity activities` sau `pidof`/`ps`, fallback an toàn `(true, pid)` khi `dumpsys` lỗi/không hợp lệ.
+- **Kiểm thử tự động:** `tests/AOOfflineServer.SmokeTest/Suites/Suite04_LegacyMigrationAndGrow.cs` (`MAX_LV: 8 → 10`), `Program.cs` (đăng ký `Suite 21`), `tests/AOOfflineServer.SmokeTest/Suites/Suite21_CommunityWave4Audit.cs` *(NEW, `21A..21H`)*.
+
+### 3. Kiểm chứng & Nghiệm thu (`prd-online-tester` + `prd-online-qa` — **`GO WITH MINOR NOTES`**, `0 × P0, 0 × P1`)
+- **Tier 1 (QA re-run độc lập):** `dotnet build AOOfflineServer.sln --no-restore` (`0W/0E`); `AOOfflineServer.SmokeTest` **`PASS=225, FAIL=0` (`75.13s`)**, `CatchAllCount=0`; `verify_bundle.py --manifest --check-known` (`8,226` PASS); `scripts/test_hybrid_updater.py` exit `0`.
+- **Tier 2 Live MuMu 12 & Real Debug Launcher (`<artifact>/wave4_proofs/`):**
+  - **No.8 (`AC-04`):** `15007` hiện đúng tại `ローズヒップ邸` (Area 2), restart server giữa Field vẫn clear `100007004` (`STT=4`, đủ voice `MQ_07_040`); thử chấp nhận & `Giveup` `200005007` ngay ngoài Field vẫn clear `15007` bình thường (`m_bAutoUpdateQuest` chỉ chặn `UpdateQuestGuide()` trên cùng, không cần vá APK).
+  - **No.9 (`AC-08`):** Gacha 10-pull (`4★ アマリリス`, dup candy `×10`), Erika migrate `12/20 → 12/40`, Nelke đột phá `8→9→10★ (Lv90→100, 限界突破 disabled)`, SubEquip `13` ô (gắn ô `#13` bền vững qua restart rồi tháo sạch).
+  - **No.10 (`AC-10/11`):** `dumpsys` 4 trạng thái MuMu 12 (`false, false, true, true`) + fallback `(true, 4242)`; real Debug Launcher trong sandbox `%TEMP%` mở game ngay click #1 khi có tiến trình nền headless, chặn đúng `Game Session Active` cả Foreground lẫn Recents, `WM_CLOSE` → `0` tiến trình sót.
+  - **Logcat `22/22` file = `0 B`**, `AUDIT_EXIT=0`, `4/4` SHA-256 bảo vệ không đổi (`ao_private.db`, `base_snapshot_v1.0.0.json.gz`, JP APK, EN APK), `dist/patches/` chỉ có `v1.0.0..v1.0.2`.
+- **2 ghi chú test không chặn:** `N1` đứng yên trên MuMu không tự bắn `POST /explore/field/Reload` thụ động (wire contract 2-instance đã PASS tại `21C`); `N2` ảnh chụp Win32 popup cắt cạnh phải ở DPI 125% (nội dung `Game Session Active` đọc programmatic đủ chữ). Chưa build `v1.0.3`, chưa `git commit`/`git push`.

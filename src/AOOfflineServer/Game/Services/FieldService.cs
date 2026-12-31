@@ -37,6 +37,8 @@ public sealed class FieldService
             var s = _store.GetOrLoadLocked(acc);
             var rid = ++s.NextRoomId;
             var actualArea = areaId > 0 ? areaId : 1;
+            s.LastRoomId = rid;
+            s.LastAreaId = actualArea;
             _store.RoomToArea[rid] = actualArea;
             _store.ActiveDungeon.TryRemove(acc.Id, out _);
             _store.FieldSessions[(acc.Id, actualArea)] = new FieldSessionState();
@@ -49,7 +51,31 @@ public sealed class FieldService
         }
     }
 
-    public int ResolveRoomArea(long rid) => _store.RoomToArea.TryGetValue(rid, out var areaId) ? areaId : 1;
+    public int ResolveRoomArea(long rid, PlayerAccount? acc = null)
+    {
+        if (rid > 0 && _store.RoomToArea.TryGetValue(rid, out var areaId) && areaId > 0)
+        {
+            return areaId;
+        }
+        if (acc is not null)
+        {
+            lock (_store.GetPlayerLock(acc.Id))
+            {
+                var s = _store.GetOrLoadLocked(acc);
+                if (rid > 0 && s.LastRoomId == rid && s.LastAreaId > 0)
+                {
+                    _store.RoomToArea[rid] = s.LastAreaId;
+                    return s.LastAreaId;
+                }
+                if (rid > 0 && s.LastAreaId > 0)
+                {
+                    _store.RoomToArea[rid] = s.LastAreaId;
+                    return s.LastAreaId;
+                }
+            }
+        }
+        return 1;
+    }
 
     internal string ResolveFairyPowderExpr(long playerId) =>
         _store.FairyPowderExpiryUtc.TryGetValue(playerId, out var expiryUtc) && expiryUtc > DateTime.UtcNow
@@ -120,6 +146,7 @@ public sealed class FieldService
         var activeQuestAreaSpots = new HashSet<int>();
         if (playerId > 0)
         {
+            var catalog = _master.GetMasterQuestCatalog();
             lock (_store.GetPlayerLock(playerId))
             {
                 if (_store.TryGetState(playerId, out var st))
@@ -132,9 +159,17 @@ public sealed class FieldService
                         {
                             if (c.DF > 0 && c.NOW < c.BDR) activeEnemyDfs.Add(c.DF);
                         }
-                        foreach (var a in q.ARA ?? [])
+                        if (q.ARA is { Length: > 0 } araArr)
                         {
-                            if (a.DF > 0 && a.NOW < a.BDR) activeQuestAreaSpots.Add(a.DF);
+                            for (var ai = 0; ai < araArr.Length; ai++)
+                            {
+                                var a = araArr[ai];
+                                if (a.DF > 0 && a.NOW < a.BDR
+                                    && MasterQuestCatalog.IsAraConditionMatchingArea(catalog, q.DF, ai, a.DF, key))
+                                {
+                                    activeQuestAreaSpots.Add(a.DF);
+                                }
+                            }
                         }
                     }
                 }
@@ -691,6 +726,10 @@ public sealed class FieldService
             {
                 _store.ActiveDungeon.TryRemove(acc.Id, out _);
                 _store.FieldSessions.TryAdd((acc.Id, targetArea), new FieldSessionState());
+                if (targetArea > 0)
+                {
+                    s.LastAreaId = targetArea;
+                }
             }
 
             if (_worldRule.EvaluateAreaAccessLocked(s, targetArea).Allowed)

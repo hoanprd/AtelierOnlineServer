@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using AOOfflineServer.Core.Adb;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -662,6 +663,9 @@ public sealed class UniversalEmulatorService
         return (res.ExitCode == 0, res.ExitCode == 0 ? $"Stopped {packageName}" : $"{res.StdOut} {res.StdErr}".Trim());
     }
 
+    public static bool HasLiveActivityInDumpsys(string dumpsysOutput, string packageName) =>
+        AdbActivityParser.HasLiveActivityInDumpsys(dumpsysOutput, packageName);
+
     public async Task<(bool Running, int Pid)> IsGameRunningAsync(
         string adbPath,
         string serial,
@@ -672,6 +676,8 @@ public sealed class UniversalEmulatorService
             return (false, 0);
 
         var adbDir = Path.GetDirectoryName(adbPath);
+        int foundPid = 0;
+
         var pidofRes = await ManagedProcess.RunOneShotAsync(
             adbPath,
             $"-s {serial} shell pidof {packageName}",
@@ -685,32 +691,60 @@ public sealed class UniversalEmulatorService
             foreach (var tok in pidofRes.StdOut.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (int.TryParse(tok, out int pid) && pid > 0)
-                    return (true, pid);
+                {
+                    foundPid = pid;
+                    break;
+                }
             }
         }
 
         // Fallback for older Android 6 images without pidof
-        var psRes = await ManagedProcess.RunOneShotAsync(
+        if (foundPid <= 0)
+        {
+            var psRes = await ManagedProcess.RunOneShotAsync(
+                adbPath,
+                $"-s {serial} shell ps",
+                adbDir,
+                4000,
+                ct,
+                attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
+
+            if (psRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(psRes.StdOut))
+            {
+                foreach (var rawLine in psRes.StdOut.Split('\n'))
+                {
+                    var line = rawLine.Trim();
+                    if (!line.EndsWith(packageName, StringComparison.Ordinal)) continue;
+                    var cols = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                    if (cols.Length >= 2 && int.TryParse(cols[1], out int pid) && pid > 0)
+                    {
+                        foundPid = pid;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (foundPid <= 0)
+            return (false, 0);
+
+        // Distinguish live foreground/Recents Activity from headless BOOT_COMPLETED / cch-empty zombie processes
+        var dumpRes = await ManagedProcess.RunOneShotAsync(
             adbPath,
-            $"-s {serial} shell ps",
+            $"-s {serial} shell dumpsys activity activities",
             adbDir,
             4000,
             ct,
             attachToJob: IsBundledAdb(adbPath)).ConfigureAwait(false);
 
-        if (psRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(psRes.StdOut))
+        if (dumpRes.ExitCode == 0 && AdbActivityParser.LooksLikeValidActivitiesDump(dumpRes.StdOut))
         {
-            foreach (var rawLine in psRes.StdOut.Split('\n'))
-            {
-                var line = rawLine.Trim();
-                if (!line.EndsWith(packageName, StringComparison.Ordinal)) continue;
-                var cols = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (cols.Length >= 2 && int.TryParse(cols[1], out int pid) && pid > 0)
-                    return (true, pid);
-            }
+            return AdbActivityParser.HasLiveActivityInDumpsys(dumpRes.StdOut, packageName)
+                ? (true, foundPid)
+                : (false, 0);
         }
 
-        return (false, 0);
+        return (true, foundPid);
     }
 
     public async Task<string?> ReadInstalledApkLanguageAsync(

@@ -95,10 +95,17 @@ public sealed class GrowService
         return changed;
     }
 
+    internal int ResolveMaxGrade(MasterCharaEntry? master)
+    {
+        var masterMax = master?.MaxGrade ?? 8;
+        var cfgMax = Math.Clamp(_store.Config.Global.HomeLvLimitMax, 1, 12);
+        return Math.Max(masterMax, cfgMax);
+    }
+
     internal GrowLevelLimit BuildGrowLevelLimit(int charaDf)
     {
-        var maxGrd = _master.GetCharaMasterLookup().CharasByDf.TryGetValue(charaDf, out var m) ? m.MaxGrade : 8;
-        return new GrowLevelLimit { MIN_LV = 1, MAX_LV = maxGrd };
+        _master.GetCharaMasterLookup().CharasByDf.TryGetValue(charaDf, out var m);
+        return new GrowLevelLimit { MIN_LV = 1, MAX_LV = ResolveMaxGrade(m) };
     }
 
     internal GrowCharaData BuildGrowCharaDataLocked(PlayerGameState s, PartyMemberData mmb)
@@ -356,7 +363,7 @@ public sealed class GrowService
             var mmb = ResolveMemberLocked(s, charaDf);
             var lookup = _master.GetCharaMasterLookup();
             lookup.CharasByDf.TryGetValue(mmb.DF, out var master);
-            var maxGrd = master?.MaxGrade ?? 8;
+            var maxGrd = ResolveMaxGrade(master);
             if (mmb.GRD >= maxGrd)
             {
                 return (null, _store.BuildLocalizedParty(s.Party), s.Wealth, [new PopupInfoData { TYPE = 1, CAP = _store.L("SRV_TTL_LIMIT_BREAK", "限界突破"), MSG = _store.L("SRV_MSG_LB_MAX", "これ以上限界突破できません。"), BTN = [new PopupButtonInfo { ACT = "CLOSE", NA = "OK" }] }], 1);
@@ -376,7 +383,7 @@ public sealed class GrowService
             if (needCole > 0) PlayerStateStore.TrySpendWealthLocked(s, 1, needCole);
 
             mmb.GRD++;
-            mmb.LVCAP = Math.Min(100, mmb.LVCAP + 10);
+            mmb.LVCAP = Math.Min(maxGrd * 10, Math.Max(mmb.LVCAP + 10, mmb.GRD * 10));
             _store.SaveLocked(acc.Id, s);
 
             var data = new GrowExceedResultData
@@ -517,6 +524,29 @@ public sealed class GrowService
         };
     }
 
-    internal bool ReconcileOnLoadLocked(PlayerAccount acc, PlayerGameState loaded) =>
-        EnsureAllMembersBlazeArtsLocked(loaded);
+    internal bool ReconcileOnLoadLocked(PlayerAccount acc, PlayerGameState loaded)
+    {
+        var changed = EnsureAllMembersBlazeArtsLocked(loaded);
+        loaded.AppliedMigrations ??= [];
+        if (!loaded.AppliedMigrations.Contains("chara_lvcap_sync_v1"))
+        {
+            var lookup = _master.GetCharaMasterLookup();
+            var minCap = _store.Config.Global.DefaultHeroLvCap;
+            foreach (var mmb in loaded.Party.MMB ?? [])
+            {
+                if (mmb is null) continue;
+                lookup.CharasByDf.TryGetValue(mmb.DF, out var master);
+                var maxGrd = ResolveMaxGrade(master);
+                var syncedCap = Math.Clamp(mmb.GRD * 10, minCap, maxGrd * 10);
+                if (mmb.LVCAP < syncedCap)
+                {
+                    mmb.LVCAP = syncedCap;
+                    changed = true;
+                }
+            }
+            loaded.AppliedMigrations.Add("chara_lvcap_sync_v1");
+            changed = true;
+        }
+        return changed;
+    }
 }

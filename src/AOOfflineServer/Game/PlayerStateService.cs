@@ -273,7 +273,7 @@ public sealed class PlayerStateService
     public ShopComDetailData GetShopComDetail(int shopDf) => AlchemyAndShop.GetShopComDetail(shopDf);
     public ShopComDetailInfoListData GetShopComSummary(List<int>? shopDfs) => AlchemyAndShop.GetShopComSummary(shopDfs);
     public ExploreRoomCreateData CreateRoom(PlayerAccount acc, string? pho, int areaId) => Field.CreateRoom(acc, pho, areaId);
-    public int ResolveRoomArea(long rid) => Field.ResolveRoomArea(rid);
+    public int ResolveRoomArea(long rid, PlayerAccount? acc = null) => Field.ResolveRoomArea(rid, acc);
     public FieldDataPayload BuildFieldData(int areaId, long playerId = 0) => Field.BuildFieldData(areaId, playerId);
     public (SpotPickData Data, InventoryListData InvAdd, InventoryListData FullInv, QuestSummaryData? QuestDelta, AlchemyUserInfoData? Alc, WealthListData Wealth) PickSpot(PlayerAccount acc, int spotNo, long useItemId) => Field.PickSpot(acc, spotNo, useItemId);
     public (GimmickActivateData Data, InventoryListData InvAdd, QuestSummaryData? QuestDelta, AlchemyUserInfoData? Alc, WealthListData Wealth) ActivateGimmick(PlayerAccount acc, int gimmickNo, long useItemId) => Field.ActivateGimmick(acc, gimmickNo, useItemId);

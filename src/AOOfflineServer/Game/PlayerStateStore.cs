@@ -322,6 +322,7 @@ public sealed class PlayerStateStore
         starter.AppliedMigrations.Add("companion_rookie_v1");
         starter.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
         starter.AppliedMigrations.Add("alchemy_exn_v1");
+        starter.AppliedMigrations.Add("chara_lvcap_sync_v1");
         return starter;
     }
 

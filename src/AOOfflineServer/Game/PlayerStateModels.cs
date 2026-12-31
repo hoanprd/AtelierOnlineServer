@@ -62,6 +62,8 @@ public sealed class PlayerGameState
 {
     public long NextItemId { get; set; } = 1000;
     public long NextRoomId { get; set; } = 10000;
+    public long LastRoomId { get; set; }
+    public int LastAreaId { get; set; }
     public PartyInfoData Party { get; set; } = new();
     public InventoryListData Inventory { get; set; } = new();
     public WealthListData Wealth { get; set; } = new();

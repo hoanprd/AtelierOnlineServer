@@ -180,7 +180,7 @@ internal static partial class Program
             Check("4B All 10 home/grow/* APIs succeed (Potion +10 EXP, Food 0->1, Exceed 2->3 & Cap 20->30, Blaze +50 EXP on Rorona, Hero BAL stays empty on BattleStart)",
                 growInfo.ERR == 0 && (growInfo.PTY?.MMB?.Count ?? 0) == 4
                 && growShow.ERR == 0 && growShow.INV?.EQU is not null && growShow.PTY is not null && growShow.WTH is not null
-                && growShow.API?.LV_LIMIT.MAX_LV == 8 && growShow.API.INFO.EXC.DF == 6
+                && growShow.API?.LV_LIMIT.MAX_LV == 10 && growShow.API.INFO.EXC.DF == 6
                 && (growShow.API.CH.BAL?.Count ?? 0) == 0
                 && potInfo.ERR == 0 && potInfo.API?.CH.LV.LV == 1
                 && potAll.Any(i => i.ID == 9001) && potAll.All(i => i.CATEG == 50)
@@ -190,7 +190,7 @@ internal static partial class Program
                 && foodAll.Any(i => i.ID == 9003) && foodAll.All(i => i.DF == 10840001)
                 && foodApply.ERR == 0 && foodApply.API?.INFO.SUC == 1 && foodApply.API.FDM.NO == 2 && foodApply.API.CH.STT.FDM == 1
                 && foodApplyAll.All(i => foodApplyReqDfs.Contains(i.DF))
-                && excInfo.ERR == 0 && excInfo.WTH is not null && excInfo.API?.LV_LIMIT.MAX_LV == 8
+                && excInfo.ERR == 0 && excInfo.WTH is not null && excInfo.API?.LV_LIMIT.MAX_LV == 10
                 && excApply.ERR == 0 && excApply.API?.SUC == 1 && excApply.API.CH.STT.GRD == 3 && excApply.API.CH.STT.LVCAP == 30 && w6Total == 10
                 && blazeInfo.ERR == 0 && blazeInfo.API?.CH.BA.FirstOrDefault() is { DF: 5001, SKILLDF: 601201 }
                 && blazeAll.Any(i => i.ID == 9002) && blazeAll.All(i => i.CATEG == 56)

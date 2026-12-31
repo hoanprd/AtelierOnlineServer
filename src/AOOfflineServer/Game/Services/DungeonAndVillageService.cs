@@ -356,6 +356,7 @@ public sealed class DungeonAndVillageService
         var activeQuestDfs = new HashSet<int>();
         var activeEnemyDfs = new HashSet<int>();
         var activeQuestAreaSpots = new HashSet<int>();
+        var catalog = _master.GetMasterQuestCatalog();
         foreach (var q in s.Quests)
         {
             if (q.STT != (int)AoQuestState.Ordering) continue;
@@ -364,9 +365,17 @@ public sealed class DungeonAndVillageService
             {
                 if (c.DF > 0 && c.NOW < c.BDR) activeEnemyDfs.Add(c.DF);
             }
-            foreach (var a in q.ARA ?? [])
+            if (q.ARA is { Length: > 0 } araArr)
             {
-                if (a.DF > 0 && a.NOW < a.BDR) activeQuestAreaSpots.Add(a.DF);
+                for (var ai = 0; ai < araArr.Length; ai++)
+                {
+                    var a = araArr[ai];
+                    if (a.DF > 0 && a.NOW < a.BDR
+                        && MasterQuestCatalog.IsAraConditionMatchingArea(catalog, q.DF, ai, a.DF, dCfg.ReturnArea))
+                    {
+                        activeQuestAreaSpots.Add(a.DF);
+                    }
+                }
             }
         }
 
