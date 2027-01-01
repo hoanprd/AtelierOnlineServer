@@ -1922,4 +1922,27 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
   - `P2-2` (Vệ sinh lock phòng thủ): trong `GmIconCache.Dispose`, `_pendingDispose` drain ngoài `lock (_lruLock)` (lành tính vì `_disposed = true` đã đặt trước).
 - **Phạm vi chưa kiểm:** Chưa đóng gói `AO_Patch_v1.0.4.zip` (sẽ nghiệm thu Gate #4 ở §61); log `srv_18196.log` ngắt flush sau dòng 52 lúc tắt server test (đã xác nhận đủ dữ liệu trên 12 PNG); không chạy lại MuMu 12 E2E vì chỉ sửa WinForms UI.
 
+---
+
+## §61 — Phát hành `AO_Patch_v1.0.4.zip` (`Latest` — `hoanprd/AOOfflineServer-Updates`) & Nghiệm thu Gate #4 Clean-Machine (`2027-01-01`)
+
+### 1. Thông số Gói Vá Tích lũy (`v1.0.0 → v1.0.4`)
+- **Commit mã nguồn trên `origin/Develop`:** `ef1326d` (§58–§59 `Atelier GM Console` + 13-Item Hardening + `P2-1`) → `fae3ae2` (§60 `GMTool UI Perf & Repaint Fix`).
+- **Release URL:** `https://github.com/hoanprd/AOOfflineServer-Updates/releases/tag/v1.0.4` (`AO_Patch_v1.0.4.zip` + `latest.json`).
+- **Gói vá:** [AO_Patch_v1.0.4.zip](file:///e:/PostGitHub/AOPrivateServer/dist/patches/v1.0.4/AO_Patch_v1.0.4.zip) (`55,714,221 B` = **`53.13 MB`**, `24` file / `25` entries, `0` xóa, `0` blacklist, `0` hardcode path, `CRC=None`).
+- **SHA-256:** **`18a4d5feb573d98d5210305bbb6e1b0a8b8e043505382ab81d169806410b1ceb`** (khớp `latest.json` live).
+- **`minBaseVersion="1.0.0"`, `minApkVersion="1.0.0"`, `includesLauncher=true`:**
+  - `AOOfflineServer.Launcher.exe` (`54,477,363 B`, SHA `c1b269c02181e3b0e2261d48d5a45b89f0bf9bbc2843885111fe4923a0813aaf`)
+  - `server/gm/gm_icons.zip` (`3,092,324 B`), `localization/compiled/loc_table.bin` (`334,592 B`), `TreasureHuntCatalog.csv` (`16,180 B`), `GachaPool.csv` (`6,981 B`), `server/AOOfflineServer{.Core,}.dll/.exe`, `CustomBundles/` (`2728cf...`, `730cf7...`, `custom_manifest.json`), `loc_manifest.json`. *(Gói `53.13 MB` > `10 MB` Discord → phát hành qua GitHub Releases.)*
+
+### 2. Nghiệm thu Gate #4 Clean-Machine Real Patch (`prd-online-tester` — **`PASS`**)
+- Giải nén sạch `dist/AOOfflineServer_Win64_v1.0.zip` vào `%TEMP%\ao_gate4_v104_20270101_151642` → nạp chính file `AO_Patch_v1.0.4.zip` thật (`AO_SKIP_POST_SWAP_RELAUNCH` bỏ trống, `ANDROID_ADB_SERVER_PORT=5052`).
+- **Self-swap thật:** `OLD_LAUNCHER_EXIT=0`, `Ok=true, NewVersion="1.0.4", FilesApplied=24, FilesDeleted=0, RequiresLauncherSelfSwap=true`; Launcher `v1.0.4` tự relaunch (`PID=18888`, SHA khớp `c1b269c0...`), `server/version.json = "1.0.4"`, `server/gm/gm_icons.zip = 3,092,324 B`, `_patch_staging`/`*.bak`/`*.new`/`*.cmd` = `0`, `APP_EVENT_ERRORS=0`.
+- **UI & Server độc lập (`port 18197`, `gate4_v104_proofs/`):**
+  - Bare `v1.0.0 + v1.0.4`: `health 200 ok (tables=49, customBundleCount=8226)`, `overview 200 ok (gmIconsPackReady=True, gmIconsCount=1736)`, `EV=14/32/63` (`jp_banner_ev_{14,32,63}.png` `200 OK`), `5` Gacha banners (`0` `DF=8/9`).
+  - Với `--AOServer:MasterDataDir` chỉ đọc: catalog `chara(gachaOnly)=37`, `item(equipOnly)=743`, `trait=585`, `all=2,319`; `--capture-gm-ui` (`ELAPSED_MS=8638`, `EXIT=0`) xác nhận `launcher_with_gm_link.png` (`v1.0.4`, `GM Tool`), `gm_01_server.png` (`1,736 Icons`), `gm_10_catalog_filter_click.png` (`Items` vàng duy nhất), `gm_08_picker_dialog.png`, `gm_07_gacha.png` (`On` sắc nét; cùng `P2-1` capture-order race `"I"` trên `20090001`). `/admin/shutdown`: `WAL_LEN=0`, `Catch-All=0`, `Exception=0`.
+- **Vòng đời tiến trình & Dọn dẹp:** `WM_CLOSE` (`EXITED=True, EXIT_CODE=0, LEFTOVER_AO=0, LEFTOVER_TEMP_ADB=0`), `Stop-Process -Force` (`LEFTOVER_AO=0, LEFTOVER_TEMP_ADB=0`), xóa `%TEMP%\ao_gate4_v104_20270101_151642` thành công **ngay lần #1** (`STILL_EXISTS=False`).
+- **Toàn vẹn:** `git status --short` rỗng, `config/backups` = `False`, `4/4` SHA-256 bảo vệ khớp tuyệt đối (`ao_private.db`: `A856E7E1...`).
+- **Phạm vi chưa kiểm:** Không gửi trực tiếp MessagePack mã hóa `POST /home/Enter` từ PowerShell (đã xác minh `ACTIVE_HOME_BANNERS=3` qua `/admin/events` + 3 PNG `200 OK`, cùng `SmokeTest` & live MuMu trước đó); không giải nén toàn bộ `AOBundle.zip` (`3.1 GB`) vào `%TEMP%` mà gắn `--AOServer:MasterDataDir` chỉ đọc; không kích hoạt gameplay `GetOrLoadLocked` trên bản clone ở bước HTTP read-only (migration `equip_qtylm_sync_v1` đã kiểm chứng live trên MuMu ở §59).
+
 
