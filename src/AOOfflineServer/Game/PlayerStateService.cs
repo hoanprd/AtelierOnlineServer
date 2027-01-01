@@ -208,7 +208,7 @@ public sealed class PlayerStateService
     public FriendListData BuildFriendList() => Store.BuildFriendList();
     public (PartyItemInfoData Itm, PartyInfoData Party, InventoryListData Inv) GetPartyItemInfo(PlayerAccount acc) => Equipment.GetPartyItemInfo(acc);
     public (PartyItemInfoData Itm, PartyInfoData Party) ChoosePartyItems(PlayerAccount acc, PartyItemChooseRequest? req) => Equipment.ChoosePartyItems(acc, req);
-    public (PartyInfoData Party, InventoryListData Inventory) ChoosePartyMembers(PlayerAccount acc, FormationInfoData[]? pt) => Equipment.ChoosePartyMembers(acc, pt);
+    public (PartyInfoData Party, InventoryListData Inventory, int Err) ChoosePartyMembers(PlayerAccount acc, FormationInfoData[]? pt) => Equipment.ChoosePartyMembers(acc, pt);
     public (EquipFavoListData Data, PartyInfoData Party, InventoryListData Inv) GetEquipFavList(PlayerAccount acc, int charaDf) => Equipment.GetEquipFavList(acc, charaDf);
     public (EquipFavoListData Data, PartyInfoData Party, InventoryListData Inv) RegisterEquipFav(PlayerAccount acc, PartyEquipFavRegisterRequest? req) => Equipment.RegisterEquipFav(acc, req);
     public (EquipFavoListData Data, PartyInfoData Party, InventoryListData Inv) EraseEquipFav(PlayerAccount acc, PartyEquipFavEraseRequest? req) => Equipment.EraseEquipFav(acc, req);
@@ -259,7 +259,7 @@ public sealed class PlayerStateService
     public RankingPartyInfoDataModel BuildRankingPartyInfo(PlayerAccount acc, long targetId, int factor) => Ranking.BuildRankingPartyInfo(acc, targetId, factor);
     public InventoryListData? BuildDeliverableInventory(PlayerAccount acc, int questDf, bool includeContainer = false) => Quest.BuildDeliverableInventory(acc, questDf, includeContainer);
     public (QuestGiveupData Data, QuestSummaryData? QuestDelta) GiveupQuest(PlayerAccount acc, int questDf) => Quest.GiveupQuest(acc, questDf);
-    public HuntStatusData BuildHuntStatus(PlayerAccount acc) => Treasure.BuildHuntStatus(acc);
+    public (HuntStatusData Status, PartyInfoData Party) BuildHuntStatus(PlayerAccount acc) => Treasure.BuildHuntStatus(acc);
     public HuntSummaryData BuildHuntSummary(PlayerAccount acc) => Treasure.BuildHuntSummary(acc);
     public (HuntMemberChooseData? Data, int Err) ChooseHuntMembers(PlayerAccount acc, HuntMemberChooseRequest? req) => Treasure.ChooseHuntMembers(acc, req);
     public (HuntRecommendData? Data, int Err) RecommendHuntMembers(PlayerAccount acc, HuntRecommendRequest? req) => Treasure.RecommendHuntMembers(acc, req);

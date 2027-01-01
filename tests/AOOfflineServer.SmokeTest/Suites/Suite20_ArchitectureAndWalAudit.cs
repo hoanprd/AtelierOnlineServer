@@ -1295,7 +1295,23 @@ internal static partial class Program
                 ctx20o.Db.SaveStateJson(accId20o, JsonSerializer.Serialize(st20o));
                 ctx20o.StateSvc.EvictPlayerState(accId20o);
 
-                // Sparse [1,3,5], remove slot 3, empty []
+                // Sparse [1,3,5], remove slot 3, empty [] (valid idle companions DF=3..7; Hero DF=1 excluded per AC-01)
+                var chHeroOnly = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }] }
+                    });
+                var chHeroAlias = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/MemberChoose", ses20o,
+                    new HuntMemberChooseRequest
+                    {
+                        HUNTID = 101,
+                        HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }] }
+                    });
+                var heroRejectedOk = chHeroOnly.ERR == 0 && chHeroOnly.API?.HUNT?.HFM?.FRM is { Count: 0 }
+                    && (chHeroOnly.API?.HUNT?.HRT.All(r => r.RATE == 0) ?? false)
+                    && chHeroAlias.ERR == 0 && chHeroAlias.API?.HUNT?.HFM?.FRM is { Count: 0 };
+
                 var chSparse = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
                     new HuntMemberChooseRequest
                     {
@@ -1305,21 +1321,22 @@ internal static partial class Program
                             FID = 1,
                             FRM =
                             [
-                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 3, IA = 1 },
                                 new FormationInfoData { NO = 3, DF = 4, IA = 2 },
                                 new FormationInfoData { NO = 5, DF = 6, IA = 1 }
                             ]
                         }
                     });
                 var sparseFrm = chSparse.API?.HUNT?.HFM?.FRM ?? [];
-                var sparseOk = chSparse.ERR == 0 && sparseFrm.Count == 3
-                    && sparseFrm[0] is { NO: 1, DF: 1, IA: 1 }
+                var sparseOk = heroRejectedOk && chSparse.ERR == 0 && sparseFrm.Count == 3
+                    && sparseFrm[0] is { NO: 1, DF: 3, IA: 1 }
                     && sparseFrm[1] is { NO: 3, DF: 4, IA: 2 }
                     && sparseFrm[2] is { NO: 5, DF: 6, IA: 1 };
 
                 var chEmpty = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
                     new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [] } });
-                var emptyOk = chEmpty.ERR == 0 && chEmpty.API?.HUNT?.HFM?.FRM is { Count: 0 };
+                var emptyOk = chEmpty.ERR == 0 && chEmpty.API?.HUNT?.HFM?.FRM is { Count: 0 }
+                    && (chEmpty.API?.HUNT?.HRT.All(r => r.RATE == 0) ?? false);
 
                 // Duplicate NO (preserves NO=2, puts overflow in slot 3), duplicate DF, out-of-range NO
                 var chDupNo = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
@@ -1331,7 +1348,7 @@ internal static partial class Program
                             FID = 1,
                             FRM =
                             [
-                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 5, IA = 1 },
                                 new FormationInfoData { NO = 1, DF = 3, IA = 1 },
                                 new FormationInfoData { NO = 2, DF = 4, IA = 1 }
                             ]
@@ -1339,7 +1356,7 @@ internal static partial class Program
                     });
                 var dupNoFrm = chDupNo.API?.HUNT?.HFM?.FRM ?? [];
                 var dupNoOk = chDupNo.ERR == 0 && dupNoFrm.Count == 3
-                    && dupNoFrm[0] is { NO: 1, DF: 1 }
+                    && dupNoFrm[0] is { NO: 1, DF: 5 }
                     && dupNoFrm[1] is { NO: 2, DF: 4 }
                     && dupNoFrm[2] is { NO: 3, DF: 3 };
 
@@ -1352,15 +1369,15 @@ internal static partial class Program
                             FID = 1,
                             FRM =
                             [
-                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
-                                new FormationInfoData { NO = 3, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 5, IA = 1 },
+                                new FormationInfoData { NO = 3, DF = 5, IA = 1 },
                                 new FormationInfoData { NO = 4, DF = 4, IA = 1 }
                             ]
                         }
                     });
                 var dupDfFrm = chDupDf.API?.HUNT?.HFM?.FRM ?? [];
                 var dupDfOk = chDupDf.ERR == 0 && dupDfFrm.Count == 2
-                    && dupDfFrm[0] is { NO: 1, DF: 1 }
+                    && dupDfFrm[0] is { NO: 1, DF: 5 }
                     && dupDfFrm[1] is { NO: 4, DF: 4 };
 
                 var chOor = await PostAoAsync<HuntMemberChooseResponse>(http20o, url20o, "/aoserver/nat/api/com/hunt/member/Choose", ses20o,
@@ -1392,14 +1409,14 @@ internal static partial class Program
                             FID = 1,
                             FRM =
                             [
-                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 3, IA = 1 },
                                 new FormationInfoData { NO = 4, DF = 5, IA = 1 }
                             ]
                         }
                     });
                 var aliasFrm = chAlias.API?.HUNT?.HFM?.FRM ?? [];
                 var aliasOk = chAlias.ERR == 0 && aliasFrm.Count == 2
-                    && aliasFrm[0] is { NO: 1, DF: 1 }
+                    && aliasFrm[0] is { NO: 1, DF: 3 }
                     && aliasFrm[1] is { NO: 4, DF: 5 };
 
                 // Sparse immediate Start+Result preserves NO=[1,3,5]
@@ -1412,7 +1429,7 @@ internal static partial class Program
                             FID = 1,
                             FRM =
                             [
-                                new FormationInfoData { NO = 1, DF = 1, IA = 1 },
+                                new FormationInfoData { NO = 1, DF = 3, IA = 1 },
                                 new FormationInfoData { NO = 3, DF = 4, IA = 1 },
                                 new FormationInfoData { NO = 5, DF = 6, IA = 1 }
                             ]
@@ -1527,6 +1544,176 @@ internal static partial class Program
             finally
             {
                 await app20p.StopAsync();
+            }
+
+            // 20Q: Treasure Hunt v1.0.4 Deep Audit (AC-01..AC-06, AC-08 A1-all)
+            var db20q = Path.Combine(tempRoot, "s20q_treasure_audit.db");
+            var (app20q, ctx20q, url20q, _) = await StartTestServerAsync(db20q);
+            try
+            {
+                using var http20q = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var anon20q = new SessionData { ID = 0, CNT = 1, CV = 31503 };
+                var c20q = await PostAoAsync<TitleUserCreateResponse>(http20q, url20q, "/aoserver/nat/api/title/user/Create", anon20q,
+                    new CreateUserRequest { GUID = "suite20q-treasure-v104", PLAT = 2, CV = 31503 });
+                var accId20q = c20q.API!.USER.ID;
+                var ses20q = new SessionData { ID = (int)accId20q, CNT = 2, CV = 31503 };
+                await PostAoAsync<SalonChooseResponse>(http20q, url20q, "/aoserver/nat/api/home/salon/Choose", ses20q,
+                    new SalonChooseRequest { DF = 1, MAKE = new AppearanceInfoData { NAME = "トレジャQ", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 } });
+                foreach (var tdf in ctx20q.ConfigStore.Current.Global.ForceTutorialDfs)
+                    ctx20q.Db.MarkTutorialFinished(accId20q, tdf);
+                await PostAoAsync<HomeEnterResponse>(http20q, url20q, "/aoserver/nat/api/home/Enter", ses20q);
+
+                // AC-02: Only Battle Party [1, 3] (zero idle companions) -> Recommend FRM=[], HRT=[0,0,0]; Start ERR=1 without spending Ether
+                var st20q = JsonSerializer.Deserialize<PlayerGameState>(ctx20q.Db.GetStateJson(accId20q))!;
+                st20q.Party.MMB ??= [];
+                var expLv20q = st20q.Party.MMB[0].EXP_LV ?? [];
+                static PartyMemberData MakeMmb(int df, int lv, int exp, List<ExpTableData> expLv) => new()
+                {
+                    DF = df, NA = $"C{df}", ICON = "./chara.png", GEN = 2, LV = lv, EXP = exp, LVCAP = 20, GRD = 2,
+                    ROLE = new MemberRoleData(), CD_V = new int[9],
+                    MK = new AppearanceInfoData { NAME = $"C{df}", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+                    EQU = new EquipDataModel { AC = [] }, CD_EQU = new EquipDataModel { AC = [] }, EXP_LV = expLv, BAL = []
+                };
+                st20q.Party.MMB[0].LV = 10;
+                st20q.Party.MMB[0].EXP = 950;
+                st20q.Party.MMB.Add(MakeMmb(3, 10, 950, expLv20q));
+                st20q.Party.FRM = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 3, IA = 1 }];
+                st20q.Wealth.LIST ??= [];
+                void SeedW(PlayerGameState st, int df, int amt)
+                {
+                    var wi = st.Wealth.LIST!.FirstOrDefault(w => w.DF == df);
+                    if (wi is null) { wi = new WealthInfoData { DF = df, CHG = new WealthCompensationData() }; st.Wealth.LIST!.Add(wi); }
+                    wi.CHG ??= new WealthCompensationData();
+                    wi.CHG.GVN = Math.Max(wi.CHG.GVN, amt);
+                }
+                SeedW(st20q, 2, 5000);
+                SeedW(st20q, 55, 10);
+                ctx20q.Db.SaveStateJson(accId20q, JsonSerializer.Serialize(st20q));
+                ctx20q.StateSvc.EvictPlayerState(accId20q);
+
+                var recEmpty = await PostAoAsync<HuntRecommendResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Recommend", ses20q,
+                    new HuntRecommendRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1 } });
+                var chBattleBlocked = await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 3, IA = 1 }] } });
+                var startNoIdle = await PostAoAsync<HuntStartResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Start", ses20q,
+                    new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 0, WTHDF = 0 });
+                var etherAfterFail = (startNoIdle.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG.GVN ?? 0) + (startNoIdle.WTH?.LIST?.FirstOrDefault(w => w.DF == 2)?.CHG.PRC ?? 0);
+                var ac02Ok = recEmpty.ERR == 0 && recEmpty.API?.HUNT.HFM.FRM.Count == 0 && (recEmpty.API?.HUNT.HRT.All(r => r.RATE == 0) ?? false)
+                    && chBattleBlocked.ERR == 0 && chBattleBlocked.API?.HUNT.HFM.FRM.Count == 0
+                    && startNoIdle.ERR == 1 && etherAfterFail == 5000;
+
+                // Seed 5 idle companions [4, 5, 6, 7, 3012] for AC-03, AC-04, AC-06
+                st20q = JsonSerializer.Deserialize<PlayerGameState>(ctx20q.Db.GetStateJson(accId20q))!;
+                foreach (var df in new[] { 4, 5, 6, 7, 3012 }) st20q.Party.MMB!.Add(MakeMmb(df, 10, 950, expLv20q));
+                ctx20q.Db.SaveStateJson(accId20q, JsonSerializer.Serialize(st20q));
+                ctx20q.StateSvc.EvictPlayerState(accId20q);
+
+                // AC-06: HRT 0 -> 0 (1 member < ESS MinLv 10x2) -> 10000 (2 members) -> 0 (back down to 1)
+                var hrt1 = await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 4, IA = 1 }] } });
+                var hrt2 = await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 4, IA = 1 }, new FormationInfoData { NO = 2, DF = 5, IA = 1 }] } });
+                var hrtBack0 = await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 4, IA = 1 }] } });
+                var ac06Ok = (hrt1.API?.HUNT.HRT.All(r => r.RATE == 0) ?? false)
+                    && hrt2.API?.HUNT.HRT.Sum(r => r.RATE) == 10000
+                    && (hrtBack0.API?.HUNT.HRT.All(r => r.RATE == 0) ?? false);
+
+                // AC-03 & AC-04: Start(RTN=0) with [4, 5] -> all 4 party/member/Choose routes reject DF=4 with ERR=1 & synced PTY; Idle draft FID=2 loses member moved into Battle Party
+                await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 1, FRM = [new FormationInfoData { NO = 1, DF = 4, IA = 1 }, new FormationInfoData { NO = 2, DF = 5, IA = 1 }] } });
+                var stRun = await PostAoAsync<HuntStartResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Start", ses20q,
+                    new HuntStartRequest { HUNTID = 101, FID = 1, RTN = 0, WTHDF = 0 });
+                var startRoleOk = stRun.ERR == 0 && stRun.PTY?.MMB?.FirstOrDefault(m => m.DF == 4)?.ROLE is { ROLETYPE: 2, FID: 1 } r4 && !string.IsNullOrEmpty(r4.ROLETM);
+
+                var fourRoutesOk = true;
+                foreach (var pRoute in new[] { "home", "explore/field", "explore/dungeon", "explore/village" })
+                {
+                    var rejectRes = await PostAoAsync<ResponseDataCommon>(http20q, url20q, $"/aoserver/nat/api/{pRoute}/party/member/Choose", ses20q,
+                        new PartyMemberChooseRequest { PT = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 4, IA = 1 }] });
+                    if (rejectRes.ERR != 1
+                        || !(rejectRes.PTY?.FRM?.Select(f => f.DF).SequenceEqual([1, 3]) ?? false)
+                        || rejectRes.PTY?.MMB?.FirstOrDefault(m => m.DF == 4)?.ROLE?.ROLETYPE != 2)
+                    {
+                        fourRoutesOk = false;
+                    }
+                }
+                // Put DF=6 into Idle draft FID=2, then add DF=6 to Battle Party -> FID=2 draft must drop DF=6!
+                await PostAoAsync<HuntMemberChooseResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/member/Choose", ses20q,
+                    new HuntMemberChooseRequest { HUNTID = 101, HFM = new HuntFormData { FID = 2, FRM = [new FormationInfoData { NO = 1, DF = 6, IA = 1 }, new FormationInfoData { NO = 2, DF = 7, IA = 1 }] } });
+                var pChooseOk = await PostAoAsync<ResponseDataCommon>(http20q, url20q, "/aoserver/nat/api/home/party/member/Choose", ses20q,
+                    new PartyMemberChooseRequest { PT = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 3, IA = 1 }, new FormationInfoData { NO = 3, DF = 6, IA = 1 }] });
+                var statusAfterSwap = await PostAoAsync<HuntStatusResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Status", ses20q);
+                var fid2Draft = statusAfterSwap.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.HFM.FRM ?? [];
+                var draftCleanOk = pChooseOk.ERR == 0
+                    && pChooseOk.PTY?.MMB?.FirstOrDefault(m => m.DF == 6)?.ROLE?.ROLETYPE == 1
+                    && statusAfterSwap.PTY is not null
+                    && fid2Draft.Select(f => f.DF).SequenceEqual([7]);
+                var retRes = await PostAoAsync<HuntResultResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Result", ses20q,
+                    new HuntResultRequest { FID = 1, RTN = 2, WTHDF = 0 });
+                var retireRoleOk = retRes.ERR == 0
+                    && retRes.PTY?.MMB?.FirstOrDefault(m => m.DF == 4)?.ROLE is { ROLETYPE: 0, FID: 0, ROLETM: "" };
+
+                // AC-05: Legacy save reconciliation (Idle draft cleaned; Running legacy Hunt preserved w/ BattleParty>Hunt priority; Result clears cleanly)
+                var stLeg = JsonSerializer.Deserialize<PlayerGameState>(ctx20q.Db.GetStateJson(accId20q))!;
+                stLeg.TreasureSlots =
+                [
+                    new TreasureSlotState { Fid = 1, HuntId = 101, Status = (int)AoHuntStatus.Idle, Members = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 3, IA = 1 }, new FormationInfoData { NO = 3, DF = 7, IA = 1 }] },
+                    new TreasureSlotState { Fid = 2, HuntId = 101, Status = (int)AoHuntStatus.Running, StartedAtUtc = DateTime.UtcNow.AddMinutes(-1), CompleteAtUtc = DateTime.UtcNow.AddMinutes(9), Members = [new FormationInfoData { NO = 1, DF = 1, IA = 1 }, new FormationInfoData { NO = 2, DF = 3, IA = 1 }, new FormationInfoData { NO = 3, DF = 3012, IA = 1 }] },
+                    new TreasureSlotState { Fid = 3, HuntId = 0, Status = (int)AoHuntStatus.Idle, Members = [] }
+                ];
+                ctx20q.Db.SaveStateJson(accId20q, JsonSerializer.Serialize(stLeg));
+                ctx20q.StateSvc.EvictPlayerState(accId20q);
+                var legStatus = await PostAoAsync<HuntStatusResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Status", ses20q);
+                var legFid1 = legStatus.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 1)?.HFM.FRM ?? [];
+                var legFid2 = legStatus.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.HFM.FRM ?? [];
+                var legRoleOk = legStatus.PTY?.MMB?.FirstOrDefault(m => m.DF == 1)?.ROLE?.ROLETYPE == 1
+                    && legStatus.PTY?.MMB?.FirstOrDefault(m => m.DF == 3)?.ROLE?.ROLETYPE == 1
+                    && legStatus.PTY?.MMB?.FirstOrDefault(m => m.DF == 3012)?.ROLE is { ROLETYPE: 2, FID: 2 };
+                var legFin = await PostAoAsync<HuntResultResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Result", ses20q,
+                    new HuntResultRequest { FID = 2, RTN = 1, WTHDF = 55 });
+                var legPost = await PostAoAsync<HuntStatusResponse>(http20q, url20q, "/aoserver/nat/api/com/hunt/Status", ses20q);
+                var ac05Ok = legFid1.Select(f => f.DF).SequenceEqual([7])
+                    && legFid2.Select(f => f.DF).SequenceEqual([1, 3, 3012])
+                    && legRoleOk
+                    && legFin.ERR == 0 && (legFin.API?.RSLT?.PT.Count == 3)
+                    && legPost.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2) is { STS: 0 } sl2Post && sl2Post.HFM.FRM.Count == 0
+                    && legPost.PTY?.MMB?.FirstOrDefault(m => m.DF == 3012)?.ROLE is { ROLETYPE: 0, FID: 0, ROLETM: "" };
+
+                // AC-08 (A1-all): Both AddHuntRewardItemLocked (40030089) AND QuestService.ReceivePresents put EC=0 equip into RCK (NOT EQU) & sync INFO.RCK.CNT
+                var acc20q = ctx20q.Db.GetOrCreateByGuid("suite20q-treasure-v104", "Q", 2);
+                var rckBefore = ctx20q.StateSvc.GetInventory(acc20q).RCK?.Count ?? 0;
+                var equBefore = ctx20q.StateSvc.GetInventory(acc20q).EQU?.Count ?? 0;
+                var addHuntMi = ctx20q.StateSvc.Treasure.GetType().GetMethod("AddHuntRewardItemLocked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+                ctx20q.StateSvc.Store.ExecuteLocked(acc20q, s =>
+                {
+                    var rwd = new List<PresentItemInfoData>();
+                    var added = new List<InventoryInfoData>();
+                    addHuntMi.Invoke(ctx20q.StateSvc.Treasure, [s, new TreasureHuntRewardItemSpec(40030089, 1, 70, 0), rwd, added]);
+                    s.Presents.Add(new PresentInfoData
+                    {
+                        ID = 987654, TTL = "A1Test", MSG = "Equip", ICON = 0, EPR = "2099-12-31 23:59:59", SND = "2027-01-01 00:00:00",
+                        ITEM = [new PresentItemInfoData { DF = 40030089, CNT = 1, QTY = 60, TRT = 0 }]
+                    });
+                    ctx20q.Db.SaveStateJson(accId20q, JsonSerializer.Serialize(s));
+                });
+                var recvEq = await PostAoAsync<PresentReceiveResponse>(http20q, url20q, "/aoserver/nat/api/home/present/Receive", ses20q,
+                    new PresentReceiveRequest { LIST = [new PresentIdRequest { ID = 987654 }] });
+                var invAfterA1 = ctx20q.StateSvc.GetInventory(acc20q);
+                var ac08Ok = recvEq.ERR == 0
+                    && (recvEq.INV_ADD?.RCK?.Any(x => x.DF == 40030089 && x.EC == 0) ?? false)
+                    && (invAfterA1.RCK?.Count ?? 0) == rckBefore + 2
+                    && invAfterA1.INFO?.RCK?.CNT == rckBefore + 2
+                    && (invAfterA1.EQU?.Count ?? 0) == equBefore;
+
+                Check("20Q Treasure Hunt v1.0.4 Audit (AC-02 0-idle, AC-03/04 4-route sync+draft clean, AC-05 legacy reconcile, AC-06 HRT transitions, AC-08 A1-all RCK)",
+                    ac02Ok && ac06Ok && startRoleOk && fourRoutesOk && draftCleanOk && retireRoleOk && ac05Ok && ac08Ok && ctx20q.CatchAllCount == 0,
+                    $"ac02={ac02Ok}, ac06={ac06Ok}, stRole={startRoleOk}, 4rt={fourRoutesOk}, draft={draftCleanOk}, ret={retireRoleOk}, ac05={ac05Ok}, ac08={ac08Ok}, catchAll={ctx20q.CatchAllCount}");
+            }
+            finally
+            {
+                await app20q.StopAsync();
+                SqliteConnection.ClearAllPools();
             }
         }
         finally

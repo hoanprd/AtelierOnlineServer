@@ -375,10 +375,10 @@ public static class QuestAndPartyEndpoints
             var parsed = AoEndpointContext.TryDeserialize<PartyMemberChooseRequest>(reqBytes);
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
-            var (pty, inv) = stateSvc.ChoosePartyMembers(account, parsed?.PT);
+            var (pty, inv, err) = stateSvc.ChoosePartyMembers(account, parsed?.PT);
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
-                ERR = 0,
+                ERR = err,
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),

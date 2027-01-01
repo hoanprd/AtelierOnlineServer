@@ -86,21 +86,49 @@ public sealed class EquipmentService
         }
     }
 
-    public (PartyInfoData Party, InventoryListData Inventory) ChoosePartyMembers(PlayerAccount acc, FormationInfoData[]? pt)
+    public (PartyInfoData Party, InventoryListData Inventory, int Err) ChoosePartyMembers(PlayerAccount acc, FormationInfoData[]? pt)
     {
         lock (_store.GetPlayerLock(acc.Id))
         {
             var s = _store.GetOrLoadLocked(acc);
+            var ownedSet = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
+            var activeHuntDfs = (s.TreasureSlots ?? [])
+                .Where(sl => sl.Status != (int)AoHuntStatus.Idle)
+                .SelectMany(sl => sl.Members ?? [])
+                .Where(m => m is not null && m.DF > 0)
+                .Select(m => m.DF)
+                .ToHashSet();
+
             if (pt is { Length: > 0 })
             {
-                s.Party.FRM = pt
-                    .Where(f => f.DF > 0)
+                if (pt.Any(f => f is not null && f.DF > 0 && activeHuntDfs.Contains(f.DF)))
+                {
+                    PlayerStateStore.SyncMemberRolesLocked(s);
+                    return (_store.BuildLocalizedParty(s.Party), s.Inventory, 1);
+                }
+
+                var seen = new HashSet<int>();
+                var nextFrm = pt
+                    .Where(f => f is not null && f.DF > 0 && ownedSet.Contains(f.DF) && seen.Add(f.DF))
                     .OrderBy(f => f.NO)
                     .Select(f => new FormationInfoData { NO = f.NO, DF = f.DF, IA = f.IA })
                     .ToList();
-                _store.SaveLocked(acc.Id, s);
+                if (nextFrm.Count > 0)
+                {
+                    s.Party.FRM = nextFrm;
+                    var newBattleDfs = nextFrm.Select(f => f.DF).ToHashSet();
+                    foreach (var slot in s.TreasureSlots ?? [])
+                    {
+                        if (slot.Status != (int)AoHuntStatus.Idle || slot.Members is null) continue;
+                        slot.Members.RemoveAll(m => m is null || m.DF == 1 || newBattleDfs.Contains(m.DF));
+                    }
+                    PlayerStateStore.SyncMemberRolesLocked(s);
+                    _store.SaveLocked(acc.Id, s);
+                    return (_store.BuildLocalizedParty(s.Party), s.Inventory, 0);
+                }
             }
-            return (_store.BuildLocalizedParty(s.Party), s.Inventory);
+            PlayerStateStore.SyncMemberRolesLocked(s);
+            return (_store.BuildLocalizedParty(s.Party), s.Inventory, 0);
         }
     }
 

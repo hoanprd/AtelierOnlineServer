@@ -74,8 +74,8 @@ internal static partial class Program
             && snap.QuestChapterPolicy.HardModeUnlockChapter == 31
             && snap.Global.TreasureMaxSlots == 3
             && snap.DailyMissionCatalog.Count == 42
-            && snap.TreasureHuntCatalog.Count == 29
-            && snap.TreasureHuntCatalog.Count(h => !h.IsEvent && h.Enabled) == 9
+            && snap.TreasureHuntCatalog.Count == 32
+            && snap.TreasureHuntCatalog.Count(h => !h.IsEvent && h.Enabled) == 12
             && snap.TreasureHuntCatalog.Count(h => h.IsEvent && h.EventId > 0) == 20
             && snap.EventSchedules.Count == 89
             && snap.AdventSeasons.Count == 19

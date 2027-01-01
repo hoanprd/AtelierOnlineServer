@@ -1043,16 +1043,8 @@ public sealed class QuestService
                     {
                         var categ = _store.GetItemCategory(it.DF);
                         var created = _store.CreateInventoryItem(++s.NextItemId, it.DF, categ, qty: Math.Max(1, it.QTY), plc: 2, trt: it.TRT);
-                        if (PlayerStateStore.IsEquipCategory(categ))
-                        {
-                            s.Inventory.EQU ??= [];
-                            s.Inventory.EQU.Add(created);
-                        }
-                        else
-                        {
-                            s.Inventory.RCK ??= [];
-                            s.Inventory.RCK.Add(created);
-                        }
+                        s.Inventory.RCK ??= [];
+                        s.Inventory.RCK.Add(created);
                         added.Add(created);
                     }
                 }

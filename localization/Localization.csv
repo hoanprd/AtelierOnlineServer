@@ -86342,6 +86342,9 @@ SRV_HUNT_203_NAME,【旅の街道奥】補助用材料の探索,[Deep Traveler's
 SRV_HUNT_301_NAME,【深遠の山道】料理材料の探索,[Deep Mountain Path] Cooking Ingredients,[Đường núi sâu] Nguyên liệu nấu ăn
 SRV_HUNT_302_NAME,【大規模遠征】調合材料の探索,[Grand Expedition] Alchemy Ingredients,[Viễn chinh lớn] Nguyên liệu giả kim
 SRV_HUNT_303_NAME,【深遠の山道】装備材料の探索,[Deep Mountain Path] Equipment Materials,[Đường núi sâu] Nguyên liệu trang bị
+SRV_HUNT_401_NAME,【極地遠征】料理材料の探索,[Polar Expedition] Cooking Ingredients,[Viễn chinh Cực địa] Nguyên liệu nấu ăn
+SRV_HUNT_402_NAME,【極地遠征】調合材料の探索,[Polar Expedition] Alchemy Ingredients,[Viễn chinh Cực địa] Nguyên liệu giả kim
+SRV_HUNT_403_NAME,【極地遠征】装備材料の探索,[Polar Expedition] Equipment Materials,[Viễn chinh Cực địa] Nguyên liệu trang bị
 SRV_HUNT_1001_NAME,【秘湯調査】淀んだ温泉の探索,[Hot Spring Survey] Murky Spring,[Điều tra suối nóng] Suối đục
 SRV_HUNT_1002_NAME,【秘湯調査】淀んだ温泉・深部の探索,[Hot Spring Survey] Deep Murky Spring,[Điều tra suối nóng] Đáy suối đục
 SRV_HUNT_1003_NAME,【秘湯調査】弾ける温泉の探索,[Hot Spring Survey] Sparkling Spring,[Điều tra suối nóng] Suối sủi bọt

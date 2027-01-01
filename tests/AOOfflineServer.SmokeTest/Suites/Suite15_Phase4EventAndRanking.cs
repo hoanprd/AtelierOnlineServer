@@ -333,19 +333,19 @@ internal static partial class Program
                 try { if (Directory.Exists(tempAdvRoot)) Directory.Delete(tempAdvRoot, recursive: true); } catch { }
             }
 
-            // --- 15C: Treasure Events (default 9 permanent routes; toggle EV=68/48 ON & reset back to 9) ---
+            // --- 15C: Treasure Events (default 12 permanent routes incl. 401..403; toggle EV=68/48 ON restores 1001..1012; reset back to 12) ---
             var thDef = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
-            var hasOnlyPermDef = thDef.Count == 9 && thDef.Any(h => h.HUNTID == 101) && !thDef.Any(h => h.HUNTID == 1001) && !thDef.Any(h => h.HUNTID == 1011);
+            var hasOnlyPermDef = thDef.Count == 12 && thDef.Any(h => h.HUNTID == 101) && thDef.Any(h => h.HUNTID == 401) && thDef.Any(h => h.HUNTID == 403) && !thDef.Any(h => h.HUNTID == 1001) && !thDef.Any(h => h.HUNTID == 1011);
             await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":68,\"enabled\":true,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
             var th68On = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
-            var hasHs1001 = th68On.Count == 19 && th68On.Any(h => h.HUNTID == 1001) && th68On.Any(h => h.HUNTID == 1010);
+            var hasHs1001 = th68On.Count == 22 && th68On.Any(h => h.HUNTID == 1001) && th68On.Any(h => h.HUNTID == 1010);
             await http.PostAsync($"{baseUrl}/admin/events/toggle", new StringContent("{\"eventId\":48,\"enabled\":true,\"persistCsv\":false}", Encoding.UTF8, "application/json"));
             var th48On = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
             var hasEv48On = th48On.Any(h => h.HUNTID == 1011) && th48On.Any(h => h.HUNTID == 1012);
             await http.PostAsync($"{baseUrl}/admin/events/reset-overrides", new StringContent("{}", Encoding.UTF8, "application/json"));
             var thRestored = ctx.StateSvc.BuildHuntSummary(acc).SUMMARY;
-            var restoredPermOnly = thRestored.Count == 9 && thRestored.Any(h => h.HUNTID == 101) && !thRestored.Any(h => h.HUNTID == 1001);
-            Check("15C Treasure Events (default 9 permanent only; toggle EV=68/48 ON restores 1001..1012; reset returns to 9)",
+            var restoredPermOnly = thRestored.Count == 12 && thRestored.Any(h => h.HUNTID == 101) && thRestored.Any(h => h.HUNTID == 401) && thRestored.Any(h => h.HUNTID == 403) && !thRestored.Any(h => h.HUNTID == 1001);
+            Check("15C Treasure Events (default 12 permanent incl. 401..403; toggle EV=68/48 ON restores 1001..1012; reset returns to 12)",
                 hasOnlyPermDef && hasHs1001 && hasEv48On && restoredPermOnly,
                 $"def={thDef.Count}, hs68={th68On.Count}, ev48On={hasEv48On}, restored={thRestored.Count}");
 

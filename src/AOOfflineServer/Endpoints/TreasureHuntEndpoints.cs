@@ -17,7 +17,7 @@ public static class TreasureHuntEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
 
-            var status = stateSvc.BuildHuntStatus(account);
+            var (status, pty) = stateSvc.BuildHuntStatus(account);
             var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] HuntStatus -> ID={account.Id}, slots={status.STS.Count}, active={status.STS.Count(x => x.STS != 0)}");
             return AoEndpointContext.MsgPackResult(new HuntStatusResponse
@@ -26,6 +26,7 @@ public static class TreasureHuntEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
+                PTY = pty,
                 PNT = pnt,
                 DMS = dms,
                 API = status

@@ -345,12 +345,42 @@ public sealed class PlayerStateStore
 
     internal static void SyncMemberRolesLocked(PlayerGameState state)
     {
-        var activeDfs = (state.Party.FRM ?? []).Select(f => f.DF).ToHashSet();
+        var battleSet = (state.Party.FRM ?? []).Where(f => f is not null && f.DF > 0).Select(f => f.DF).ToHashSet();
+        var activeHuntMap = new Dictionary<int, (int Fid, string CmpDt)>();
+        foreach (var slot in (state.TreasureSlots ?? []).OrderBy(sl => sl.Fid))
+        {
+            if (slot.Status == (int)AoHuntStatus.Idle || slot.Members is null) continue;
+            var cmpDt = slot.CompleteAtUtc.HasValue ? ToJstString(slot.CompleteAtUtc.Value) : string.Empty;
+            foreach (var m in slot.Members)
+            {
+                if (m is not null && m.DF > 0)
+                {
+                    activeHuntMap.TryAdd(m.DF, (slot.Fid, cmpDt));
+                }
+            }
+        }
+
         foreach (var mmb in state.Party.MMB ?? [])
         {
             mmb.ROLE ??= new MemberRoleData();
-            mmb.ROLE.ROLETM ??= string.Empty;
-            mmb.ROLE.ROLETYPE = activeDfs.Contains(mmb.DF) ? 1 : (mmb.ROLE.ROLETYPE == 2 ? 2 : 0);
+            if (battleSet.Contains(mmb.DF))
+            {
+                mmb.ROLE.ROLETYPE = 1;
+                mmb.ROLE.FID = 0;
+                mmb.ROLE.ROLETM = string.Empty;
+            }
+            else if (activeHuntMap.TryGetValue(mmb.DF, out var h))
+            {
+                mmb.ROLE.ROLETYPE = 2;
+                mmb.ROLE.FID = h.Fid;
+                mmb.ROLE.ROLETM = h.CmpDt;
+            }
+            else
+            {
+                mmb.ROLE.ROLETYPE = 0;
+                mmb.ROLE.FID = 0;
+                mmb.ROLE.ROLETM = string.Empty;
+            }
         }
     }
 

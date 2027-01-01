@@ -146,6 +146,24 @@ public sealed class TreasureService
         return changed;
     }
 
+    internal static HashSet<int> GetIneligibleHuntMembersLocked(PlayerGameState s, int excludeFid)
+    {
+        var excluded = new HashSet<int> { 1 };
+        foreach (var f in s.Party.FRM ?? [])
+        {
+            if (f is not null && f.DF > 0) excluded.Add(f.DF);
+        }
+        foreach (var sl in s.TreasureSlots ?? [])
+        {
+            if (sl.Fid == excludeFid || sl.Status == (int)AoHuntStatus.Idle) continue;
+            foreach (var m in sl.Members ?? [])
+            {
+                if (m is not null && m.DF > 0) excluded.Add(m.DF);
+            }
+        }
+        return excluded;
+    }
+
     internal HashSet<int> GetBusyHuntMembersLocked(PlayerGameState s, int excludeFid) =>
         s.TreasureSlots
             .Where(sl => sl.Fid != excludeFid && sl.Status != (int)AoHuntStatus.Idle)
@@ -226,9 +244,9 @@ public sealed class TreasureService
         {
             return
             [
-                new HuntRateData { SCS = (int)AoHuntSuccessTier.Success, RATE = HuntBaseNormalBps },
-                new HuntRateData { SCS = (int)AoHuntSuccessTier.GreatSuccess, RATE = HuntBaseGreatBps },
-                new HuntRateData { SCS = (int)AoHuntSuccessTier.SuperSuccess, RATE = HuntBaseSuperBps }
+                new HuntRateData { SCS = (int)AoHuntSuccessTier.Success, RATE = 0 },
+                new HuntRateData { SCS = (int)AoHuntSuccessTier.GreatSuccess, RATE = 0 },
+                new HuntRateData { SCS = (int)AoHuntSuccessTier.SuperSuccess, RATE = 0 }
             ];
         }
 
@@ -255,14 +273,10 @@ public sealed class TreasureService
     internal static HuntRewardData BuildHuntRewardPreview(TreasureHuntCatalogRow row)
     {
         var trs = row.TreasurePool
-            .GroupBy(x => x.Df)
-            .Select(g => g.First())
             .Select(x => new PresentItemInfoData { DF = x.Df, CNT = Math.Max(1, x.Cnt), QTY = Math.Max(1, x.Qty), TRT = x.Trt })
             .ToList();
 
         var itm = row.ItemPool
-            .GroupBy(x => x.Df)
-            .Select(g => g.First())
             .Select(x => new PresentItemInfoData { DF = x.Df, CNT = Math.Max(1, x.Cnt), QTY = Math.Max(1, x.Qty), TRT = x.Trt })
             .ToList();
 
@@ -381,9 +395,9 @@ public sealed class TreasureService
         },
         HRT =
         [
-            new HuntRateData { SCS = (int)AoHuntSuccessTier.Success, RATE = HuntBaseNormalBps },
-            new HuntRateData { SCS = (int)AoHuntSuccessTier.GreatSuccess, RATE = HuntBaseGreatBps },
-            new HuntRateData { SCS = (int)AoHuntSuccessTier.SuperSuccess, RATE = HuntBaseSuperBps }
+            new HuntRateData { SCS = (int)AoHuntSuccessTier.Success, RATE = 0 },
+            new HuntRateData { SCS = (int)AoHuntSuccessTier.GreatSuccess, RATE = 0 },
+            new HuntRateData { SCS = (int)AoHuntSuccessTier.SuperSuccess, RATE = 0 }
         ]
     };
 
@@ -393,7 +407,7 @@ public sealed class TreasureService
     internal TreasureHuntCatalogRow? FindHuntRow(int huntId, bool includeDisabled = false) =>
         _store.Config.TreasureHuntCatalog.FirstOrDefault(r => r.HuntId == huntId && (includeDisabled || IsHuntAvailable(r)));
 
-    public HuntStatusData BuildHuntStatus(PlayerAccount acc)
+    public (HuntStatusData Status, PartyInfoData Party) BuildHuntStatus(PlayerAccount acc)
     {
         lock (_store.GetPlayerLock(acc.Id))
         {
@@ -404,6 +418,7 @@ public sealed class TreasureService
             {
                 changed = true;
             }
+            PlayerStateStore.SyncMemberRolesLocked(s);
             if (changed)
             {
                 _store.SaveLocked(acc.Id, s);
@@ -424,7 +439,7 @@ public sealed class TreasureService
                 sts.Add(BuildIdleSlotHuntInfo(slot));
             }
 
-            return new HuntStatusData { STS = sts };
+            return (new HuntStatusData { STS = sts }, _store.BuildLocalizedParty(s.Party));
         }
     }
 
@@ -469,8 +484,8 @@ public sealed class TreasureService
             }
 
             var ownedSet = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
-            var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
-            var chosen = NormalizeFormation(req.HFM.FRM, ownedSet, busySet);
+            var excludedSet = GetIneligibleHuntMembersLocked(s, slot.Fid);
+            var chosen = NormalizeFormation(req.HFM.FRM, ownedSet, excludedSet);
 
             slot.HuntId = row.HuntId;
             slot.Members = chosen;
@@ -500,7 +515,7 @@ public sealed class TreasureService
                 return (null, 1);
             }
 
-            var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
+            var excludedSet = GetIneligibleHuntMembersLocked(s, slot.Fid);
             var targetWeights = new Dictionary<int, int>();
             foreach (var c in row.Conditions)
             {
@@ -512,7 +527,7 @@ public sealed class TreasureService
             }
 
             var candidates = (s.Party.MMB ?? [])
-                .Where(m => !busySet.Contains(m.DF))
+                .Where(m => !excludedSet.Contains(m.DF))
                 .OrderByDescending(m => targetWeights.TryGetValue(m.DF, out var w) ? w : 0)
                 .ThenByDescending(m => m.LV)
                 .ThenBy(m => m.DF)
@@ -547,11 +562,11 @@ public sealed class TreasureService
             }
 
             var ownedSet = (s.Party.MMB ?? []).Select(m => m.DF).ToHashSet();
-            var busySet = GetBusyHuntMembersLocked(s, slot.Fid);
-            var membersToUse = NormalizeFormation(slot.Members, ownedSet, busySet);
+            var excludedSet = GetIneligibleHuntMembersLocked(s, slot.Fid);
+            var membersToUse = NormalizeFormation(slot.Members, ownedSet, excludedSet);
             if (membersToUse.Count == 0 || slot.HuntId != row.HuntId)
             {
-                var fallback = (s.Party.MMB ?? []).Where(m => !busySet.Contains(m.DF)).Take(MaxHuntMembers).ToList();
+                var fallback = (s.Party.MMB ?? []).Where(m => !excludedSet.Contains(m.DF)).Take(MaxHuntMembers).ToList();
                 if (fallback.Count == 0)
                 {
                     return (null, s.Wealth, null, null, 1);
@@ -598,6 +613,7 @@ public sealed class TreasureService
                     .Select(m => new FormationInfoData { NO = m.NO, DF = m.DF, IA = m.IA })
                     .ToList();
                 ResetHuntSlotLocked(slot);
+                PlayerStateStore.SyncMemberRolesLocked(s);
                 _store.SaveLocked(acc.Id, s);
 
                 var completedSlotSnapshot = new TreasureSlotState
@@ -623,13 +639,14 @@ public sealed class TreasureService
             slot.StartedAtUtc = nowUtc;
             slot.CompleteAtUtc = nowUtc.AddSeconds(durSec);
             _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.TreasureHuntStart, 1);
+            PlayerStateStore.SyncMemberRolesLocked(s);
             _store.SaveLocked(acc.Id, s);
 
             var runningInfo = BuildHuntInfoLocked(s, row, slot, nowUtc);
             return (
                 new HuntStartData { HUNT = runningInfo, RSLT = null },
                 s.Wealth,
-                null,
+                _store.BuildLocalizedParty(s.Party),
                 null,
                 0
             );
@@ -656,11 +673,12 @@ public sealed class TreasureService
             if (req!.RTN == (int)AoHuntReturnType.Retire)
             {
                 ResetHuntSlotLocked(slot);
+                PlayerStateStore.SyncMemberRolesLocked(s);
                 _store.SaveLocked(acc.Id, s);
                 return (
                     new HuntResultInfoData { RSLT = new HuntResultData { SCS = 0, RWD = new HuntRewardData(), PT = [] } },
                     s.Wealth,
-                    null,
+                    _store.BuildLocalizedParty(s.Party),
                     null,
                     0
                 );
@@ -670,8 +688,9 @@ public sealed class TreasureService
             if (row is null)
             {
                 ResetHuntSlotLocked(slot);
+                PlayerStateStore.SyncMemberRolesLocked(s);
                 _store.SaveLocked(acc.Id, s);
-                return (null, s.Wealth, null, null, 1);
+                return (null, s.Wealth, _store.BuildLocalizedParty(s.Party), null, 1);
             }
 
             var remainSec = slot.CompleteAtUtc.HasValue
@@ -693,6 +712,7 @@ public sealed class TreasureService
             var info = BuildHuntInfoLocked(s, row, slot, nowUtc);
             var (result, addedItems) = ResolveHuntCompletionLocked(s, row, slot, info.HRT);
             ResetHuntSlotLocked(slot);
+            PlayerStateStore.SyncMemberRolesLocked(s);
             _store.SaveLocked(acc.Id, s);
 
             return (
@@ -843,16 +863,8 @@ public sealed class TreasureService
         for (var c = 0; c < cnt; c++)
         {
             var created = _store.CreateInventoryItem(++s.NextItemId, spec.Df, categ, qty: Math.Max(1, spec.Qty), plc: 2, trt: spec.Trt);
-            if (PlayerStateStore.IsEquipCategory(categ))
-            {
-                s.Inventory.EQU ??= [];
-                s.Inventory.EQU.Add(created);
-            }
-            else
-            {
-                s.Inventory.RCK ??= [];
-                s.Inventory.RCK.Add(created);
-            }
+            s.Inventory.RCK ??= [];
+            s.Inventory.RCK.Add(created);
             addedItems.Add(created);
         }
         rewardList.Add(new PresentItemInfoData
@@ -864,6 +876,16 @@ public sealed class TreasureService
         });
     }
 
-    internal bool ReconcileOnLoadLocked(PlayerAccount acc, PlayerGameState loaded) =>
-        EnsureTreasureSlotsLocked(loaded);
+    internal bool ReconcileOnLoadLocked(PlayerAccount acc, PlayerGameState loaded)
+    {
+        var changed = EnsureTreasureSlotsLocked(loaded);
+        var battleDfs = (loaded.Party.FRM ?? []).Where(f => f is not null && f.DF > 0).Select(f => f.DF).ToHashSet();
+        foreach (var slot in loaded.TreasureSlots)
+        {
+            if (slot.Status != (int)AoHuntStatus.Idle || slot.Members is null || slot.Members.Count == 0) continue;
+            var removed = slot.Members.RemoveAll(m => m is null || m.DF <= 0 || m.DF == 1 || battleDfs.Contains(m.DF));
+            if (removed > 0) changed = true;
+        }
+        return changed;
+    }
 }

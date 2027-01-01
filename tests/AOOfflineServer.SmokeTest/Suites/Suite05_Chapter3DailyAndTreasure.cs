@@ -270,6 +270,39 @@ internal static partial class Program
             m.EXP = Math.Max(m.EXP, 950);
             StarterStateBuilder.SyncLevelFromExp(m, ctxA.ConfigStore.Current);
         }
+        // Seed 5 idle companions outside Battle Party (FRM = [1, 3]) for Treasure Hunt AC-01..AC-02
+        st.Party.MMB ??= [];
+        var heroExpLv5b = st.Party.MMB.First(m => m.DF == 1).EXP_LV;
+        foreach (var extraDf in new[] { 4, 5, 6, 7, 3012 })
+        {
+            if (st.Party.MMB.Any(m => m.DF == extraDf)) continue;
+            var cm = new PartyMemberData
+            {
+                DF = extraDf,
+                NA = $"Idle{extraDf}",
+                ICON = "./chara.png",
+                GEN = 2,
+                LV = 1,
+                EXP = 950,
+                LVCAP = 20,
+                GRD = 2,
+                ROLE = new MemberRoleData(),
+                CD_V = new int[9],
+                MK = new AppearanceInfoData { NAME = $"Idle{extraDf}", GEN = 2, HAI = 1, HAI_C = 1, SKI = 1, FAC = 1, EYE = 1 },
+                EQU = new EquipDataModel { AC = [] },
+                CD_EQU = new EquipDataModel { AC = [] },
+                EXP_LV = heroExpLv5b,
+                BAL = []
+            };
+            StarterStateBuilder.SyncLevelFromExp(cm, ctxA.ConfigStore.Current);
+            st.Party.MMB.Add(cm);
+        }
+        st.Party.FRM ??= [];
+        if (st.Party.MMB.Any(m => m.DF == 3) && !st.Party.FRM.Any(f => f.DF == 3))
+        {
+            var nextNo = st.Party.FRM.Count > 0 ? st.Party.FRM.Max(f => f.NO) + 1 : 2;
+            st.Party.FRM.Add(new FormationInfoData { NO = nextNo, DF = 3, IA = 1 });
+        }
         foreach (var w in st.Wealth.LIST ?? [])
         {
             if (w.DF is 1 or 2) w.CHG.GVN = Math.Max(w.CHG.GVN, 50000);
@@ -494,11 +527,42 @@ internal static partial class Program
 
             var sumList = hSummary.API?.SUMMARY ?? [];
             var sumIds = sumList.Select(h => h.HUNTID).ToHashSet();
-            var sumLeftTmOk = sumList.Count == 9
-                && sumList.All(h => h.STS == 0 && h.TM > 0 && h.LEFTTM == h.TM)
+            var catalogEnabledOk = ctxB.ConfigStore.Current.TreasureHuntCatalog
+                .Where(r => r.Enabled)
+                .All(r => r.DurationSec < 86400 && r.TreasurePool.Length >= 1);
+            var sumLeftTmOk = sumList.Count == 12
+                && catalogEnabledOk
+                && sumList.All(h => h.STS == 0 && h.TM > 0 && h.LEFTTM == h.TM && h.HRT.All(rt => rt.RATE == 0))
                 && sumList.FirstOrDefault(h => h.HUNTID == 101) is { TM: 600, LEFTTM: 600 }
                 && sumList.FirstOrDefault(h => h.HUNTID == 201) is { TM: 1800, LEFTTM: 1800 }
-                && sumList.FirstOrDefault(h => h.HUNTID == 301) is { TM: 18000, LEFTTM: 18000 };
+                && sumList.FirstOrDefault(h => h.HUNTID == 301) is { TM: 18000, LEFTTM: 18000 }
+                && new[] { 401, 402, 403 }.All(id =>
+                    sumList.FirstOrDefault(h => h.HUNTID == id) is { TM: 28800, LEFTTM: 28800 } r4
+                    && r4.DEPWTH is { DF: 2, CNT: 1800 }
+                    && r4.INSWTH.Any(x => x.DF == 1 && x.CNT == 600)
+                    && r4.INSWTH.Any(x => x.DF == 55 && x.CNT == 28800)
+                    && (int)Math.Ceiling(r4.LEFTTM / 600.0) == 48);
+            var r203 = sumList.FirstOrDefault(h => h.HUNTID == 203);
+            var r301 = sumList.FirstOrDefault(h => h.HUNTID == 301);
+            var r401 = sumList.FirstOrDefault(h => h.HUNTID == 401);
+            var trsTraitPreviewOk = (r203?.RWD.TRS.Count(x => x.DF == 10950010) ?? 0) == 5
+                && (r301?.RWD.TRS.Count(x => x.DF == 10950010) ?? 0) == 5
+                && (r401?.RWD.TRS.Count(x => x.DF == 10950010) ?? 0) == 4;
+            var battleDfs = (hStatus0.PTY?.FRM ?? []).Where(f => f.DF > 0).Select(f => f.DF).ToHashSet();
+            var rec1ExcludesHeroAndBattle = battleDfs.Contains(1)
+                && battleDfs.Contains(3)
+                && (hRec1.API?.HUNT.HFM.FRM ?? []).All(f => f.DF != 1 && !battleDfs.Contains(f.DF));
+            var fid2Members = hStartWait.API?.HUNT.HFM.FRM.Select(f => f.DF).ToHashSet() ?? [];
+            var roleSyncOk = hStatus0.PTY is not null
+                && battleDfs.All(df => (hStatus0.PTY.MMB ?? []).FirstOrDefault(m => m.DF == df)?.ROLE is { ROLETYPE: 1, FID: 0, ROLETM: "" })
+                && hStartImm.PTY is not null
+                && (hStartImm.PTY.MMB ?? []).Where(m => !battleDfs.Contains(m.DF)).All(m => m.ROLE is { ROLETYPE: 0, FID: 0, ROLETM: "" })
+                && hStartWait.PTY is not null
+                && battleDfs.All(df => (hStartWait.PTY.MMB ?? []).FirstOrDefault(m => m.DF == df)?.ROLE is { ROLETYPE: 1, FID: 0, ROLETM: "" })
+                && fid2Members.Count > 0
+                && fid2Members.All(df => (hStartWait.PTY.MMB ?? []).FirstOrDefault(m => m.DF == df)?.ROLE is { ROLETYPE: 2, FID: 2 } rl && !string.IsNullOrEmpty(rl.ROLETM))
+                && hRetire.PTY is not null
+                && fid2Members.All(df => (hRetire.PTY.MMB ?? []).FirstOrDefault(m => m.DF == df)?.ROLE is { ROLETYPE: 0, FID: 0, ROLETM: "" });
             var coleSkipOk = hRecCole.ERR == 0
                 && hRecCole.API.HUNT is { TM: 600, LEFTTM: 600 }
                 && expectedColeSkipCost == 1
@@ -528,11 +592,14 @@ internal static partial class Program
                 && SameFormationPairs(hRepeatNormalStart.API.HUNT.HFM.FRM, hRecCole.API.HUNT.HFM.FRM)
                 && hRepeatNormalRetire.ERR == 0
                 && slot1AfterNormal is { STS: 0 } && slot1AfterNormal.HFM.FRM.Count == 0;
-            Check("5C Treasure Hunt 6 APIs (OG /member/Choose, <=5 slots, Idle LEFTTM==TM, Cole-skip, Repeat-Instant 2-loop & Repeat-Normal): 3 non-null slots, 9 default routes (101..303; EV=68/48 off), JCND/HRT, Immediate w/ DF=55 & DF=1, Running->Retire->Idle",
+            Check("5C Treasure Hunt 6 APIs (12 routes 101..303+401..403, Idle HRT=0, A2 Trait Preview, Exclude Hero/Battle, PTY Role Sync, Cole-skip, Repeat-Instant/Normal)",
                 hStatus0.ERR == 0 && (hStatus0.API?.STS.Count ?? 0) == 3
-                && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0 && sl.TM == 0 && sl.LEFTTM == 0)
+                && hStatus0.API!.STS.All(sl => sl.HFM is not null && sl.STS == 0 && sl.TM == 0 && sl.LEFTTM == 0 && sl.HRT.All(rt => rt.RATE == 0))
                 && sumLeftTmOk
-                && sumIds.Contains(101) && sumIds.Contains(303) && !sumIds.Contains(1001) && !sumIds.Contains(1011)
+                && trsTraitPreviewOk
+                && rec1ExcludesHeroAndBattle
+                && roleSyncOk
+                && sumIds.Contains(101) && sumIds.Contains(303) && sumIds.Contains(401) && sumIds.Contains(403) && !sumIds.Contains(1001) && !sumIds.Contains(1011)
                 && (hRec1.API?.HUNT.HFM.FRM.Count ?? 0) is >= 2 and <= 5
                 && hRec1.API!.HUNT is { TM: 600, LEFTTM: 600 }
                 && (hChoose1.API?.HUNT.JCND.Any(c => c.ESS == 1 && c.ACVBNS == 1) ?? false)
@@ -550,7 +617,7 @@ internal static partial class Program
                 && hRetire.ERR == 0
                 && hStatusFinal.API?.STS.FirstOrDefault(sl => sl.HFM.FID == 2)?.STS == 0
                 && ctxB.CatchAllCount == 0,
-                $"routes={sumList.Count}, sumLeftTmOk={sumLeftTmOk}, rec={hRec1.API?.HUNT.HFM.FRM.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, immFrmOk={hImmFrmOk}, t55={ticketsBeforeStart}->{ticketsAfterStart}, cole={coleBeforeSkip}->{coleAfterSkip}->{coleAfterRepeat1}->{coleAfterRepeat2}(exp-{expectedColeSkipCost}), repeatOk={repeatLoopOk}, slot1Clr={slot1AfterRepeat?.HFM.FRM.Count}/{slot1AfterNormal?.HFM.FRM.Count}, catchAll={ctxB.CatchAllCount}");
+                $"routes={sumList.Count}, sumLeftTmOk={sumLeftTmOk}, trsPrev={trsTraitPreviewOk}, frm=[{string.Join(",", battleDfs.OrderBy(x => x))}], exclOk={rec1ExcludesHeroAndBattle}, roleSync={roleSyncOk}, rec={hRec1.API?.HUNT.HFM.FRM.Count}, scs={hStartImm.API?.RSLT?.SCS}, pt={hStartImm.API?.RSLT?.PT.Count}, immFrmOk={hImmFrmOk}, t55={ticketsBeforeStart}->{ticketsAfterStart}, cole={coleBeforeSkip}->{coleAfterSkip}->{coleAfterRepeat1}->{coleAfterRepeat2}(exp-{expectedColeSkipCost}), repeatOk={repeatLoopOk}, slot1Clr={slot1AfterRepeat?.HFM.FRM.Count}/{slot1AfterNormal?.HFM.FRM.Count}, catchAll={ctxB.CatchAllCount}");
         }
         finally
         {
