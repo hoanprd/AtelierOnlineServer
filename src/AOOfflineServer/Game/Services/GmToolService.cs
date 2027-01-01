@@ -17,7 +17,7 @@ public sealed record GmMailSendRequest(
     int? ExpireDays,
     List<GmMailAttachmentRequest>? Attachments);
 
-public sealed record GmMailWithdrawRequest(long PlayerId = 0, long PresentId = 0, string? BatchId = null);
+public sealed record GmMailWithdrawRequest(long? PlayerId = null, long? PresentId = null, string? BatchId = null);
 
 public sealed record GmEventUpdateRequest(
     int EventId,
@@ -1035,25 +1035,27 @@ public sealed class GmToolService
             return (true, new { ok = true, removedCount = removed, alreadyClaimedCount = alreadyClaimed });
         }
 
-        if (req.PlayerId <= 0 || req.PresentId <= 0)
+        var playerId = req.PlayerId ?? 0;
+        var presentId = req.PresentId ?? 0;
+        if (playerId <= 0 || presentId <= 0)
             return (false, new { ok = false, error = "Provide either batchId, or both playerId (>0) and presentId (>0)." });
 
-        var targetAcc = _db.GetById(req.PlayerId);
+        var targetAcc = _db.GetById(playerId);
         if (targetAcc is null)
-            return (false, new { ok = false, error = $"Player ID={req.PlayerId} not found." });
+            return (false, new { ok = false, error = $"Player ID={playerId} not found." });
 
         int singleRemoved;
         lock (_store.GetPlayerLock(targetAcc.Id))
         {
             var s = _store.GetOrLoadLocked(targetAcc);
             s.Presents ??= [];
-            singleRemoved = s.Presents.RemoveAll(p => p.ID == req.PresentId);
+            singleRemoved = s.Presents.RemoveAll(p => p.ID == presentId);
             if (singleRemoved > 0) _store.SaveLocked(targetAcc.Id, s);
         }
 
         if (singleRemoved > 0)
         {
-            _db.MarkGmMailWithdrawn(null, req.PlayerId, req.PresentId, nowJst);
+            _db.MarkGmMailWithdrawn(null, playerId, presentId, nowJst);
         }
         return (true, new { ok = true, removedCount = singleRemoved, alreadyClaimedCount = singleRemoved == 0 ? 1 : 0 });
     }
@@ -1105,17 +1107,25 @@ public sealed class GmToolService
 
         var adventSeasons = _store.Config.AdventSeasons
             .OrderBy(a => a.SeasonNo)
-            .Select(a => new
+            .Select(a =>
             {
-                eventId = a.EventId,
-                seasonNo = a.SeasonNo,
-                factorId = a.FactorId,
-                name = a.Name,
-                csvActive = a.Active,
-                effectiveActive = a.EventId == activeAdvent,
-                bossLevels = a.BossLevels,
-                bonusCharaDfs = a.BonusCharaDfs,
-                note = a.Note
+                var (advEn, advJp) = Bilingual($"SRV_EVENT_{a.EventId}_NAME", a.Name);
+                return new
+                {
+                    eventId = a.EventId,
+                    seasonNo = a.SeasonNo,
+                    factorId = a.FactorId,
+                    name = a.Name,
+                    nameEn = advEn,
+                    nameJp = advJp,
+                    active = a.EventId == activeAdvent,
+                    enabled = a.Active,
+                    csvActive = a.Active,
+                    effectiveActive = a.EventId == activeAdvent,
+                    bossLevels = a.BossLevels,
+                    bonusCharaDfs = a.BonusCharaDfs,
+                    note = a.Note
+                };
             })
             .ToList();
 

@@ -1018,6 +1018,82 @@ internal static partial class Program
                 && rerunWarnResp.IsSuccessStatusCode && hasOverlapWarn
                 && ev28WarnResp.IsSuccessStatusCode && hasEv28Warn,
                 $"flags={advFlagsOk}, home={advInHome}/{advStillInHome}, rerunWarn={hasOverlapWarn} (ev={rerunRow.EventId}/{rerunRow.CanonicalEventId}), ev28Warn={hasEv28Warn}");
+
+            // --- 22R: GMTool DTO alignment (GachaBanner DispOrder string, MailWithdraw nullables, AdventSeasons bilingual fields) ---
+            var gachaDocR = JsonDocument.Parse(await http.GetStringAsync($"{baseUrl}/admin/gm/gacha")).RootElement;
+            var b20004 = gachaDocR.GetProperty("banners").EnumerateArray().First(b => b.GetProperty("gachaDf").GetInt32() == 20004);
+            var sellOpts20004 = b20004.GetProperty("sellOptions").EnumerateArray().Select(s => new
+            {
+                sellId = s.GetProperty("sellId").GetInt32(),
+                sellGrpId = s.GetProperty("sellGrpId").GetInt32(),
+                wealthDf = s.GetProperty("wealthDf").GetInt32(),
+                wealthCnt = s.GetProperty("wealthCnt").GetInt32(),
+                lotCount = s.GetProperty("lotCount").GetInt32()
+            }).ToList();
+            var saveBanner20004Resp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/gacha/banner/save", new
+            {
+                isNew = false,
+                categoryNo = b20004.GetProperty("categoryNo").GetInt32(),
+                categoryName = b20004.GetProperty("categoryName").GetString() ?? string.Empty,
+                gachaDf = 20004,
+                categ = b20004.GetProperty("categ").GetInt32(),
+                icon = b20004.GetProperty("icon").GetInt32(),
+                img = b20004.GetProperty("img").GetString() ?? string.Empty,
+                name = b20004.GetProperty("name").GetString() ?? string.Empty,
+                desc = b20004.GetProperty("desc").GetString() ?? string.Empty,
+                bannerImg = b20004.GetProperty("bannerImg").GetString() ?? string.Empty,
+                priceWealthDf = b20004.GetProperty("priceWealthDf").GetInt32(),
+                price1 = b20004.GetProperty("price1").GetInt32(),
+                price10 = b20004.GetProperty("price10").GetInt32(),
+                priceP = b20004.GetProperty("priceP").GetInt32(),
+                sellId = b20004.GetProperty("sellId").GetInt32(),
+                sellGrpId = b20004.GetProperty("sellGrpId").GetInt32(),
+                lotCount = b20004.GetProperty("lotCount").GetInt32(),
+                dispOrder = b20004.GetProperty("dispOrder").GetString() ?? "40",
+                sellOptions = sellOpts20004,
+                tutorialOnly = b20004.GetProperty("tutorialOnly").GetBoolean(),
+                enabled = b20004.GetProperty("enabled").GetBoolean(),
+                guaranteedMinGrade = b20004.GetProperty("guaranteedMinGrade").GetInt32()
+            });
+            var saveBanner20004Doc = JsonDocument.Parse(await saveBanner20004Resp.Content.ReadAsStringAsync()).RootElement;
+            var banner20004Ok = saveBanner20004Resp.IsSuccessStatusCode
+                                && saveBanner20004Doc.GetProperty("ok").GetBoolean()
+                                && saveBanner20004Doc.GetProperty("gachaDf").GetInt32() == 20004;
+            if (banner20004Ok && saveBanner20004Doc.TryGetProperty("backupFile", out var bkpEl) && bkpEl.ValueKind == JsonValueKind.String)
+            {
+                _ = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/backups/restore", new { fileName = bkpEl.GetString() });
+            }
+
+            var wdSendResp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/mail/send", new
+            {
+                targetMode = "single",
+                playerIds = new[] { p1 },
+                title = "DTO Withdraw Test",
+                message = "Testing nullable playerId/presentId",
+                expireDays = 7,
+                attachments = new[] { new { kind = "wealth", df = 1, cnt = 10 } }
+            });
+            var wdSendDoc = JsonDocument.Parse(await wdSendResp.Content.ReadAsStringAsync()).RootElement;
+            var wdBatchId = wdSendDoc.GetProperty("batchId").GetString()!;
+            using var wdNullContent = new StringContent(
+                $"{{\"playerId\":null,\"presentId\":null,\"batchId\":\"{wdBatchId}\"}}",
+                Encoding.UTF8,
+                "application/json");
+            var wdNullResp = await http.PostAsync($"{baseUrl}/admin/gm/mail/withdraw", wdNullContent);
+            var wdNullDoc = JsonDocument.Parse(await wdNullResp.Content.ReadAsStringAsync()).RootElement;
+            var wdNullOk = wdNullResp.IsSuccessStatusCode
+                           && wdNullDoc.GetProperty("ok").GetBoolean()
+                           && wdNullDoc.GetProperty("removedCount").GetInt32() == 1;
+
+            var evDocR = JsonDocument.Parse(await http.GetStringAsync($"{baseUrl}/admin/gm/events")).RootElement;
+            var advListR = evDocR.GetProperty("adventSeasons").EnumerateArray().ToList();
+            var advBilingualOk = advListR.Count > 0 && advListR.All(a =>
+                !string.IsNullOrWhiteSpace(a.GetProperty("nameEn").GetString())
+                && !string.IsNullOrWhiteSpace(a.GetProperty("nameJp").GetString()));
+
+            Check("22R GMTool DTO alignment (Gacha DispOrder string save, MailWithdraw nullables, AdventSeasons bilingual fields)",
+                banner20004Ok && wdNullOk && advBilingualOk,
+                $"banner20004={saveBanner20004Resp.StatusCode}/{banner20004Ok}, wdNull={wdNullResp.StatusCode}/{wdNullOk}, advBilingual={advBilingualOk} (n={advListR.Count})");
         }
         finally
         {

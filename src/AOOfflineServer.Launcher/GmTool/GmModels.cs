@@ -519,7 +519,7 @@ public sealed class GmGachaBanner
     public int SellId { get; set; }
     public int SellGrpId { get; set; }
     public int LotCount { get; set; } = 1;
-    public int DispOrder { get; set; }
+    public string DispOrder { get; set; } = "1";
     public List<GmGachaSellOption> SellOptions { get; set; } = [];
     public bool TutorialOnly { get; set; }
     public bool Enabled { get; set; } = true;
@@ -578,7 +578,7 @@ public sealed class GmGachaBannerSaveRequest
     public int SellId { get; set; }
     public int SellGrpId { get; set; }
     public int LotCount { get; set; } = 1;
-    public int DispOrder { get; set; }
+    public string DispOrder { get; set; } = "1";
     public List<GmGachaSellOption> SellOptions { get; set; } = [];
     public bool TutorialOnly { get; set; }
     public bool Enabled { get; set; } = true;

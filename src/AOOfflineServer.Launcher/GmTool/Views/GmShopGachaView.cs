@@ -941,7 +941,7 @@ public sealed class GmShopGachaView : UserControl
         try
         {
             SetNumSafe(_numGachaDf, b.GachaDf);
-            SetNumSafe(_numDispOrder, b.DispOrder);
+            SetNumSafe(_numDispOrder, int.TryParse(b.DispOrder, out var dispOrd) ? dispOrd : 1);
             _txtGachaName.Text = b.Name;
             _txtGachaDesc.Text = b.Desc;
             SetNumSafe(_numGachaCatNo, b.CategoryNo);
@@ -1118,7 +1118,7 @@ public sealed class GmShopGachaView : UserControl
             SellId = firstSell.SellId,
             SellGrpId = firstSell.SellGrpId,
             LotCount = firstSell.LotCount,
-            DispOrder = (int)_numDispOrder.Value,
+            DispOrder = ((int)_numDispOrder.Value).ToString(System.Globalization.CultureInfo.InvariantCulture),
             SellOptions = _editSellOpts,
             TutorialOnly = _chkTutOnly.Checked,
             Enabled = _chkGachaEnabled.Checked,
