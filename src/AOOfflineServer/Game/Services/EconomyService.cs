@@ -66,9 +66,11 @@ public sealed class EconomyService
         {
             if (r.RewardType == AoRewardType.Wealth && r.RewardDf > 0 && r.RewardCnt > 0)
             {
+                var nextId = Math.Max(++s.NextItemId, (s.Presents.Count > 0 ? s.Presents.Max(p => p.ID) : 0) + 1);
+                s.NextItemId = nextId;
                 s.Presents.Add(new PresentInfoData
                 {
-                    ID = ++s.NextItemId,
+                    ID = nextId,
                     TTL = _store.L("SRV_TTL_LOGIN", "ログインボーナス"),
                     MSG = _store.LF("SRV_MSG_LOGIN_DAY_FMT", "{0}日目のログインボーナスです。", nextDay),
                     ICON = knownWealthDfs.Contains(r.RewardDf) ? r.RewardDf : 0,
@@ -81,9 +83,11 @@ public sealed class EconomyService
             }
             else if (r.RewardType == AoRewardType.Item && r.RewardDf > 0 && r.RewardCnt > 0)
             {
+                var nextId = Math.Max(++s.NextItemId, (s.Presents.Count > 0 ? s.Presents.Max(p => p.ID) : 0) + 1);
+                s.NextItemId = nextId;
                 s.Presents.Add(new PresentInfoData
                 {
-                    ID = ++s.NextItemId,
+                    ID = nextId,
                     TTL = _store.L("SRV_TTL_LOGIN", "ログインボーナス"),
                     MSG = _store.LF("SRV_MSG_LOGIN_DAY_FMT", "{0}日目のログインボーナスです。", nextDay),
                     ICON = 0, // PresentListItem.Init treats ICON != 0 strictly as wealth.json DF; 0 renders default gift box
@@ -127,6 +131,40 @@ public sealed class EconomyService
                         };
                     }).ToList()
             }).ToList();
+
+        // OG LoginBonus.InitNextBonus looks up sheetIdNow + 1 & dayCntNow + 1 on Day 7 when isRepeat == 1;
+        // without the preview sheet, the attendance dialog silently aborts and hangs forever.
+        if (first.IsRepeat && nextDay % 7 == 0 && !sheetInfos.Any(sh => sh.sheetId == first.SheetId + 1))
+        {
+            var templateSheet = sheetInfos.FirstOrDefault(sh => sh.sheetId == first.SheetId) ?? sheetInfos[0];
+            var previewDays = templateSheet.dailyInfos
+                .OrderBy(d => d.dayCnt)
+                .Take(7)
+                .Select((d, idx) => new LoginBonusDailyInfoData
+                {
+                    dayCnt = nextDay + idx + 1,
+                    adv = d.adv,
+                    // ObserveNextpage loads LG_{tomorrow.charaDf:D4}_003.asset; APK ships only 3 and 1002.
+                    charaDf = d.charaDf is 3 or 1002 ? d.charaDf : 3,
+                    rewards = d.rewards.Select(r => new RewardInfoExtData
+                    {
+                        TYPE = r.TYPE,
+                        DF = r.DF,
+                        CNT = r.CNT,
+                        QTY = r.QTY,
+                        TRT = r.TRT,
+                        LV = r.LV,
+                        PRC = r.PRC,
+                        DESC = r.DESC
+                    }).ToList()
+                }).ToList();
+
+            sheetInfos.Add(new LoginBonusSheetInfoData
+            {
+                sheetId = first.SheetId + 1,
+                dailyInfos = previewDays
+            });
+        }
 
         var data = new LoginBonusResponseData
         {

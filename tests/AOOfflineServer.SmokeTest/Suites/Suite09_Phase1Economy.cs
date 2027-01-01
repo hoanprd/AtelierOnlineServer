@@ -657,6 +657,62 @@ internal static partial class Program
                 await appPnt2.StopAsync();
                 SqliteConnection.ClearAllPools();
             }
+
+            // 9C-4: Day 7 repeating LoginBonus emits preview Sheet 2 (dayCnt 8..14, safe charaDf 3/1002),
+            // and the following day wraps cleanly back to Day 1 / Sheet 1 (sheetInfos.Count == 1).
+            {
+                var dbMut7 = new PlayerDatabase(pntFixDb);
+                var st7 = JsonSerializer.Deserialize<PlayerGameState>(dbMut7.GetStateJson(pntPlayerId))!;
+                st7.LoginBonus = new LoginBonusProgressState { LastClaimedJstDate = "2020-01-01", CurrentSheetId = 1, CurrentDayCnt = 6 };
+                st7.Presents = [];
+                dbMut7.SaveStateJson(pntPlayerId, JsonSerializer.Serialize(st7));
+            }
+            var (appLb7, ctxLb7, baseUrlLb7, _) = await StartTestServerAsync(pntFixDb, repoConfigDir, deleteExisting: false);
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var sesLb7 = new SessionData { ID = (int)pntPlayerId, CNT = 2, CV = 31503 };
+                var homeDay7 = await PostAoAsync<HomeEnterResponse>(http, baseUrlLb7, "/aoserver/nat/api/home/Enter", sesLb7);
+                var lb7 = homeDay7.API?.LOGIN_BONUS?.loginBonusList?.FirstOrDefault();
+                var sh1 = lb7?.sheetInfos?.ElementAtOrDefault(0);
+                var sh2 = lb7?.sheetInfos?.ElementAtOrDefault(1);
+                var day8 = sh2?.dailyInfos?.FirstOrDefault();
+                var day7Pnt = homeDay7.PNT?.LIST?.FirstOrDefault(p => p.TTL == "ログインボーナス");
+
+                var day7Ok = homeDay7.ERR == 0
+                    && lb7 is { dayCntNow: 7, sheetIdNow: 1, isRepeat: 1 }
+                    && day7Pnt is { CHR: null, ITEM: null, WTH: [{ DF: 19, CNT: 1 }], ICON: 19 }
+                    && lb7.sheetInfos?.Count == 2
+                    && sh1 is { sheetId: 1 } && sh1.dailyInfos.Select(d => d.dayCnt).SequenceEqual(Enumerable.Range(1, 7))
+                    && sh2 is { sheetId: 2 } && sh2.dailyInfos.Select(d => d.dayCnt).SequenceEqual(Enumerable.Range(8, 7))
+                    && sh2.dailyInfos.All(d => d.charaDf is 3 or 1002 && d.rewards.Count > 0)
+                    && day8 is { dayCnt: 8 } && day8.rewards.Any(r => r.TYPE == (int)AoRewardType.Wealth && r.DF == 1 && r.CNT == 300);
+
+                // Simulate next JST day after Day 7 -> must wrap to Day 1 / Sheet 1 with single sheet
+                var stWrap = JsonSerializer.Deserialize<PlayerGameState>(ctxLb7.Db.GetStateJson(pntPlayerId))!;
+                stWrap.LoginBonus = new LoginBonusProgressState { LastClaimedJstDate = "2020-01-01", CurrentSheetId = 1, CurrentDayCnt = 7 };
+                stWrap.Presents = [];
+                ctxLb7.Db.SaveStateJson(pntPlayerId, JsonSerializer.Serialize(stWrap));
+                ctxLb7.StateSvc.EvictPlayerState(pntPlayerId);
+
+                var homeWrap = await PostAoAsync<HomeEnterResponse>(http, baseUrlLb7, "/aoserver/nat/api/home/Enter", sesLb7);
+                var lbWrap = homeWrap.API?.LOGIN_BONUS?.loginBonusList?.FirstOrDefault();
+                var day1Pnt = homeWrap.PNT?.LIST?.FirstOrDefault(p => p.TTL == "ログインボーナス");
+                var wrapOk = homeWrap.ERR == 0
+                    && lbWrap is { dayCntNow: 1, sheetIdNow: 1, isRepeat: 1 }
+                    && lbWrap.sheetInfos?.Count == 1
+                    && day1Pnt is { CHR: null, ITEM: null, WTH: [{ DF: 1, CNT: 300 }], ICON: 1 }
+                    && ctxLb7.CatchAllCount == 0;
+
+                Check("9C-4 LoginBonus Day 7 emits preview Sheet 2 (dayCnt 8..14, safe charaDf) & wraps to Day 1 Sheet 1 next day",
+                    day7Ok && wrapOk,
+                    $"d7=(now={lb7?.dayCntNow},sh={lb7?.sheetInfos?.Count},s2={sh2?.sheetId},d8={day8?.dayCnt},pnt={day7Pnt?.WTH?[0].DF}x{day7Pnt?.WTH?[0].CNT}), wrap=(now={lbWrap?.dayCntNow},sh={lbWrap?.sheetInfos?.Count},pnt={day1Pnt?.WTH?[0].DF}x{day1Pnt?.WTH?[0].CNT})");
+            }
+            finally
+            {
+                await appLb7.StopAsync();
+                SqliteConnection.ClearAllPools();
+            }
         }
         finally
         {
