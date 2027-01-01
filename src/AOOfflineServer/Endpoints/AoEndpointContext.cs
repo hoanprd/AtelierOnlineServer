@@ -2,6 +2,7 @@ using AOOfflineServer.Assets;
 using AOOfflineServer.Config;
 using AOOfflineServer.Core.Paths;
 using AOOfflineServer.Game;
+using AOOfflineServer.Game.Services;
 using AOOfflineServer.Protocol;
 using AOOfflineServer.Core.Storage;
 using MessagePack;
@@ -11,7 +12,12 @@ namespace AOOfflineServer.Endpoints;
 
 public sealed class AoEndpointContext
 {
+    public const string HttpItemPlayerId = "ao.playerId";
+    public const string HttpItemPlayerName = "ao.playerName";
+    public const string HttpItemIsCatchAll = "ao.isCatchAll";
+
     private int _catchAllCount;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
 
     public AoEndpointContext(
         PlayerDatabase db,
@@ -22,7 +28,12 @@ public sealed class AoEndpointContext
         bool skipForceTutorial,
         GameConfigStore configStore,
         bool verboseLogging = true,
-        LocalizationStore? localizationStore = null)
+        LocalizationStore? localizationStore = null,
+        GmPresenceService? gmPresence = null,
+        GmIconPackService? gmIcons = null,
+        CsvBackupService? csvBackups = null,
+        GmToolService? gmTool = null,
+        IHttpContextAccessor? httpContextAccessor = null)
     {
         Db = db;
         StateSvc = stateSvc;
@@ -33,6 +44,11 @@ public sealed class AoEndpointContext
         VerboseLogging = verboseLogging;
         ConfigStore = configStore ?? throw new ArgumentNullException(nameof(configStore));
         Localization = localizationStore ?? new LocalizationStore(AoPathResolver.ResolveRepoOrEnvPath(null, "AO_LOCALIZATION_DIR", "localization"), "jp");
+        GmPresence = gmPresence ?? new GmPresenceService();
+        GmIcons = gmIcons ?? new GmIconPackService(ConfigStore.ConfigDir, AoPathResolver.FindRepoRoot());
+        CsvBackups = csvBackups ?? new CsvBackupService(ConfigStore);
+        GmTool = gmTool ?? new GmToolService(Db, StateSvc.Store, StateSvc.Master, Localization, AssetStore, StateSvc.Event, StateSvc.AlchemyAndShop, GmPresence, GmIcons, CsvBackups, ClientVersion);
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public PlayerDatabase Db { get; }
@@ -41,12 +57,33 @@ public sealed class AoEndpointContext
     public FileExtensionContentTypeProvider ContentTypeProvider { get; }
     public GameConfigStore ConfigStore { get; }
     public LocalizationStore Localization { get; }
+    public GmPresenceService GmPresence { get; }
+    public GmIconPackService GmIcons { get; }
+    public CsvBackupService CsvBackups { get; }
+    public GmToolService GmTool { get; }
     public int ClientVersion { get; }
     public bool SkipForceTutorial { get; }
     public bool VerboseLogging { get; }
     public int CatchAllCount => Volatile.Read(ref _catchAllCount);
 
-    public void IncrementCatchAll() => Interlocked.Increment(ref _catchAllCount);
+    public static bool IsLoopbackRequest(HttpContext httpCtx)
+    {
+        var remoteIp = httpCtx.Connection.RemoteIpAddress;
+        // Allow null only in ASP.NET TestServer / in-memory unit harnesses; reject any real non-loopback IP.
+        return remoteIp is null || System.Net.IPAddress.IsLoopback(remoteIp);
+    }
+
+    public static IResult LoopbackForbidden() =>
+        Results.Json(
+            new { ok = false, error = "Admin/GM endpoints are restricted to loopback (127.0.0.1 / ::1) only." },
+            statusCode: StatusCodes.Status403Forbidden);
+
+    public void IncrementCatchAll()
+    {
+        Interlocked.Increment(ref _catchAllCount);
+        var hc = _httpContextAccessor?.HttpContext;
+        if (hc is not null) hc.Items[HttpItemIsCatchAll] = true;
+    }
 
     public void Log(string message)
     {
@@ -161,25 +198,36 @@ public sealed class AoEndpointContext
 
     public PlayerAccount ResolveAccount(byte[]? sesBytes, long preferredUserId = 0, string? guid = null)
     {
+        PlayerAccount acc;
         if (preferredUserId > 0)
         {
             var byId = Db.GetById(preferredUserId);
-            if (byId is not null) return byId;
+            if (byId is not null) { acc = byId; goto Stamp; }
         }
 
         var ses = TryDeserializeSession(sesBytes);
         if (ses is not null && ses.ID > 0)
         {
             var bySes = Db.GetById(ses.ID);
-            if (bySes is not null) return bySes;
+            if (bySes is not null) { acc = bySes; goto Stamp; }
         }
 
         if (!string.IsNullOrWhiteSpace(guid))
         {
-            return Db.GetOrCreateByGuid(guid);
+            acc = Db.GetOrCreateByGuid(guid);
+            goto Stamp;
         }
 
-        return Db.GetByIdOrFirst(0) ?? Db.GetOrCreateByGuid(null);
+        acc = Db.GetByIdOrFirst(0) ?? Db.GetOrCreateByGuid(null);
+
+    Stamp:
+        var hc = _httpContextAccessor?.HttpContext;
+        if (hc is not null)
+        {
+            hc.Items[HttpItemPlayerId] = acc.Id;
+            hc.Items[HttpItemPlayerName] = acc.Name;
+        }
+        return acc;
     }
 
     public static void MapMultiPost(WebApplication app, IEnumerable<string> routes, Delegate handler)

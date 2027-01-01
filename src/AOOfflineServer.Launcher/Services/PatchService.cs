@@ -45,6 +45,7 @@ public sealed class PatchService
         "client/",
         "tools/",
         "config/compiled/",
+        "config/backups/",
         "_patch_staging/"
     ];
 
@@ -65,6 +66,7 @@ public sealed class PatchService
         "config/table/",
         "config/banners/",
         "config/master_override/",
+        "config/gm/",
         "localization/compiled/bundles/en/",
         "localization/compiled/banners/en/",
         "custombundles/",

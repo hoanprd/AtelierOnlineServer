@@ -27,5 +27,6 @@ public interface IMasterDataRepository
     SkillMasterLookup GetSkillMasterLookup();
     (Dictionary<int, (int SkillLv, int Rarity, int Category, bool IsEquipValid)> ById, int[] EquipValidIds) GetTraitMetaLookup();
     int ResolveTraitId(int family, int lv);
+    bool IsValidTraitForItem(int traitId, int itemCateg, int itemDf = 0);
     (HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind, Dictionary<int, EnemyMasterData> ByDf) GetEnemyLookup();
 }

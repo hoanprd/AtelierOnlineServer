@@ -435,20 +435,39 @@ public sealed class EquipmentService
         return true;
     }
 
+    private static HashSet<long> CollectEquipModelIds(EquipDataModel? model)
+    {
+        var ids = new HashSet<long>();
+        if (model is null) return ids;
+        if (model.HD > 0) ids.Add(model.HD);
+        if (model.WR > 0) ids.Add(model.WR);
+        if (model.WL > 0) ids.Add(model.WL);
+        if (model.BD > 0) ids.Add(model.BD);
+        foreach (var a in model.AC ?? [])
+        {
+            if (a.ID > 0) ids.Add(a.ID);
+        }
+        return ids;
+    }
+
     internal EquipDataModel SanitizeEquipModelLocked(
         PlayerGameState s,
         PartyMemberData mmb,
         EquipDataModel? candidate,
         EquipDataModel? fallback,
-        bool isVisual)
+        bool isVisual,
+        HashSet<long>? alreadyEquippedIds = null,
+        bool allowAlreadyOwnedLimitFlood = false)
     {
         var byId = BuildItemLookupLocked(s);
 
         bool IsValidForSlot(long id, int expectedCateg)
         {
             if (id <= 0 || !byId.TryGetValue(id, out var it)) return false;
+            var allowFlood = (alreadyEquippedIds?.Contains(id) == true)
+                || (allowAlreadyOwnedLimitFlood && (isVisual || it.EC == mmb.DF));
             return it.CATEG == expectedCateg
-                && CanCharacterEquip(mmb, it)
+                && CanCharacterEquip(mmb, it, allowAlreadyEquippedLimitFlood: allowFlood)
                 && (isVisual || it.EC == 0 || it.EC == mmb.DF);
         }
 
@@ -505,12 +524,14 @@ public sealed class EquipmentService
                     var rawModel = ConvertSlotToModel(req.EQU);
                     if (isVisual)
                     {
-                        mmb.CD_EQU = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.CD_EQU, isVisual: true);
+                        var existingVisualIds = CollectEquipModelIds(mmb.CD_EQU);
+                        mmb.CD_EQU = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.CD_EQU, isVisual: true, alreadyEquippedIds: existingVisualIds);
                         mmb.CD_V = [.. req.CD_V!];
                     }
                     else
                     {
-                        var model = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.EQU, isVisual: false);
+                        var existingMainIds = CollectEquipModelIds(mmb.EQU);
+                        var model = SanitizeEquipModelLocked(s, mmb, rawModel, mmb.EQU, isVisual: false, alreadyEquippedIds: existingMainIds);
                         mmb.EQU = model;
                         var mainIds = new HashSet<long> { model.HD, model.WR, model.WL, model.BD };
                         foreach (var a in model.AC ?? []) mainIds.Add(a.ID);
@@ -565,12 +586,16 @@ public sealed class EquipmentService
                     foreach (var a in mmb.EQU.AC ?? []) if (a.ID > 0) mainIds.Add(a.ID);
                 }
 
+                var existingSubIds = s.SubEquips.TryGetValue(charaDf, out var curSubs)
+                    ? curSubs.Where(x => x.ID > 0).Select(x => x.ID).ToHashSet()
+                    : [];
+
                 var validOwnIds = (s.Inventory.EQU ?? [])
                     .Concat(s.Inventory.RCK ?? [])
                     .Concat(s.Inventory.CON ?? [])
                     .Where(it => PlayerStateStore.IsEquipCategory(it.CATEG)
                         && (it.EC == 0 || it.EC == charaDf)
-                        && (mmb is null || CanCharacterEquip(mmb, it)))
+                        && (mmb is null || CanCharacterEquip(mmb, it, allowAlreadyEquippedLimitFlood: existingSubIds.Contains(it.ID))))
                     .Select(it => it.ID)
                     .ToHashSet();
 
@@ -661,10 +686,10 @@ public sealed class EquipmentService
         && _master.GetItemMasterLookup().ByDf.TryGetValue(item.DF, out var m)
         && IsTwoHandWeaponKind(m.WpnKind);
 
-    internal bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem)
+    internal bool CanCharacterEquip(PartyMemberData mmb, InventoryInfoData invItem, bool allowAlreadyEquippedLimitFlood = false)
     {
         if (!PlayerStateStore.IsEquipCategory(invItem.CATEG)) return false;
-        if (invItem.QTYLM > _store.Config.Global.DefaultQualityLimit && mmb.LV < _store.Config.Global.LimitFloodMinEquipCharaLv)
+        if (!allowAlreadyEquippedLimitFlood && invItem.QTYLM > _store.Config.Global.DefaultQualityLimit && mmb.LV < _store.Config.Global.LimitFloodMinEquipCharaLv)
         {
             return false;
         }
@@ -803,6 +828,34 @@ public sealed class EquipmentService
         }
     }
 
+    private static bool HasQualityLimitMismatchLocked(PlayerGameState loaded, GameConfigSnapshot snap)
+    {
+        var defaultLimit = Math.Max(1, snap.Global.DefaultQualityLimit);
+        var maxLimit = Math.Max(defaultLimit, snap.Global.LimitFloodTargetQualityLimit);
+        foreach (var it in (loaded.Inventory.CON ?? [])
+            .Concat(loaded.Inventory.RCK ?? [])
+            .Concat(loaded.Inventory.EQU ?? [])
+            .Concat(loaded.Inventory.CD_EQU ?? []))
+        {
+            if (PlayerStateStore.IsEquipCategory(it.CATEG))
+            {
+                if (it.QTY > defaultLimit)
+                {
+                    var expectedQty = Math.Min(it.QTY, maxLimit);
+                    var expectedLimit = Math.Max(it.QTYLM, maxLimit);
+                    var (lvCap, lvBrk, _) = EnhanceService.ResolveEquipQualityTier(expectedQty, expectedLimit, snap);
+                    if (it.QTY != expectedQty || it.QTYLM < maxLimit || (it.STT?.LVCAP ?? 0) < lvCap || (it.STT?.LVBRK ?? 0) < lvBrk)
+                        return true;
+                }
+            }
+            else if (it.QTY > defaultLimit || it.QTYLM > defaultLimit)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal bool ReconcileOnLoadLocked(PlayerAccount acc, PlayerGameState loaded)
     {
         var snap = _store.Config;
@@ -821,16 +874,53 @@ public sealed class EquipmentService
 
         var missingRole = (loaded.Party.MMB ?? []).Any(m => m.ROLE is null);
         var equipOrExpPatched = invNewPatched;
+
+        // Must run BEFORE SanitizeEquipModelLocked so legacy limit-flood items (e.g. ID=1619) heal cleanly first.
+        if (!loaded.AppliedMigrations.Contains("equip_qtylm_sync_v1") || HasQualityLimitMismatchLocked(loaded, snap))
+        {
+            var defaultLimit = Math.Max(1, snap.Global.DefaultQualityLimit);
+            var maxLimit = Math.Max(defaultLimit, snap.Global.LimitFloodTargetQualityLimit);
+            foreach (var it in (loaded.Inventory.CON ?? [])
+                .Concat(loaded.Inventory.RCK ?? [])
+                .Concat(loaded.Inventory.EQU ?? [])
+                .Concat(loaded.Inventory.CD_EQU ?? []))
+            {
+                if (PlayerStateStore.IsEquipCategory(it.CATEG))
+                {
+                    if (it.QTY > defaultLimit)
+                    {
+                        it.QTY = Math.Min(it.QTY, maxLimit);
+                        it.QTYLM = Math.Max(it.QTYLM, maxLimit);
+                        it.QTEXP = Math.Max(it.QTEXP, EnhanceService.ComputeQualityExp(it.QTY, snap));
+                        it.STT ??= new InventoryStatusData { LV = 1 };
+                        it.STT.LV = Math.Max(1, it.STT.LV);
+                        var (lvCap, lvBrk, _) = EnhanceService.ResolveEquipQualityTier(it.QTY, it.QTYLM, snap);
+                        it.STT.LVCAP = Math.Max(it.STT.LVCAP, lvCap);
+                        it.STT.LVBRK = Math.Max(it.STT.LVBRK, lvBrk);
+                    }
+                }
+                else if (it.QTY > defaultLimit || it.QTYLM > defaultLimit)
+                {
+                    it.QTY = Math.Min(it.QTY, defaultLimit);
+                    it.QTYLM = defaultLimit;
+                    it.QTEXP = EnhanceService.ComputeQualityExp(it.QTY, snap);
+                }
+            }
+            loaded.AppliedMigrations.Add("equip_qtylm_sync_v1");
+            equipOrExpPatched = true;
+        }
+
         var byId = BuildItemLookupLocked(loaded);
         foreach (var mmb in loaded.Party.MMB ?? [])
         {
-            var cleanEqu = SanitizeEquipModelLocked(loaded, mmb, mmb.EQU, null, isVisual: false);
+            // Choice A: preserve already-equipped limit-flood items (e.g. ID=1619) on characters < Lv 50.
+            var cleanEqu = SanitizeEquipModelLocked(loaded, mmb, mmb.EQU, null, isVisual: false, allowAlreadyOwnedLimitFlood: true);
             if (!EquipModelsEqual(mmb.EQU, cleanEqu))
             {
                 mmb.EQU = cleanEqu;
                 equipOrExpPatched = true;
             }
-            var cleanCd = SanitizeEquipModelLocked(loaded, mmb, mmb.CD_EQU, null, isVisual: true);
+            var cleanCd = SanitizeEquipModelLocked(loaded, mmb, mmb.CD_EQU, null, isVisual: true, allowAlreadyOwnedLimitFlood: true);
             if (!EquipModelsEqual(mmb.CD_EQU, cleanCd))
             {
                 mmb.CD_EQU = cleanCd;
@@ -842,7 +932,7 @@ public sealed class EquipmentService
                 subs.RemoveAll(sub => sub.ID <= 0 || !byId.TryGetValue(sub.ID, out var it)
                     || !PlayerStateStore.IsEquipCategory(it.CATEG)
                     || (it.EC != 0 && it.EC != mmb.DF)
-                    || !CanCharacterEquip(mmb, it));
+                    || !CanCharacterEquip(mmb, it, allowAlreadyEquippedLimitFlood: it.EC == mmb.DF));
                 if (subs.Count != origCount) equipOrExpPatched = true;
             }
             if (StarterStateBuilder.SyncLevelFromExp(mmb, snap))

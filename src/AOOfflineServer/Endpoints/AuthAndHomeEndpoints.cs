@@ -598,7 +598,7 @@ public static class AuthAndHomeEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
             var ids = parsed?.LIST?.Select(x => x.ID).ToArray() ?? [];
             var (res, pnt, invAdd, wth, _, alc) = stateSvc.ReceivePresents(account, ids);
-            ctx.Log($"    [RESP] PresentReceive -> received={res.PRD.Count}, remaining={pnt.CNT}");
+            ctx.Log($"    [RESP] PresentReceive -> failed={res.PRD.Count}, remaining={pnt.CNT}");
             return AoEndpointContext.MsgPackResult(new PresentReceiveResponse
             {
                 ERR = 0,

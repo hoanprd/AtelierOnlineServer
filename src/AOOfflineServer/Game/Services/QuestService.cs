@@ -1034,8 +1034,17 @@ public sealed class QuestService
             var added = new List<InventoryInfoData>();
 
             var toReceive = s.Presents.Where(p => targetSet.Contains(p.ID)).ToList();
+            var rckMax = _store.GetEffectiveRucksackSize(s);
+            var rckCur = s.Inventory.RCK?.Count ?? 0;
             foreach (var p in toReceive)
             {
+                var needSlots = (p.ITEM ?? []).Sum(it => Math.Max(1, it.CNT));
+                if (needSlots > 0 && rckCur + needSlots > rckMax)
+                {
+                    // OG native PresentManager.REASON_OVER_LIMIT = 113 (keep present untouched; ERR=0, POP=null).
+                    prd.Add(new PresentReceiveItemResultData { ID = p.ID, REASON = 113 });
+                    continue;
+                }
                 foreach (var it in p.ITEM ?? [])
                 {
                     var cnt = Math.Max(1, it.CNT);
@@ -1048,6 +1057,7 @@ public sealed class QuestService
                         added.Add(created);
                     }
                 }
+                rckCur += needSlots;
                 foreach (var w in p.WTH ?? [])
                 {
                     PlayerStateStore.AddWealthLocked(s, w.DF, w.CNT);

@@ -1,6 +1,7 @@
 using AOOfflineServer.Core.Storage;
 using System.Diagnostics;
 using AOOfflineServer.Launcher.Controls;
+using AOOfflineServer.Launcher.GmTool;
 using AOOfflineServer.Launcher.Models;
 using AOOfflineServer.Launcher.Services;
 using AOOfflineServer.Launcher.Theme;
@@ -31,6 +32,10 @@ public sealed partial class MainForm : Form
     private readonly ThemeAssets _theme = new();
     private readonly string? _postUpdateVersion;
     private readonly string? _captureUiDir;
+    private readonly bool _openGmToolOnStart;
+    private readonly string? _captureGmUiDir;
+    private readonly int? _gmPortOverride;
+    private GmToolForm? _gmToolForm;
     private readonly SemaphoreSlim _opLock = new(1, 1);
     private readonly SemaphoreSlim _scanLock = new(1, 1);
     private readonly CancellationTokenSource _closingCts = new();
@@ -117,10 +122,13 @@ public sealed partial class MainForm : Form
 
     private int S(int px) => LogicalToDeviceUnits(px);
 
-    public MainForm(string? postUpdateVersion = null, string? captureUiDir = null)
+    public MainForm(string? postUpdateVersion = null, string? captureUiDir = null, bool openGmToolOnStart = false, string? captureGmUiDir = null, int? gmPortOverride = null)
     {
         _postUpdateVersion = postUpdateVersion;
         _captureUiDir = captureUiDir;
+        _openGmToolOnStart = openGmToolOnStart;
+        _captureGmUiDir = captureGmUiDir;
+        _gmPortOverride = gmPortOverride;
         _appRoot = LauncherSettings.FindRepoRoot();
         _emu = new UniversalEmulatorService(_appRoot);
         _settings = LauncherSettings.Load(_appRoot);
@@ -169,6 +177,12 @@ public sealed partial class MainForm : Form
             Show();
             BringToFront();
             Activate();
+        }
+        else if (m.Msg == (int)Program.WmOpenGmTool)
+        {
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            OpenGmToolForm();
         }
         base.WndProc(ref m);
     }
@@ -222,6 +236,33 @@ public sealed partial class MainForm : Form
             _shutdownCompleted = true;
             Close();
             return;
+        }
+
+        // Automated GM Console capture mode (captures Launcher header + all 6 GM views + Picker dialog)
+        if (!string.IsNullOrWhiteSpace(_captureGmUiDir))
+        {
+            try
+            {
+                await Task.Delay(500);
+                await RunCaptureGmUiShowcaseAsync(_captureGmUiDir, _gmPortOverride);
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    Directory.CreateDirectory(_captureGmUiDir);
+                    File.WriteAllText(Path.Combine(_captureGmUiDir, "_capture_gm_error.txt"), ex.ToString());
+                }
+                catch (Exception innerEx) { System.Diagnostics.Debug.WriteLine("[MainForm] " + innerEx.Message); }
+            }
+            _shutdownCompleted = true;
+            Close();
+            return;
+        }
+
+        if (_openGmToolOnStart)
+        {
+            OpenGmToolForm();
         }
 
         // Mandatory onboarding when no accounts exist yet
@@ -467,6 +508,9 @@ public sealed partial class MainForm : Form
             case HeroHotspot.VersionTag:
                 OpenDrawerTab("updates");
                 break;
+            case HeroHotspot.GmToolLink:
+                OpenGmToolForm();
+                break;
             case HeroHotspot.LogsLink:
                 OpenDrawerTab("logs");
                 break;
@@ -517,6 +561,11 @@ public sealed partial class MainForm : Form
             _closingCts.Cancel();
         _uiTimer.Stop();
 
+        if (_gmToolForm is not null && !_gmToolForm.IsDisposed)
+        {
+            try { _gmToolForm.Close(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[MainForm.CloseGm] " + ex.Message); }
+        }
+
         bool needsAsyncCleanup = !_shutdownCompleted
             && (_serverProcess?.IsRunning == true
                 || _fridaProcess?.IsRunning == true
@@ -549,6 +598,11 @@ public sealed partial class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        if (_gmToolForm is not null)
+        {
+            try { _gmToolForm.Dispose(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[MainForm.DisposeGm] " + ex.Message); }
+            _gmToolForm = null;
+        }
         _closingCts.Dispose();
         _uiTimer.Dispose();
         _theme.Dispose();

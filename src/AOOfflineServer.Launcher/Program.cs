@@ -11,6 +11,7 @@ internal static class Program
     private const string SingleInstanceMutexName = @"Local\AOOfflineServer_Launcher_SingleInstance";
 
     internal static readonly uint WmShowMe = RegisterWindowMessage("WM_AOOFFLINESERVER_LAUNCHER_SHOWME");
+    internal static readonly uint WmOpenGmTool = RegisterWindowMessage("WM_AOOFFLINESERVER_LAUNCHER_OPEN_GMTOOL");
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint RegisterWindowMessage(string lpString);
@@ -49,8 +50,13 @@ internal static class Program
     private static void Main(string[] args)
     {
         bool waitRestart = args.Any(a => string.Equals(a, "--wait-restart", StringComparison.OrdinalIgnoreCase));
+        bool openGmTool = args.Any(a => string.Equals(a, "--gm-tool", StringComparison.OrdinalIgnoreCase));
         var postUpdateVersion = GetArgValue(args, "--post-update");
         var captureUiDir = GetArgValue(args, "--capture-ui");
+        var captureGmUiDir = GetArgValue(args, "--capture-gm-ui");
+        int? gmPortOverride = int.TryParse(GetArgValue(args, "--gm-port"), out var parsedGmPort) && parsedGmPort is > 0 and <= 65535
+            ? parsedGmPort
+            : null;
         var headlessOnlineUrl = GetArgValue(args, "--online-update-headless");
         var headlessPatchZip = GetArgValue(args, "--apply-patch-headless");
         var headlessResultJson = GetArgValue(args, "--result-json");
@@ -73,7 +79,8 @@ internal static class Program
 
         if (!createdNew || mutex is null)
         {
-            if (!isHeadless) ActivateExistingInstance();
+            if (!isHeadless && string.IsNullOrWhiteSpace(captureGmUiDir))
+                ActivateExistingInstance(openGmTool);
             return;
         }
 
@@ -96,7 +103,7 @@ internal static class Program
             else
             {
                 ApplicationConfiguration.Initialize();
-                Application.Run(new MainForm(postUpdateVersion, captureUiDir));
+                Application.Run(new MainForm(postUpdateVersion, captureUiDir, openGmTool, captureGmUiDir, gmPortOverride));
             }
         }
         finally
@@ -194,11 +201,11 @@ internal static class Program
         Environment.ExitCode = result.Ok ? 0 : 1;
     }
 
-    private static void ActivateExistingInstance()
+    private static void ActivateExistingInstance(bool openGmTool = false)
     {
         try
         {
-            PostMessage((IntPtr)HwndBroadcast, WmShowMe, IntPtr.Zero, IntPtr.Zero);
+            PostMessage((IntPtr)HwndBroadcast, openGmTool ? WmOpenGmTool : WmShowMe, IntPtr.Zero, IntPtr.Zero);
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("[Program] " + ex.Message); }
 

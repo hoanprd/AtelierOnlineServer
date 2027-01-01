@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using AOOfflineServer.Core.Storage;
 using AOOfflineServer.Launcher.Controls;
+using AOOfflineServer.Launcher.GmTool;
 using AOOfflineServer.Launcher.Models;
 using AOOfflineServer.Launcher.Services;
 using AOOfflineServer.Launcher.Theme;
@@ -272,6 +273,81 @@ public sealed partial class MainForm
         _hero.State.ForceActive = false;
         File.WriteAllText(Path.Combine(outDir, "_anim_perf.txt"), heroPerf + Environment.NewLine + _hero.GetLastAnimPerfSummary());
         TopMost = false;
+    }
+
+    private GmToolForm EnsureGmToolForm(int? portOverride = null)
+    {
+        if (_gmToolForm is null || _gmToolForm.IsDisposed)
+        {
+            var ctx = new GmHostContext(
+                _appRoot,
+                () => portOverride ?? (_runningServerPort > 0 ? _runningServerPort : (int)_numServerPort.Value),
+                () => _serverProcess?.IsRunning == true,
+                () => StartServerCoreAsync(portOverride ?? (int)_numServerPort.Value),
+                async () =>
+                {
+                    await StopServerCoreAsync();
+                    return await StartServerCoreAsync(portOverride ?? (int)_numServerPort.Value);
+                },
+                () => _mumuAdb.ReloadServerConfigAsync(portOverride ?? (int)_numServerPort.Value),
+                BackupDatabase,
+                () => SafeUi(() => RefreshAccountsUi(silent: false)),
+                () => Loc.GameLanguage);
+            _gmToolForm = new GmToolForm(ctx, _theme.PuniMascot);
+            _gmToolForm.FormClosed += (_, _) => _gmToolForm = null;
+        }
+        return _gmToolForm;
+    }
+
+    private void OpenGmToolForm()
+    {
+        var form = EnsureGmToolForm(_gmPortOverride);
+        if (!form.Visible)
+        {
+            form.Show(this);
+        }
+        else if (form.WindowState == FormWindowState.Minimized)
+        {
+            form.WindowState = FormWindowState.Normal;
+        }
+        form.BringToFront();
+        form.Activate();
+        form.NotifyHostStateChanged();
+    }
+
+    private async Task RunCaptureGmUiShowcaseAsync(string outDir, int? gmPortOverride)
+    {
+        Directory.CreateDirectory(outDir);
+        TopMost = true;
+        Activate();
+        BringToFront();
+        _hero.State.ForceActive = true;
+        _hero.State.BundlesReady = true;
+        _hero.State.StatusText = "Ready  •  GM Console Capture  •  Game: EN";
+        _hero.State.StatusDotColor = AtelierPalette.EmeraldBright;
+        _hero.Invalidate();
+        await Task.Delay(450);
+
+        Invalidate(true);
+        Update();
+        using (var bmp = new Bitmap(ClientSize.Width, ClientSize.Height))
+        {
+            using (var g = Graphics.FromImage(bmp))
+                g.CopyFromScreen(PointToScreen(Point.Empty), Point.Empty, ClientSize);
+            bmp.Save(Path.Combine(outDir, "launcher_with_gm_link.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        _hero.State.ForceActive = false;
+        TopMost = false;
+
+        var gm = EnsureGmToolForm(gmPortOverride);
+        gm.Show(this);
+        gm.BringToFront();
+        gm.Activate();
+        await Task.Delay(600);
+        await gm.CaptureAllViewsAsync(outDir);
+        gm.Close();
+        gm.Dispose();
+        _gmToolForm = null;
     }
 
     private void OpenPathInShell(string path, bool createDir = false)

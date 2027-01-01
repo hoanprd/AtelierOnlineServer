@@ -194,21 +194,27 @@ public sealed class PlayerStateStore
         return 1;
     }
 
+    internal const int MaxWealthAmount = 999_999_999;
+
     internal InventoryInfoData CreateInventoryItem(long id, int df, int categ, int qty = 50, int plc = 2, int ec = 0, int qtExp = -1, int trt = 0)
     {
         var snap = Config;
         var g = snap.Global;
-        var qtyLimit = g.DefaultQualityLimit;
-        var tier = EnhanceService.ResolveEquipQualityTier(qty, qtyLimit, snap);
+        var isEquip = IsEquipCategory(categ);
+        var defaultLimit = Math.Max(1, g.DefaultQualityLimit);
+        var maxLimit = Math.Max(defaultLimit, g.LimitFloodTargetQualityLimit);
+        var safeQty = isEquip ? Math.Clamp(qty, 1, maxLimit) : Math.Clamp(qty, 1, defaultLimit);
+        var qtyLimit = isEquip && safeQty > defaultLimit ? maxLimit : defaultLimit;
+        var tier = EnhanceService.ResolveEquipQualityTier(safeQty, qtyLimit, snap);
         return new()
         {
             ID = id,
             DF = df,
             CATEG = categ,
-            QTY = qty,
+            QTY = safeQty,
             QTYLM = qtyLimit,
-            QUA = ResolveFairyToolMaxUses(df, qty, snap),
-            STT = IsEquipCategory(categ)
+            QUA = ResolveFairyToolMaxUses(df, safeQty, snap),
+            STT = isEquip
                 ? new InventoryStatusData { LV = 1, LVCAP = tier.LvCap, LVBRK = tier.LvBrk, EXP = 0 }
                 : new InventoryStatusData { LV = 0, LVCAP = 0, LVBRK = 0, EXP = 0 },
             TRT = trt,
@@ -216,7 +222,7 @@ public sealed class PlayerStateStore
             EC = ec,
             PLC = plc,
             NEW = 0,
-            QTEXP = qtExp >= 0 ? qtExp : EnhanceService.ComputeQualityExp(qty, snap)
+            QTEXP = qtExp >= 0 ? qtExp : EnhanceService.ComputeQualityExp(safeQty, snap)
         };
     }
 
@@ -323,6 +329,7 @@ public sealed class PlayerStateStore
         starter.AppliedMigrations.Add("enhance_qtexp_lvcap_v1");
         starter.AppliedMigrations.Add("alchemy_exn_v1");
         starter.AppliedMigrations.Add("chara_lvcap_sync_v1");
+        starter.AppliedMigrations.Add("equip_qtylm_sync_v1");
         return starter;
     }
 
@@ -389,6 +396,7 @@ public sealed class PlayerStateStore
         s.Presents ??= [];
         if (s.Presents.Count == 0) return false;
         var (_, knownWealthDfs) = _master.GetWealthNameLookup();
+        var skillsById = _master.GetSkillMasterLookup().ById;
         var changed = false;
         foreach (var p in s.Presents)
         {
@@ -396,6 +404,17 @@ public sealed class PlayerStateStore
             {
                 p.ICON = 0;
                 changed = true;
+            }
+            if (p.ITEM is { Length: > 0 })
+            {
+                foreach (var it in p.ITEM)
+                {
+                    if (it is not null && it.TRT > 0 && !skillsById.ContainsKey(it.TRT))
+                    {
+                        it.TRT = 0;
+                        changed = true;
+                    }
+                }
             }
             if (!DateTime.TryParse(p.SND, out _))
             {
@@ -702,7 +721,41 @@ public sealed class PlayerStateStore
             entry = new WealthInfoData { DF = df, CHG = new WealthCompensationData { PRC = 0, GVN = 0 } };
             s.Wealth.LIST.Add(entry);
         }
-        entry.CHG.GVN = Math.Max(0, entry.CHG.GVN + delta);
+        entry.CHG ??= new WealthCompensationData { PRC = 0, GVN = 0 };
+        var curFree = Math.Max(0L, entry.CHG.GVN);
+        var curPaid = Math.Max(0L, entry.CHG.PRC);
+        if (delta >= 0)
+        {
+            var room = Math.Max(0L, MaxWealthAmount - (curFree + curPaid));
+            var add = Math.Min((long)delta, room);
+            entry.CHG.GVN = (int)(curFree + add);
+            entry.CHG.PRC = (int)Math.Min(curPaid, MaxWealthAmount);
+        }
+        else
+        {
+            entry.CHG.GVN = (int)Math.Max(0L, curFree + delta);
+        }
+    }
+
+    internal PlayerGameState? TryReadStateReadOnlyLocked(PlayerAccount acc)
+    {
+        lock (_statesLock)
+        {
+            if (_states.TryGetValue(acc.Id, out var cached))
+                return cached;
+        }
+
+        var json = _db.GetStateJson(acc.Id);
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<PlayerGameState>(json, JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            AoDiag.Warn("StateStore", $"Read-only inspect failed to parse state for player {acc.Id}", ex);
+            return null;
+        }
     }
 
     internal PlayerGameState GetOrLoadLocked(PlayerAccount acc)
@@ -787,7 +840,8 @@ public sealed class PlayerStateStore
     {
         var entry = s.Wealth.LIST?.FirstOrDefault(w => w.DF == df);
         if (entry?.CHG is null) return 0;
-        return entry.CHG.PRC + entry.CHG.GVN;
+        var total = (long)Math.Max(0, entry.CHG.PRC) + Math.Max(0, entry.CHG.GVN);
+        return (int)Math.Clamp(total, 0L, MaxWealthAmount);
     }
 
     internal static bool TrySpendWealthLocked(PlayerGameState s, int df, int amount)
@@ -795,16 +849,17 @@ public sealed class PlayerStateStore
         if (amount <= 0) return true;
         var entry = s.Wealth.LIST?.FirstOrDefault(w => w.DF == df);
         if (entry?.CHG is null) return false;
-        var total = entry.CHG.PRC + entry.CHG.GVN;
-        if (total < amount) return false;
+        var free = Math.Max(0L, entry.CHG.GVN);
+        var paid = Math.Max(0L, entry.CHG.PRC);
+        if (free + paid < amount) return false;
 
-        var rem = amount;
-        var fromGvn = Math.Min(entry.CHG.GVN, rem);
-        entry.CHG.GVN -= fromGvn;
+        long rem = amount;
+        var fromGvn = Math.Min(free, rem);
+        entry.CHG.GVN = (int)(free - fromGvn);
         rem -= fromGvn;
         if (rem > 0)
         {
-            entry.CHG.PRC = Math.Max(0, entry.CHG.PRC - rem);
+            entry.CHG.PRC = (int)Math.Max(0L, paid - rem);
         }
         return true;
     }

@@ -130,6 +130,28 @@ public sealed class PlayerDatabase : IPlayerRepository
                 tutoCmd.ExecuteNonQuery();
             }
 
+            using (var mailCmd = conn.CreateCommand())
+            {
+                mailCmd.CommandText = """
+                    CREATE TABLE IF NOT EXISTS gm_mail_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        batch_id TEXT NOT NULL,
+                        player_id INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        expire_at_jst TEXT NOT NULL,
+                        attachments_json TEXT NOT NULL,
+                        present_ids_json TEXT NOT NULL,
+                        sent_at_jst TEXT NOT NULL,
+                        withdrawn_at_jst TEXT NOT NULL DEFAULT '',
+                        FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_gm_mail_log_batch ON gm_mail_log(batch_id);
+                    CREATE INDEX IF NOT EXISTS idx_gm_mail_log_player ON gm_mail_log(player_id, id DESC);
+                    """;
+                mailCmd.ExecuteNonQuery();
+            }
+
             if (ver < CurrentSchemaVersion)
             {
                 using var setVer = conn.CreateCommand();
@@ -896,6 +918,164 @@ public sealed class PlayerDatabase : IPlayerRepository
             using var r = sel.ExecuteReader();
             if (r.Read()) return ReadAccount(r);
             throw new InvalidOperationException("Import succeeded, but failed to reload the account.");
+        }
+    }
+
+    public long InsertGmMailLog(
+        string batchId,
+        long playerId,
+        string title,
+        string message,
+        string expireAtJst,
+        string attachmentsJson,
+        string presentIdsJson,
+        string sentAtJst)
+    {
+        lock (_lock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO gm_mail_log (batch_id, player_id, title, message, expire_at_jst, attachments_json, present_ids_json, sent_at_jst, withdrawn_at_jst)
+                VALUES ($batch, $pid, $ttl, $msg, $exp, $att, $pids, $sent, '');
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("$batch", batchId);
+            cmd.Parameters.AddWithValue("$pid", playerId);
+            cmd.Parameters.AddWithValue("$ttl", title);
+            cmd.Parameters.AddWithValue("$msg", message);
+            cmd.Parameters.AddWithValue("$exp", expireAtJst);
+            cmd.Parameters.AddWithValue("$att", attachmentsJson);
+            cmd.Parameters.AddWithValue("$pids", presentIdsJson);
+            cmd.Parameters.AddWithValue("$sent", sentAtJst);
+            return Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
+        }
+    }
+
+    public List<GmMailLogEntry> ListGmMailLogs(long playerId = 0, int limit = 100)
+    {
+        var safeLimit = Math.Clamp(limit, 1, 500);
+        lock (_lock)
+        {
+            using var conn = OpenConnection();
+            using var cmd = conn.CreateCommand();
+            if (playerId > 0)
+            {
+                cmd.CommandText = """
+                    SELECT id, batch_id, player_id, title, message, expire_at_jst, attachments_json, present_ids_json, sent_at_jst, withdrawn_at_jst
+                    FROM gm_mail_log
+                    WHERE player_id = $pid
+                    ORDER BY id DESC
+                    LIMIT $lim;
+                    """;
+                cmd.Parameters.AddWithValue("$pid", playerId);
+            }
+            else
+            {
+                cmd.CommandText = """
+                    SELECT id, batch_id, player_id, title, message, expire_at_jst, attachments_json, present_ids_json, sent_at_jst, withdrawn_at_jst
+                    FROM gm_mail_log
+                    ORDER BY id DESC
+                    LIMIT $lim;
+                    """;
+            }
+            cmd.Parameters.AddWithValue("$lim", safeLimit);
+
+            var list = new List<GmMailLogEntry>();
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                list.Add(new GmMailLogEntry(
+                    r.GetInt64(0),
+                    r.GetString(1),
+                    r.GetInt64(2),
+                    r.GetString(3),
+                    r.GetString(4),
+                    r.GetString(5),
+                    r.GetString(6),
+                    r.GetString(7),
+                    r.GetString(8),
+                    r.IsDBNull(9) ? string.Empty : r.GetString(9)));
+            }
+            return list;
+        }
+    }
+
+    public int MarkGmMailWithdrawn(string? batchId, long playerId, long presentId, string withdrawnAtJst)
+    {
+        lock (_lock)
+        {
+            using var conn = OpenConnection();
+            if (!string.IsNullOrWhiteSpace(batchId))
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    UPDATE gm_mail_log
+                    SET withdrawn_at_jst = $ts
+                    WHERE batch_id = $batch AND withdrawn_at_jst = '';
+                    """;
+                cmd.Parameters.AddWithValue("$ts", withdrawnAtJst);
+                cmd.Parameters.AddWithValue("$batch", batchId.Trim());
+                return cmd.ExecuteNonQuery();
+            }
+
+            if (playerId <= 0 || presentId <= 0) return 0;
+
+            var matchedIds = new List<long>();
+            using (var sel = conn.CreateCommand())
+            {
+                sel.CommandText = """
+                    SELECT id, present_ids_json
+                    FROM gm_mail_log
+                    WHERE player_id = $pid AND withdrawn_at_jst = '';
+                    """;
+                sel.Parameters.AddWithValue("$pid", playerId);
+                using var r = sel.ExecuteReader();
+                while (r.Read())
+                {
+                    var logId = r.GetInt64(0);
+                    var raw = r.GetString(1);
+                    try
+                    {
+                        var pids = JsonSerializer.Deserialize<List<long>>(raw);
+                        if (pids is not null && pids.Contains(presentId))
+                        {
+                            matchedIds.Add(logId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AoDiag.Warn("DB", $"Invalid present_ids_json in gm_mail_log #{logId}", ex);
+                    }
+                }
+            }
+
+            var updated = 0;
+            foreach (var logId in matchedIds)
+            {
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE gm_mail_log SET withdrawn_at_jst = $ts WHERE id = $id;";
+                upd.Parameters.AddWithValue("$ts", withdrawnAtJst);
+                upd.Parameters.AddWithValue("$id", logId);
+                updated += upd.ExecuteNonQuery();
+            }
+            return updated;
+        }
+    }
+
+    public long GetDatabaseFileSizeBytes()
+    {
+        try
+        {
+            long total = File.Exists(DbPath) ? new FileInfo(DbPath).Length : 0;
+            var wal = DbPath + "-wal";
+            if (File.Exists(wal)) total += new FileInfo(wal).Length;
+            return total;
+        }
+        catch (Exception ex)
+        {
+            AoDiag.Warn("DB", "Failed to read database file size", ex);
+            return 0;
         }
     }
 

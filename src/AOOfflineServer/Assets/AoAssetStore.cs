@@ -561,6 +561,86 @@ public sealed class AoAssetStore : IAssetStore
     public bool HasVersionPath(string relPath) =>
         !string.IsNullOrEmpty(relPath) && _versionPaths.Contains(relPath.Replace('\\', '/'));
 
+    public bool HasServableGachaBanner(string bannerName)
+    {
+        if (string.IsNullOrWhiteSpace(bannerName)) return false;
+        var clean = bannerName.Trim();
+        var rel = clean.StartsWith("Banner/02_Gacha/", StringComparison.OrdinalIgnoreCase)
+            ? clean
+            : $"Banner/02_Gacha/{clean}";
+        var res = Resolve(rel);
+        return res is not null;
+    }
+
+    public List<(string Name, string Source, bool Servable)> GetGachaBannerCatalog()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<(string Name, string Source, bool Servable)>();
+
+        foreach (var vp in _versionPaths)
+        {
+            const string prefix = "Banner/02_Gacha/";
+            if (!vp.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var name = vp[prefix.Length..].Trim();
+            if (name.EndsWith(".dat", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+            if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+
+            var resolved = Resolve($"Banner/02_Gacha/{name}");
+            if (resolved is not null)
+            {
+                var src = resolved.MatchMode.StartsWith("custom", StringComparison.OrdinalIgnoreCase)
+                    ? "CustomBundles"
+                    : (resolved.MatchMode.StartsWith("loc", StringComparison.OrdinalIgnoreCase) ? "LocBundles" : "Caches");
+                list.Add((name, src, true));
+            }
+            else
+            {
+                list.Add((name, "VersionListOnly", false));
+            }
+        }
+
+        // Also inspect custom_manifest.json directly in case asset store skipped version overlay during tests.
+        if (!string.IsNullOrEmpty(CustomBundlesDir) && Directory.Exists(CustomBundlesDir))
+        {
+            var customManifestPath = Path.Combine(CustomBundlesDir, "custom_manifest.json");
+            if (File.Exists(customManifestPath))
+            {
+                try
+                {
+                    var doc = JsonSerializer.Deserialize<CustomManifestFile>(File.ReadAllText(customManifestPath));
+                    if (doc?.entries is not null)
+                    {
+                        foreach (var k in doc.entries.Keys)
+                        {
+                            const string prefix = "Banner/02_Gacha/";
+                            if (!k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                            var name = k[prefix.Length..].Trim();
+                            if (name.EndsWith(".dat", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+                            if (string.IsNullOrEmpty(name) || !seen.Add(name)) continue;
+                            list.Add((name, "CustomBundles", true));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AoDiag.Warn("ASSETS", "Failed scanning custom_manifest.json for gacha banners", ex);
+                }
+            }
+        }
+
+        // Always surface the 13 canonical OG gacha banner slots (marking unserved ones clearly).
+        var ogNames = new List<string> { "banner_gacha_event_tutorial" };
+        for (var i = 1; i <= 12; i++) ogNames.Add($"banner_gacha_event_{i:00000}");
+        foreach (var name in ogNames)
+        {
+            if (!seen.Add(name)) continue;
+            var servable = HasServableGachaBanner(name);
+            list.Add((name, servable ? "CustomBundles" : "VersionListOnly", servable));
+        }
+
+        return list.OrderByDescending(x => x.Servable).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public AoAssetResolveResult? Resolve(string rawAssetPath)
     {
         if (!Exists) return null;

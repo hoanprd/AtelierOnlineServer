@@ -60,6 +60,7 @@ internal static partial class Program
             ("19", () => { RunAssetOverlayVersionTagRegressionTest(); return Task.CompletedTask; }),
             ("20", RunArchitectureAndWalAuditSuiteAsync),
             ("21", RunCommunityWave4AuditSuiteAsync),
+            ("22", RunGmToolStudioAuditSuiteAsync),
         };
 
         var sw = Stopwatch.StartNew();

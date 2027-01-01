@@ -14,6 +14,12 @@ public interface ILocalizationProvider
     string? LastError { get; }
     void Reload(string? languageOverride = null);
     bool TryT(string idText, out string localized);
+    bool TryGetEntry(string idText, out string jp, out string en)
+    {
+        jp = string.Empty;
+        en = string.Empty;
+        return false;
+    }
     string T(string idText, string fallbackJp);
     string Format(string idText, string fallbackJpFormat, params object[] args);
 }
@@ -106,6 +112,19 @@ public sealed class LocalizationStore : ILocalizationProvider
         return false;
     }
 
+    public bool TryGetEntry(string idText, out string jp, out string en)
+    {
+        if (_entries.TryGetValue(idText, out var row))
+        {
+            jp = row.Jp ?? string.Empty;
+            en = row.En ?? string.Empty;
+            return true;
+        }
+        jp = string.Empty;
+        en = string.Empty;
+        return false;
+    }
+
     public string T(string idText, string fallbackJp)
     {
         if (!IsEnglish) return fallbackJp;
@@ -141,6 +160,7 @@ public sealed class LocalizationStore : ILocalizationProvider
         || line.StartsWith("MST_quest_", StringComparison.Ordinal)
         || line.StartsWith("MST_wealth_", StringComparison.Ordinal)
         || line.StartsWith("MST_item_", StringComparison.Ordinal)
+        || line.StartsWith("MST_skill_", StringComparison.Ordinal)
         || line.StartsWith("\"SRV_", StringComparison.Ordinal)
         || line.StartsWith("\"LNC_", StringComparison.Ordinal)
         || line.StartsWith("\"UI_", StringComparison.Ordinal)
@@ -148,7 +168,8 @@ public sealed class LocalizationStore : ILocalizationProvider
         || line.StartsWith("\"MST_chara_", StringComparison.Ordinal)
         || line.StartsWith("\"MST_quest_", StringComparison.Ordinal)
         || line.StartsWith("\"MST_wealth_", StringComparison.Ordinal)
-        || line.StartsWith("\"MST_item_", StringComparison.Ordinal);
+        || line.StartsWith("\"MST_item_", StringComparison.Ordinal)
+        || line.StartsWith("\"MST_skill_", StringComparison.Ordinal);
 
     // Keep static helpers temporarily forwarding to Core for callers/tests
     public static string UnescapeCsvValue(string s) => LocalizationBinaryCodec.UnescapeCsvValue(s);

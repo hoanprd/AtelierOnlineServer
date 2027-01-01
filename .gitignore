@@ -21,6 +21,7 @@ __pycache__/
 launcher_settings.json
 src/AOOfflineServer/appsettings.Local.json
 config/compiled/
+config/backups/
 localization/compiled/
 
 # Reproducible / oversized binaries (>100MB GitHub limit)

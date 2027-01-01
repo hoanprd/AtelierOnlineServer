@@ -50,6 +50,7 @@ HARD_BLACKLIST_PREFIXES = (
     "client/",
     "tools/",
     "config/compiled/",
+    "config/backups/",
     "_patch_staging/",
 )
 
@@ -272,6 +273,11 @@ def main() -> None:
                         candidates[f"config/{sub}/{p.relative_to(d).as_posix()}"] = p
         if (REPO_ROOT / "config" / "README.md").is_file():
             candidates["config/README.md"] = REPO_ROOT / "config" / "README.md"
+
+        # Map config/gm/gm_icons.zip -> server/gm/gm_icons.zip so Launcher v1.0.0..v1.0.3 accepts it under server/.
+        gm_icons_zip = REPO_ROOT / "config" / "gm" / "gm_icons.zip"
+        if gm_icons_zip.is_file():
+            candidates["server/gm/gm_icons.zip"] = gm_icons_zip
 
         for rel in ("localization/Localization.csv", "localization/README.md", "localization/compiled/loc_table.bin"):
             p = REPO_ROOT / rel

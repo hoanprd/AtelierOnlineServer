@@ -85,11 +85,17 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             EnableRaisingEvents = true
         };
 
+        var backupsDirWithSep = Path.GetFullPath(Path.Combine(ConfigDir, "backups"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
         void Trigger(object sender, FileSystemEventArgs e)
         {
             if (_disposed) return;
-            var name = Path.GetFileName(e.FullPath);
+            var full = Path.GetFullPath(e.FullPath);
+            if (full.StartsWith(backupsDirWithSep, StringComparison.OrdinalIgnoreCase)) return;
+            var name = Path.GetFileName(full);
             if (name.StartsWith("~$", StringComparison.Ordinal)
+                || name.EndsWith(".gm.tmp", StringComparison.OrdinalIgnoreCase)
                 || name.EndsWith("Reference.csv", StringComparison.OrdinalIgnoreCase)) return;
             _debounceTimer?.Change(500, Timeout.Infinite);
         }

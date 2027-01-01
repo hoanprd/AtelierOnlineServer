@@ -629,7 +629,8 @@ public sealed class AlchemyAndShopService
                 inTutorial = !_store.Db.GetCompletedTutorialDfs(acc.Id).Contains(44) && !s.ClearedQuestDfs.Contains(_store.Config.Global.TutorialCompleteQuestDf);
             }
             banners = enabled.Where(b => inTutorial ? b.TutorialOnly : !b.TutorialOnly).ToList();
-            if (banners.Count == 0) banners = enabled;
+            // Do NOT fall back to enabled post-tutorial: disabling all normal banners must return CTG=[] rather than leaking Tutorial 10000.
+            if (inTutorial && banners.Count == 0) banners = enabled;
         }
         else
         {
@@ -681,7 +682,6 @@ public sealed class AlchemyAndShopService
     public ShopGachaShowData GetGachaShow(int gachaDf = 10000)
     {
         var bannerPool = _store.Config.GachaPools.Where(p => p.GachaDf == gachaDf).ToList();
-        if (bannerPool.Count == 0) bannerPool = [.. _store.Config.GachaPools];
 
         var pickups = bannerPool.Where(p => p.IsPickup).ToList();
         if (pickups.Count == 0 && bannerPool.Count > 0)
@@ -714,9 +714,18 @@ public sealed class AlchemyAndShopService
 
     internal (bool IsNew, int ExcWealthDf) RecruitPlayableCharaLocked(PlayerGameState s, int charaDf, int initGrade)
     {
+        // Guard against Hero duplicates (DF=1/2) or non-recruitable story variants (DF=8/9)
+        if (charaDf is 1 or 2)
+        {
+            return (false, 6);
+        }
         var lookup = _master.GetCharaMasterLookup();
         lookup.CharasByDf.TryGetValue(charaDf, out var master);
         var excWealthDf = master is { ExcWealthDf: > 0 } ? master.ExcWealthDf : (int)AoWealthType.LimitCandyFragment;
+        if (master is not null && !master.IsGachaRecruitable)
+        {
+            return (false, excWealthDf);
+        }
 
         s.Party.MMB ??= [];
         if (s.Party.MMB.Any(m => m.DF == charaDf))
@@ -964,7 +973,7 @@ public sealed class AlchemyAndShopService
                         _store.GetItemCategory(entry.ItemDf),
                         qty: entry.Qty,
                         plc: (int)AoInventoryPlace.Rucksack,
-                        qtExp: entry.QtExp,
+                        qtExp: entry.QtExp > 0 ? entry.QtExp : -1,
                         trt: entry.TraitId);
                     s.Inventory.RCK ??= [];
                     s.Inventory.RCK.Add(item);
@@ -1044,7 +1053,7 @@ public sealed class AlchemyAndShopService
                 itemMasters.TryGetValue(target.DF, out var master);
                 totalEther += master is { RstMn: > 0 } ? master.RstMn : 10;
 
-                var inheritQty = Math.Clamp(target.QTY, 1, Math.Max(100, target.QTYLM));
+                var inheritQty = Math.Clamp(target.QTY, 1, _store.Config.Global.DefaultQualityLimit);
                 var createdItems = new List<GachaDisassembleItemData>();
                 var mats = BuildDisassemblePreviewMats(target.DF, target.TRT);
                 foreach (var m in mats)
@@ -1284,8 +1293,12 @@ public sealed class AlchemyAndShopService
     public ShopComDetailData GetShopComDetail(int shopDf)
     {
         var catalog = _store.Config.ShopCatalog.Where(x => x.Enabled).ToList();
-        var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf) ?? catalog[0];
-        return ToShopDetailData(entry);
+        if (catalog.Count == 0)
+        {
+            return new ShopComDetailData { ITM = [], WTH = [] };
+        }
+        var entry = catalog.FirstOrDefault(x => x.ShopDf == shopDf);
+        return entry is null ? new ShopComDetailData { ITM = [], WTH = [] } : ToShopDetailData(entry);
     }
 
     public ShopComDetailInfoListData GetShopComSummary(List<int>? shopDfs)
@@ -1328,6 +1341,15 @@ public sealed class AlchemyAndShopService
             if (entry.PriceAmount > 0 && PlayerStateStore.GetWealthAmountLocked(s, priceWthDf) < entry.PriceAmount)
             {
                 return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_NO_COLE", "通貨が不足しています。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null, null);
+            }
+
+            if (entry.RewardKind != AoShopRewardKind.Wealth && entry.ItemDf > 0)
+            {
+                var needSlots = Math.Max(1, entry.Count);
+                if ((s.Inventory.RCK?.Count ?? 0) + needSlots > _store.GetEffectiveRucksackSize(s))
+                {
+                    return (1, PlayerStateStore.MakeEnhanceErrorPop(_store.L("SRV_TTL_BUY_ERR", "購入エラー"), _store.L("SRV_MSG_SHOP_RCK_FULL", "リュックがいっぱいのため購入できません。空きを作ってください。")), new ShopBuyData(), null, s.Inventory, s.Wealth, null, null);
+                }
             }
 
             if (entry.PriceAmount > 0)

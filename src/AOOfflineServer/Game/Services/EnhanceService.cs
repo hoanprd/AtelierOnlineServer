@@ -227,16 +227,29 @@ public sealed class EnhanceService
     internal void NormalizeEnhanceEquipLocked(InventoryInfoData tar, GameConfigSnapshot snap)
     {
         var g = snap.Global;
-        tar.QTYLM = tar.QTYLM > 0 ? tar.QTYLM : g.DefaultQualityLimit;
-        tar.QTEXP = ResolveItemQtExp(tar, snap);
+        var defaultLimit = Math.Max(1, g.DefaultQualityLimit);
+        var maxLimit = Math.Max(defaultLimit, g.LimitFloodTargetQualityLimit);
+        tar.QTYLM = tar.QTYLM > 0 ? tar.QTYLM : defaultLimit;
         if (PlayerStateStore.IsEquipCategory(tar.CATEG))
         {
+            if (tar.QTY > tar.QTYLM)
+            {
+                tar.QTYLM = Math.Max(tar.QTY, maxLimit);
+            }
+            tar.QTY = Math.Clamp(tar.QTY, 1, Math.Max(tar.QTYLM, maxLimit));
+            tar.QTEXP = ResolveItemQtExp(tar, snap);
             tar.STT ??= new InventoryStatusData { LV = 1 };
             tar.STT.LV = Math.Max(1, tar.STT.LV);
             var (tierCap, tierBrk, _) = EnhanceService.ResolveEquipQualityTier(tar.QTY, tar.QTYLM, snap);
             tar.STT.LVCAP = Math.Max(tar.STT.LVCAP, tierCap);
             tar.STT.LVBRK = Math.Max(tar.STT.LVBRK, tierBrk);
             tar.STT.EXP = Math.Max(tar.STT.EXP, EnhanceService.GetEquipLevelMinExp(tar.STT.LV, snap));
+        }
+        else
+        {
+            if (tar.QTY > defaultLimit) tar.QTY = defaultLimit;
+            tar.QTYLM = defaultLimit;
+            tar.QTEXP = ResolveItemQtExp(tar, snap);
         }
     }
 

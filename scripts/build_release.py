@@ -338,7 +338,7 @@ def run_publish(release_dir: Path, version: str, apk_version: str, update_feed_u
         "-o", str(release_dir),
     ])
 
-    # Copy config/ (table, banners, master_override, README.md) — NEVER compiled/
+    # Copy config/ (table, banners, master_override, README.md) — NEVER compiled/ or backups/
     cfg_dst = release_dir / "config"
     cfg_src = REPO_ROOT / "config"
     for sub in ("table", "banners", "master_override"):
@@ -347,6 +347,13 @@ def run_publish(release_dir: Path, version: str, apk_version: str, update_feed_u
             shutil.copytree(s, cfg_dst / sub)
     if (cfg_src / "README.md").exists():
         shutil.copy2(cfg_src / "README.md", cfg_dst / "README.md")
+
+    # Map config/gm/gm_icons.zip -> server/gm/gm_icons.zip (backward-compatible with Launcher v1.0.0..v1.0.3 whitelist)
+    gm_icons_src = cfg_src / "gm" / "gm_icons.zip"
+    if gm_icons_src.is_file():
+        gm_icons_dst = release_dir / "server" / "gm" / "gm_icons.zip"
+        gm_icons_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(gm_icons_src, gm_icons_dst)
 
     # H2: Separate editable localization/ folder (Localization.csv + README.md + compiled/loc_table.bin)
     # P1-A: EN AssetBundles (localization/compiled/bundles/en & banners/en) go inside AO_BundlePack.zip!
@@ -404,6 +411,8 @@ def audit_release_cleanliness(release_dir: Path) -> None:
             bad_files.append(f"Forbidden signature sidecar: {rel}")
         if "config/compiled/" in rel:
             bad_files.append(f"Forbidden compiled config: {rel}")
+        if "config/backups/" in rel:
+            bad_files.append(f"Forbidden GM CSV backup: {rel}")
         if p.suffix.lower() in (".json", ".csv") and p.stat().st_size < 2_000_000:
             txt = p.read_text(encoding="utf-8", errors="ignore")
             if re.search(r"[A-Za-z]:\\\\?(?:PostGitHub|ProjectAO|Users\\\\|GiaiTri)", txt, re.IGNORECASE):

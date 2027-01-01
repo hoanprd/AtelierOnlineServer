@@ -76,8 +76,12 @@ public static class AoServerApp
         builder.WebHost.UseUrls(listenUrl);
 
         // Register all server services via DI (zero static mutable singletons)
+        builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(_ => new GameConfigStore(configDir, autoReload: autoReloadConfig));
         builder.Services.AddSingleton<IGameConfigProvider>(sp => sp.GetRequiredService<GameConfigStore>());
+        builder.Services.AddSingleton(sp => new CsvBackupService(sp.GetRequiredService<GameConfigStore>()));
+        builder.Services.AddSingleton<GmPresenceService>();
+        builder.Services.AddSingleton(_ => new GmIconPackService(configDir, repoRoot));
         builder.Services.AddSingleton(_ => new PlayerDatabase(dbPath));
         builder.Services.AddSingleton<IPlayerRepository>(sp => sp.GetRequiredService<PlayerDatabase>());
         builder.Services.AddSingleton(_ => new LocalizationStore(localizationDir, language));
@@ -133,6 +137,18 @@ public static class AoServerApp
             svc.Event.SetBannerDir(bannerDir, Path.Combine(localizationDir, "compiled", "banners", language));
             return svc;
         });
+        builder.Services.AddSingleton(sp => new GmToolService(
+            sp.GetRequiredService<PlayerDatabase>(),
+            sp.GetRequiredService<PlayerStateStore>(),
+            sp.GetRequiredService<IMasterDataRepository>(),
+            sp.GetRequiredService<ILocalizationProvider>(),
+            sp.GetRequiredService<AoAssetStore>(),
+            sp.GetRequiredService<EventService>(),
+            sp.GetRequiredService<AlchemyAndShopService>(),
+            sp.GetRequiredService<GmPresenceService>(),
+            sp.GetRequiredService<GmIconPackService>(),
+            sp.GetRequiredService<CsvBackupService>(),
+            clientVersion));
         builder.Services.AddSingleton(sp => new AoEndpointContext(
             sp.GetRequiredService<PlayerDatabase>(),
             sp.GetRequiredService<PlayerStateService>(),
@@ -142,19 +158,62 @@ public static class AoServerApp
             skipForceTutorial,
             sp.GetRequiredService<GameConfigStore>(),
             verboseLogging,
-            sp.GetRequiredService<LocalizationStore>()));
+            sp.GetRequiredService<LocalizationStore>(),
+            sp.GetRequiredService<GmPresenceService>(),
+            sp.GetRequiredService<GmIconPackService>(),
+            sp.GetRequiredService<CsvBackupService>(),
+            sp.GetRequiredService<GmToolService>(),
+            sp.GetRequiredService<IHttpContextAccessor>()));
 
         var app = builder.Build();
         var configStore = app.Services.GetRequiredService<GameConfigStore>();
         var db = app.Services.GetRequiredService<PlayerDatabase>();
         var locStore = app.Services.GetRequiredService<LocalizationStore>();
         var assetStore = app.Services.GetRequiredService<AoAssetStore>();
+        var gmIcons = app.Services.GetRequiredService<GmIconPackService>();
+        var gmPresence = app.Services.GetRequiredService<GmPresenceService>();
         var ctx = app.Services.GetRequiredService<AoEndpointContext>();
 
         app.Lifetime.ApplicationStopping.Register(() =>
         {
+            gmIcons.Dispose();
             configStore.Dispose();
             db.Dispose();
+        });
+
+        // Lightweight traffic & presence middleware (Presence Purity: ONLY /aoserver/nat/api/* updates LastSeenUtc).
+        app.Use(async (httpCtx, next) =>
+        {
+            var path = httpCtx.Request.Path.Value ?? string.Empty;
+            var isGameApi = path.StartsWith("/aoserver/nat/api/", StringComparison.OrdinalIgnoreCase);
+            var isBanner = path.StartsWith("/banners/", StringComparison.OrdinalIgnoreCase);
+            if (!isGameApi && !isBanner)
+            {
+                await next();
+                return;
+            }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                await next();
+            }
+            finally
+            {
+                sw.Stop();
+                var pid = httpCtx.Items.TryGetValue(AoEndpointContext.HttpItemPlayerId, out var pidObj) && pidObj is long l ? l : 0L;
+                var pname = httpCtx.Items.TryGetValue(AoEndpointContext.HttpItemPlayerName, out var pnObj) && pnObj is string s ? s : string.Empty;
+                var isCatchAll = httpCtx.Items.TryGetValue(AoEndpointContext.HttpItemIsCatchAll, out var caObj) && caObj is true;
+                gmPresence.RecordRequest(
+                    httpCtx.Request.Method,
+                    path,
+                    pid,
+                    pname,
+                    httpCtx.Response.StatusCode,
+                    sw.ElapsedMilliseconds,
+                    isCatchAll,
+                    updatePlayerPresence: isGameApi);
+            }
         });
 
         if (verboseLogging)
@@ -182,6 +241,7 @@ public static class AoServerApp
         EconomyEndpoints.MapEconomyEndpoints(app, ctx);
         RankingEndpoints.MapRankingEndpoints(app, ctx);
         AdminAccountEndpoints.MapAdminAccountEndpoints(app, ctx);
+        AdminGmEndpoints.MapAdminGmEndpoints(app, ctx, listenUrl);
         AuthAndHomeEndpoints.MapCatchAllEndpoint(app, ctx);
 
         return (app, ctx);

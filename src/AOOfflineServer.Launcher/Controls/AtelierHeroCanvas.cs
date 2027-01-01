@@ -14,6 +14,7 @@ public enum HeroHotspot
     MinButton,
     CloseButton,
     UpdatesLink,
+    GmToolLink,
     LogsLink,
     VersionTag,
     AccountPill,
@@ -167,7 +168,7 @@ public sealed class AtelierHeroCanvas : Control
     private readonly PointF[] _chevPts = new PointF[3];
 
     // Logical hit rectangles (updated in LayoutRegions)
-    private RectangleF _rcMin, _rcClose, _rcUpdates, _rcLogs, _rcVersion;
+    private RectangleF _rcMin, _rcClose, _rcUpdates, _rcGmTool, _rcLogs, _rcVersion;
     private RectangleF _rcAccountPill, _rcNewAcc, _rcStatus;
     private RectangleF _rcMenuBtn, _rcSettingsBtn, _rcServerBtn, _rcPlayBtn;
     private float _dividerY;
@@ -531,7 +532,8 @@ public sealed class AtelierHeroCanvas : Control
         _rcMin = new RectangleF(_rcClose.Left - S(34), topY, S(30), S(28));
         _rcLogs = new RectangleF(_rcMin.Left - S(58), topY, S(48), S(28));
         _rcUpdates = new RectangleF(_rcLogs.Left - S(76), topY, S(68), S(28));
-        _rcVersion = new RectangleF(_rcUpdates.Left - S(82), topY, S(74), S(28));
+        _rcGmTool = new RectangleF(_rcUpdates.Left - S(82), topY, S(74), S(28));
+        _rcVersion = new RectangleF(_rcGmTool.Left - S(84), topY, S(74), S(28));
 
         _dividerY = Height - S(112);
         int dockCenterY = Height - S(62);
@@ -803,6 +805,7 @@ public sealed class AtelierHeroCanvas : Control
         if (_rcMin.Contains(pt)) return HeroHotspot.MinButton;
         if (_rcLogs.Contains(pt)) return HeroHotspot.LogsLink;
         if (_rcUpdates.Contains(pt)) return HeroHotspot.UpdatesLink;
+        if (_rcGmTool.Contains(pt)) return HeroHotspot.GmToolLink;
         if (_rcVersion.Contains(pt)) return HeroHotspot.VersionTag;
         if (_rcPlayBtn.Contains(pt)) return HeroHotspot.PlayHeroButton;
         if (_rcServerBtn.Contains(pt)) return HeroHotspot.ServerButton;
@@ -1045,6 +1048,7 @@ public sealed class AtelierHeroCanvas : Control
         g.DrawString(State.HasNewUpdate ? $"● {State.VersionText}" : State.VersionText,
             State.HasNewUpdate ? _verFontBold : _verFontRegular, _reusableBrush, _rcVersion, _sfCenter);
 
+        DrawTopLink(g, _rcGmTool, "GM Tool", HeroHotspot.GmToolLink);
         DrawTopLink(g, _rcUpdates, "Updates", HeroHotspot.UpdatesLink);
         DrawTopLink(g, _rcLogs, "Logs", HeroHotspot.LogsLink);
 

@@ -691,6 +691,18 @@ public sealed class MasterDataRepository : IMasterDataRepository
     public int ResolveTraitId(int family, int lv) =>
         GetSkillMasterLookup().ByFamilyLv.TryGetValue((family, Math.Clamp(lv, 1, 15)), out var id) ? id : 0;
 
+    public bool IsValidTraitForItem(int traitId, int itemCateg, int itemDf = 0)
+    {
+        if (traitId == 0) return true;
+        if (!GetSkillMasterLookup().ById.TryGetValue(traitId, out var skill)) return false;
+        if (skill.SkillLv <= 0 || skill.InventoryKind is not (0 or 1)) return false;
+        // OG exception: 10950010 (特性継承の証, CATEG=11) carries EquipTraits 102107..102111.
+        if (itemDf == 10950010) return true;
+        return PlayerStateStore.IsEquipCategory(itemCateg)
+            ? skill.InventoryKind == 0
+            : skill.InventoryKind == 1;
+    }
+
     public (HashSet<int> ValidDfs, Dictionary<(int Kind, int Category), int> ByKindCat, Dictionary<int, int> ByKind, Dictionary<int, EnemyMasterData> ByDf)
         GetEnemyLookup()
     {

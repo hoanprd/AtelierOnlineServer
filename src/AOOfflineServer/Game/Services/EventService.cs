@@ -219,7 +219,7 @@ public sealed class EventService
             }
             if (persistCsv)
             {
-                var err = PersistEventScheduleCsv(e => e.Kind == AoEventKind.Advent ? e with { Enabled = false } : e);
+                var err = PersistEventScheduleCsv(e => e.Kind == AoEventKind.Advent ? e with { Enabled = false, ShowHomeBanner = false, ShowGateMapBanner = false } : e);
                 if (err is not null) return (false, err);
                 var advErr = PersistAdventSeasonActiveCsv(0);
                 if (advErr is not null) return (false, advErr);
@@ -238,7 +238,9 @@ public sealed class EventService
         }
         if (persistCsv)
         {
-            var err = PersistEventScheduleCsv(e => e.Kind == AoEventKind.Advent ? e with { Enabled = e.EventId == eventId } : e);
+            var err = PersistEventScheduleCsv(e => e.Kind == AoEventKind.Advent
+                ? e with { Enabled = e.EventId == eventId, ShowHomeBanner = e.EventId == eventId, ShowGateMapBanner = e.EventId == eventId }
+                : e);
             if (err is not null) return (false, err);
             var advErr = PersistAdventSeasonActiveCsv(eventId);
             if (advErr is not null) return (false, advErr);
@@ -253,6 +255,17 @@ public sealed class EventService
         _runtimeActiveAdventEventId = null;
     }
 
+    internal void ClearRuntimeOverride(int eventId) => _runtimeEventEnabledOverrides.TryRemove(eventId, out _);
+
+    internal void ClearRuntimeAdventOverride()
+    {
+        _runtimeActiveAdventEventId = null;
+        foreach (var adv in _store.Config.EventSchedules.Where(e => e.Kind == AoEventKind.Advent))
+        {
+            _runtimeEventEnabledOverrides.TryRemove(adv.EventId, out _);
+        }
+    }
+
     internal string? PersistEventScheduleCsv(Func<EventScheduleRow, EventScheduleRow> mutate)
     {
         try
@@ -265,6 +278,8 @@ public sealed class EventService
             var header = CsvTableReader.ReadTable(path).Headers.ToArray();
             var evIdx = Array.FindIndex(header, h => h.Equals("EventID", StringComparison.OrdinalIgnoreCase));
             var enIdx = Array.FindIndex(header, h => h.Equals("Enabled", StringComparison.OrdinalIgnoreCase));
+            var homeIdx = Array.FindIndex(header, h => h.Equals("ShowHomeBanner", StringComparison.OrdinalIgnoreCase));
+            var gateIdx = Array.FindIndex(header, h => h.Equals("ShowGateMapBanner", StringComparison.OrdinalIgnoreCase));
             if (evIdx < 0 || enIdx < 0) return "Missing EventID/Enabled columns.";
 
             var updated = new List<string>(lines.Length) { lines[0], lines[1] };
@@ -285,6 +300,8 @@ public sealed class EventService
                     && map.TryGetValue(evId, out var mutated))
                 {
                     cols[enIdx] = mutated.Enabled ? "1" : "0";
+                    if (homeIdx >= 0 && cols.Count > homeIdx) cols[homeIdx] = mutated.ShowHomeBanner ? "1" : "0";
+                    if (gateIdx >= 0 && cols.Count > gateIdx) cols[gateIdx] = mutated.ShowGateMapBanner ? "1" : "0";
                     updated.Add(JoinCsvLine(cols));
                 }
                 else
@@ -493,8 +510,9 @@ public sealed class EventService
     public List<ShopBannerData> BuildHomeBanners(string baseOrigin)
     {
         if (!_store.Config.Global.EnableHomeEventBanners) return [];
+        var activeAdvent = GetActiveAdventEventId();
         var active = GetActiveEvents()
-            .Where(e => e.ShowHomeBanner)
+            .Where(e => e.ShowHomeBanner || (e.Kind == AoEventKind.Advent && e.EventId == activeAdvent))
             .OrderBy(e => e.Priority)
             .ThenBy(e => e.EventId)
             .ToList();

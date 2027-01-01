@@ -9,14 +9,24 @@ public static class AdminAccountEndpoints
         var db = ctx.Db;
         var stateSvc = ctx.StateSvc;
 
-        app.MapGet("/admin/accounts", () => Results.Json(new
+        var accountsGroup = app.MapGroup("/admin/accounts")
+            .AddEndpointFilter(async (efCtx, next) =>
+            {
+                if (!AoEndpointContext.IsLoopbackRequest(efCtx.HttpContext))
+                {
+                    return AoEndpointContext.LoopbackForbidden();
+                }
+                return await next(efCtx);
+            });
+
+        accountsGroup.MapGet("", () => Results.Json(new
         {
             ok = true,
             activeAccountId = db.GetActivePlayerId(),
             accounts = db.ListAccounts()
         }));
 
-        app.MapPost("/admin/accounts/create", async (HttpRequest req) =>
+        accountsGroup.MapPost("/create", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminCreateAccountRequest>();
             var acc = db.CreateAccount(body?.Label, body?.Name, body?.SetActive ?? true);
@@ -30,7 +40,7 @@ public static class AdminAccountEndpoints
             });
         });
 
-        app.MapPost("/admin/accounts/select", async (HttpRequest req) =>
+        accountsGroup.MapPost("/select", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminAccountIdRequest>();
             if (body is null || body.Id < 0)
@@ -53,7 +63,7 @@ public static class AdminAccountEndpoints
             }
         });
 
-        app.MapPost("/admin/accounts/rename", async (HttpRequest req) =>
+        accountsGroup.MapPost("/rename", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminRenameAccountRequest>();
             if (body is null || body.Id <= 0)
@@ -64,7 +74,7 @@ public static class AdminAccountEndpoints
             return Results.Json(new { ok = true, accounts = db.ListAccounts() });
         });
 
-        app.MapPost("/admin/accounts/reset", async (HttpRequest req) =>
+        accountsGroup.MapPost("/reset", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminAccountIdRequest>();
             if (body is null || body.Id <= 0)
@@ -75,11 +85,12 @@ public static class AdminAccountEndpoints
 
             db.ResetPlayer(body.Id);
             stateSvc.EvictPlayerState(body.Id);
+            ctx.GmPresence.RemovePlayerPresence(body.Id);
             ctx.Log($"\n[ADMIN] Reset account ID={body.Id} and evicted state cache.");
             return Results.Json(new { ok = true, activeAccountId = db.GetActivePlayerId(), accounts = db.ListAccounts() });
         });
 
-        app.MapPost("/admin/accounts/delete", async (HttpRequest req) =>
+        accountsGroup.MapPost("/delete", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminAccountIdRequest>();
             if (body is null || body.Id <= 0)
@@ -88,11 +99,12 @@ public static class AdminAccountEndpoints
             var ok = db.DeleteAccount(body.Id);
             if (!ok) return Results.NotFound(new { ok = false, message = $"Account ID={body.Id} not found." });
             stateSvc.EvictPlayerState(body.Id);
+            ctx.GmPresence.RemovePlayerPresence(body.Id);
             ctx.Log($"\n[ADMIN] Deleted account ID={body.Id} and evicted state cache.");
             return Results.Json(new { ok = true, activeAccountId = db.GetActivePlayerId(), accounts = db.ListAccounts() });
         });
 
-        app.MapGet("/admin/accounts/{id:long}/export", (long id) =>
+        accountsGroup.MapGet("/{id:long}/export", (long id) =>
         {
             var pkg = db.ExportAccountSave(id);
             if (pkg is null)
@@ -100,7 +112,7 @@ public static class AdminAccountEndpoints
             return Results.Json(pkg);
         });
 
-        app.MapPost("/admin/accounts/import", async (HttpRequest req) =>
+        accountsGroup.MapPost("/import", async (HttpRequest req) =>
         {
             var body = await req.ReadFromJsonAsync<AdminImportAccountRequest>();
             if (body?.Package is null)
@@ -127,10 +139,9 @@ public static class AdminAccountEndpoints
 
         app.MapPost("/admin/shutdown", (HttpContext httpCtx, IHostApplicationLifetime lifetime) =>
         {
-            var remoteIp = httpCtx.Connection.RemoteIpAddress;
-            if (remoteIp is not null && !System.Net.IPAddress.IsLoopback(remoteIp))
+            if (!AoEndpointContext.IsLoopbackRequest(httpCtx))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return AoEndpointContext.LoopbackForbidden();
             }
 
             ctx.Log("\n[ADMIN] Graceful shutdown requested via /admin/shutdown.");

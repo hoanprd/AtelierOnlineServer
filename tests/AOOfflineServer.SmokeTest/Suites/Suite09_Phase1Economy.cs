@@ -38,15 +38,16 @@ internal static partial class Program
             var (app, ctx, baseUrl, _) = await StartTestServerAsync(p9Db, repoConfigDir);
             var masterDataDir = AoPathResolver.ResolveRepoOrEnvPath(app.Configuration["AOServer:MasterDataDir"], "AO_MASTER_DATA_DIR", Path.Combine("data", "master"), repoRoot);
             var charaLookup = CharaMasterLookup.Load(masterDataDir);
-            var playableCharas = charaLookup.CharasByDf.Values.Where(c => c.Categ == 1).ToList();
+            var playableCharas = charaLookup.CharasByDf.Values.Where(c => c.IsGachaRecruitable).ToList();
             var poolCharaDfs = ctx.ConfigStore.Current.GachaPools
                 .Where(p => p.EntryKind == AoGachaEntryKind.Chara)
                 .Select(p => p.ItemDf)
                 .ToHashSet();
             var missingCharas = playableCharas
-                .Where(c => c.Df is not (1 or 2) && !poolCharaDfs.Contains(c.Df))
+                .Where(c => !poolCharaDfs.Contains(c.Df))
                 .Select(c => c.Df)
                 .ToList();
+            var forbiddenPoolCharas = new[] { 1, 2, 8, 9 }.Where(df => poolCharaDfs.Contains(df)).ToList();
             var invalidExcCharas = playableCharas.Where(c => c.ExcWealthDf <= 0).Select(c => c.Df).ToList();
             long playerId;
             SessionData ses;
@@ -291,8 +292,8 @@ internal static partial class Program
                     ? await PostAoAsync<ShopGachaDisassembleResponse>(http, baseUrlB, "/aoserver/nat/api/home/shop/gacha/Disassemble", ses,
                         new GachaDisassembleRequest { DF = 20003, LOT = [new GachaDisassembleLotRequest { NO = disItem.NO, ID = disItem.ID }] })
                     : null;
-                Check("9B-2 Gacha 41 charas verified + Ticket 19/20/21/34 deductions + 10x guarantee + Disassemble",
-                    playableCharas.Count == 41 && missingCharas.Count == 0 && invalidExcCharas.Count == 0
+                Check("9B-2 Gacha 37 recruitable charas verified (0 rows of 1/2/8/9) + Ticket 19/20/21/34 deductions + 10x guarantee + Disassemble",
+                    playableCharas.Count == 37 && missingCharas.Count == 0 && forbiddenPoolCharas.Count == 0 && invalidExcCharas.Count == 0
                     && gInfoPerm.API?.CTG.SelectMany(c => c.LIST).Any(b => b.DF == 20001) == true
                     && gInfoPerm.API!.CTG.SelectMany(c => c.LIST).All(b => b.DF != 10000)
                     && (gShow20001.API?.PKU?.CHR?.Count ?? 0) + (gShow20001.API?.PKU?.ITM?.Count ?? 0) > 0
@@ -304,7 +305,7 @@ internal static partial class Program
                     && gTkt34.ERR == 0 && Wth(gTkt34.WTH, 34) == 0 && disItem is not null
                     && disRes is { ERR: 0 } && (disRes.API?.Length ?? 0) == 1 && Wth(disRes.WTH, 2) > ethBeforeDis
                     && (disRes.INV_ADD?.RCK?.Count ?? 0) >= 1,
-                    $"charas={playableCharas.Count}, miss={missingCharas.Count}, badExc={invalidExcCharas.Count}, lot20={gTkt20.API?.LOT.Count}, disEth={ethBeforeDis}->{Wth(disRes?.WTH, 2)}");
+                    $"charas={playableCharas.Count}, miss={missingCharas.Count}, badPool={forbiddenPoolCharas.Count}, badExc={invalidExcCharas.Count}, lot20={gTkt20.API?.LOT.Count}, disEth={ethBeforeDis}->{Wth(disRes?.WTH, 2)}");
 
                 // 9D: Fairy Pick (com/fairy/Area, Item, Pick + reject when out of tickets)
                 var fArea = await PostAoAsync<FairyAreaResponse>(http, baseUrlB, "/aoserver/nat/api/com/fairy/Area", ses);

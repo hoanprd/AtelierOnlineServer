@@ -30,6 +30,10 @@ public sealed record MasterCharaEntry(
     }
 
     public int MaxGrade => Math.Max(7, GrowStars.Length + 1);
+
+    public bool IsCatalogPlayable => Categ == 1 && ExcWealthDf > 0 && Df is not (8 or 9);
+
+    public bool IsGachaRecruitable => Categ == 1 && ExcWealthDf > 0 && Df is not (1 or 2 or 8 or 9) && GrowStars.Length > 0;
 }
 
 public sealed record MasterBlazeLevelDef(int SkillDf, int ExpPt);
