@@ -131,23 +131,23 @@ internal static partial class Program
                 // 13A: 11 native Dungeon QuestAreas (ON/OFF) + 6 EN OBB alias QuestAreas (legacy & override ARA DF)
                 var nativeQaChecks = new (int Qdf, int Did, int Floor, int Pos)[]
                 {
-                    (100020002, 50001, 5, 607001),
+                    (100020002, 50001, 1, 607001),
                     (100020004, 50001, 5, 607002),
-                    (100027004, 50001, 5, 100027004),
+                    (100027004, 50001, 10, 100027004),
                     (100050001, 50001, 35, 100050001),
                     (100050002, 50001, 36, 100050002),
                     (100050003, 50001, 40, 100050003),
                     (100021002, 50002, 5, 707001),
                     (100028003, 20001, 10, 100028003),
                     (100034002, 60002, 1, 100034002),
-                    (100034004, 60002, 1, 100034004),
+                    (100034004, 60002, 10, 100034004),
                     (100031002, 100001, 30, 4002),
                 };
                 var aliasQaChecks = new (int Qdf, int Did, int Floor, int PrefabPos, int? LegacyAraDf)[]
                 {
                     (100041002, 70003, 1, 100034002, 100041002),
                     (100041003, 70003, 1, 100034004, null),
-                    (100042002, 70002, 1, 100034002, null),
+                    (100042002, 70002, 10, 100034002, null),
                     (100048002, 70002, 1, 100034002, 100042002),
                     (200040003, 70002, 1, 100034004, 200040003),
                     (100044003, 10001, 5, 4001, 100044003),
@@ -161,7 +161,7 @@ internal static partial class Program
                         new DungeonFloorCreateRequest { DF = tc.Did, NO = tc.Floor, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = tc.Pos, CNT = 1 }] } });
                     var entOff = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = tc.Did, NO = tc.Floor });
                     var gOff = entOff.API?.DGN?.GIM.FirstOrDefault(g => g.POS == tc.Pos);
-                    if (gOff is not { STA: 1, KILL: 1 }) qaFails.Add($"OFF:{tc.Did}/{tc.Pos}(sta={gOff?.STA})");
+                    if (gOff is not null) qaFails.Add($"OFF:{tc.Did}/{tc.Pos}(sta={gOff.STA})");
                 }
                 await RestartWithAsync(st =>
                 {

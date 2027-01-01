@@ -184,7 +184,7 @@ internal static partial class Program
             await PostAoAsync<ResponseDataCommon>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Create", ses,
                 new DungeonFloorCreateRequest { DF = 10002, NO = 3, PI = new DungeonPosInfoData { GIM = [new DungeonPosCountData { POS = 800014000, CNT = 1 }], ENS = [new DungeonPosCountData { POS = 800014008, CNT = 1 }, new DungeonPosCountData { POS = 800014010, CNT = 1 }] } });
             var f3EnterDuring007 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 10002, NO = 3 });
-            var f3QaOffDuring007 = f3EnterDuring007.API?.DGN?.GIM?.All(g => g.POS != 800014000 || g.STA == 1) == true;
+            var f3QaOffDuring007 = f3EnterDuring007.API?.DGN?.GIM?.All(g => g.POS != 800014000) == true;
 
             foreach (var qdf in new[] { 800014007, 800014008, 800014009, 800014010, 800014011, 800014012, 800014013 })
             {

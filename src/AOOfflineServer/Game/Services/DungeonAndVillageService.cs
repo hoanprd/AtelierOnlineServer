@@ -517,6 +517,18 @@ public sealed class DungeonAndVillageService
 
     internal static bool IsDungeonQuestAreaPos(int pos) => pos >= 4000;
 
+    internal bool IsDungeonQuestAllowedOnFloor(int dungeonId, int prefabPos, int questDf, int floorNo)
+    {
+        var gates = _store.Config.DungeonAnchorAliases
+            .Where(a => a.Kind == AoDungeonAnchorKind.FloorQuestGate
+                && a.DungeonId == dungeonId
+                && a.PrefabAnchorPos == prefabPos
+                && a.LogicalPos == questDf)
+            .ToList();
+        if (gates.Count == 0) return true; // Ungated per-quest (e.g. F-A 100028003/100027004, 100048002)
+        return gates.Any(g => g.FloorNo == 0 || g.FloorNo == floorNo);
+    }
+
     internal bool HasActiveDungeonQuestAreaLocked(
         PlayerGameState s,
         DungeonConfigRow dCfg,
@@ -525,22 +537,10 @@ public sealed class DungeonAndVillageService
         int prefabPos,
         MasterQuestCatalog catalog)
     {
-        // Shared Flow 2 prefab reuses POS=4001 on 1F (e.g. 20001 1F); keep 4001 gated to 5F so players don't skip floors.
-        if (prefabPos == 4001 && floorNo != 5) return false;
-        // Data-driven floor-specific QuestArea gates (config/table/DungeonAnchorAlias.csv)
-        var floorGates = _store.Config.DungeonAnchorAliases
-            .Where(a => a.Kind == AoDungeonAnchorKind.FloorQuestGate
-                && a.DungeonId == dungeonId
-                && a.PrefabAnchorPos == prefabPos)
-            .ToList();
-        if (floorGates.Count > 0)
-        {
-            var expected = floorGates.FirstOrDefault(g => g.FloorNo == floorNo)?.LogicalPos ?? 0;
-            return expected > 0 && s.Quests.Any(q => q.DF == expected && q.STT == (int)AoQuestState.Ordering);
-        }
         return s.Quests
             .Where(q => q.STT == (int)AoQuestState.Ordering && q.ARA is { Length: > 0 })
-            .Any(q => q.ARA!.Any(a => a.NOW < a.BDR
+            .Any(q => IsDungeonQuestAllowedOnFloor(dungeonId, prefabPos, q.DF, floorNo)
+                && q.ARA!.Any(a => a.NOW < a.BDR
                     && (a.DF == prefabPos || ResolveDungeonAnchorAlias(dungeonId, a.DF, AoDungeonAnchorKind.QuestArea) == prefabPos))
                 && catalog.QuestsByDf.TryGetValue(q.DF, out var mq)
                 && mq.Ara.Any(ma =>
@@ -549,22 +549,58 @@ public sealed class DungeonAndVillageService
     }
 
     internal void RefreshActiveDungeonQuestAreasLocked(
+        long playerId,
         PlayerGameState s,
         DungeonConfigRow dCfg,
         int dungeonId,
         int floorNo,
         FieldDataPayload payload)
     {
-        if (dCfg.Kind == AoDungeonKind.FieldDungeon || payload.GIM is null || payload.GIM.Length == 0) return;
+        // Do NOT early-return when payload.GIM is empty: floors whose only QuestArea was omitted on Create
+        // (e.g. 10002 1F before 800014006 completes) must dynamically inject it here from cached anchors.
+        if (dCfg.Kind == AoDungeonKind.FieldDungeon) return;
         var catalog = _master.GetMasterQuestCatalog();
-        foreach (var g in payload.GIM)
+        var gimList = (payload.GIM ?? []).ToList();
+        var changed = false;
+
+        for (var i = gimList.Count - 1; i >= 0; i--)
         {
+            var g = gimList[i];
             if (!IsDungeonQuestAreaPos(g.POS)) continue;
             var active = HasActiveDungeonQuestAreaLocked(s, dCfg, dungeonId, floorNo, g.POS, catalog);
-            g.DF = g.POS;
-            g.STA = active ? 0 : 1;
-            g.KILL = active ? 0 : 1;
+            if (!active)
+            {
+                gimList.RemoveAt(i);
+                _store.DungeonGimmickPos.TryRemove((playerId, dungeonId, floorNo, g.NO), out _);
+                changed = true;
+            }
+            else
+            {
+                g.DF = g.POS;
+                g.STA = 0;
+                g.KILL = 0;
+            }
         }
+
+        if (_store.DungeonFloorQuestAreaAnchors.TryGetValue((playerId, dungeonId, floorNo), out var qaAnchors)
+            && qaAnchors.Count > 0)
+        {
+            var nextNo = gimList.Count > 0 ? gimList.Max(x => x.NO) + 1 : 1;
+            foreach (var (pos, cnt) in qaAnchors)
+            {
+                if (!HasActiveDungeonQuestAreaLocked(s, dCfg, dungeonId, floorNo, pos, catalog)) continue;
+                var existing = gimList.Count(x => x.POS == pos);
+                for (var i = existing; i < cnt; i++)
+                {
+                    gimList.Add(new GimmickSpotData { NO = nextNo, POS = pos, DF = pos, STA = 0, KILL = 0 });
+                    _store.DungeonGimmickPos[(playerId, dungeonId, floorNo, nextNo)] = pos;
+                    nextNo++;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) payload.GIM = [.. gimList];
     }
 
     public (int Err, List<PopupInfoData>? Pop, string Reason) CreateDungeonFloor(PlayerAccount acc, DungeonFloorCreateRequest? req)
@@ -623,20 +659,34 @@ public sealed class DungeonAndVillageService
                     }
                 }
 
+                foreach (var k in _store.DungeonGimmickPos.Keys
+                    .Where(x => x.PlayerId == acc.Id && x.DungeonId == did && x.FloorNo == flr).ToList())
+                    _store.DungeonGimmickPos.TryRemove(k, out _);
+
+                var qaAnchors = new List<(int Pos, int Cnt)>();
                 idx = 1;
                 foreach (var g in req?.PI?.GIM ?? [])
                 {
                     var cnt = Math.Max(1, g.CNT);
+                    var isQa = IsDungeonQuestAreaPos(g.POS);
+                    if (isQa)
+                    {
+                        qaAnchors.Add((g.POS, cnt));
+                    }
+                    var isQaActive = isQa && HasActiveDungeonQuestAreaLocked(s, dCfg, did, flr, g.POS, catalog);
+                    // OG client ignores STA/KILL on QuestArea and only checks presence in DGN.GIM.
+                    if (isQa && !isQaActive)
+                    {
+                        continue;
+                    }
                     for (var i = 0; i < cnt; i++)
                     {
-                        var isQa = IsDungeonQuestAreaPos(g.POS);
-                        var isQaActive = isQa && HasActiveDungeonQuestAreaLocked(s, dCfg, did, flr, g.POS, catalog);
-                        var sta = isQa && !isQaActive ? 1 : 0;
-                        gim.Add(new GimmickSpotData { NO = idx, POS = g.POS, DF = isQa ? g.POS : 1, STA = sta, KILL = sta });
+                        gim.Add(new GimmickSpotData { NO = idx, POS = g.POS, DF = isQa ? g.POS : 1, STA = 0, KILL = 0 });
                         _store.DungeonGimmickPos[(acc.Id, did, flr, idx)] = g.POS;
                         idx++;
                     }
                 }
+                _store.DungeonFloorQuestAreaAnchors[(acc.Id, did, flr)] = qaAnchors;
 
                 idx = 1;
                 var normalPool = rule?.NormalEnemyDfs is { Length: > 0 }
@@ -897,7 +947,7 @@ public sealed class DungeonAndVillageService
 
             // Refresh active quest bosses & QuestAreas after quest completions/auto-starts.
             EnsureActiveDungeonQuestBossesLocked(s, dCfg, dungeonId, flr, payload);
-            RefreshActiveDungeonQuestAreasLocked(s, dCfg, dungeonId, flr, payload);
+            RefreshActiveDungeonQuestAreasLocked(acc.Id, s, dCfg, dungeonId, flr, payload);
 
             if (stateChanged) _store.SaveLocked(acc.Id, s);
 
@@ -1004,7 +1054,8 @@ public sealed class DungeonAndVillageService
             _field.DecrementOrRemoveToolLocked(s, useItemId);
 
             var (did, flr) = _store.ActiveDungeon.TryGetValue(acc.Id, out var d) ? d : (_store.Config.Global.DefaultFallbackDungeonId, 1);
-            var dArea = _store.Config.Dungeons.TryGetValue(did, out var dCfg) ? dCfg.ReturnArea : 1;
+            var dCfg = _store.Config.Dungeons.TryGetValue(did, out var dCfgTmp) ? dCfgTmp : null;
+            var dArea = dCfg?.ReturnArea ?? 1;
             var pos = _store.DungeonGimmickPos.TryGetValue((acc.Id, did, flr, gimmickNo), out var gp) ? gp : 0;
             if (_store.DungeonFloorCache.TryGetValue((acc.Id, did, flr), out var floorPayload))
             {
@@ -1035,6 +1086,7 @@ public sealed class DungeonAndVillageService
                             (ma.Df == matchDf || ResolveDungeonAnchorAlias(did, ma.Df, AoDungeonAnchorKind.QuestArea) == matchDf)
                             && (ma.Area == 0 || ma.Area == dArea));
                     if (!areaMatches) continue;
+                    if (!IsDungeonQuestAllowedOnFloor(did, matchDf, q.DF, flr)) continue;
                     var hit = false;
                     foreach (var cond in q.ARA)
                     {
@@ -1058,6 +1110,10 @@ public sealed class DungeonAndVillageService
                             if (changedQuests.All(x => x.DF != cd.DF)) changedQuests.Add(cd);
                         }
                     }
+                }
+                if (dCfg is not null && floorPayload is not null)
+                {
+                    RefreshActiveDungeonQuestAreasLocked(acc.Id, s, dCfg, did, flr, floorPayload);
                 }
             }
             else

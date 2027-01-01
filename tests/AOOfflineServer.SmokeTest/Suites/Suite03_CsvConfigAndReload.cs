@@ -46,7 +46,7 @@ internal static partial class Program
             && snap.Global.GachaDuplicateCandyCount == 10
             && snap.CharaStarterWeapons.Count == 33
             && !snap.Global.RetroactiveGetQuestCheck
-            && snap.DungeonAnchorAliases.Count == 23
+            && snap.DungeonAnchorAliases.Count == 47
             && snap.QuestBonusRewards.Count == 2
             && snap.QuestOverrides.Count == 6
             && snap.AreaUnlockRules.Count >= 12

@@ -50,6 +50,7 @@ public sealed class PlayerStateStore
     internal ConcurrentDictionary<(int AreaId, int GimmickNo), string> GimmickPrefabs { get; } = new();
     internal ConcurrentDictionary<(long PlayerId, int DungeonId, int FloorNo, int SpotNo), DungeonSpotMeta> DungeonSpotMeta { get; } = new();
     internal ConcurrentDictionary<(long PlayerId, int DungeonId, int FloorNo, int GimmickNo), int> DungeonGimmickPos { get; } = new();
+    internal ConcurrentDictionary<(long PlayerId, int DungeonId, int FloorNo), List<(int Pos, int Cnt)>> DungeonFloorQuestAreaAnchors { get; } = new();
     internal ConcurrentDictionary<int, List<EnemySpotData>> QuestEnemyTemplateCache { get; } = new();
     internal ConcurrentDictionary<int, List<GimmickSpotData>> QuestAreaTemplateCache { get; } = new();
     internal ConcurrentDictionary<(int AreaId, int Pos), (double X, double Z)> EnemySpotCoords { get; } = new();
@@ -132,6 +133,8 @@ public sealed class PlayerStateStore
             DungeonSpotMeta.TryRemove(k, out _);
         foreach (var k in DungeonGimmickPos.Keys.Where(x => x.PlayerId == playerId).ToList())
             DungeonGimmickPos.TryRemove(k, out _);
+        foreach (var k in DungeonFloorQuestAreaAnchors.Keys.Where(x => x.PlayerId == playerId).ToList())
+            DungeonFloorQuestAreaAnchors.TryRemove(k, out _);
     }
 
     internal static string NowJstString() => DateTime.UtcNow.AddHours(9).ToString("yyyy-MM-dd HH:mm:ss");
@@ -619,6 +622,7 @@ public sealed class PlayerStateStore
             ActiveBattleSessions.Clear();
             DungeonSpotMeta.Clear();
             DungeonGimmickPos.Clear();
+            DungeonFloorQuestAreaAnchors.Clear();
             _db.ResetAllPlayers();
         }
     }

@@ -23,3 +23,27 @@ Gõ // hoặc # để ẩn dòng,Mã DungeonID,POS logic từ quest.json / Quest
 ,30002,3112,2004,RareEnemyAnchor,0,EN OBB 30002 Flow 1/3/8/9 dùng neo 00002004_Spawner_Puni12 cho Metal Puni
 ,50001,3112,2005,RareEnemyAnchor,0,EN OBB 50001 Flow 1/2/3/8/9 dùng neo 00002005_RarePuni cho Metal Puni
 ,60002,3112,2004,RareEnemyAnchor,0,EN OBB 60002 Flow 1/2/3/8/9 dùng neo 00002004_RarePuni cho Metal Puni
+,20001,100010002,4001,FloorQuestGate,5,Ch.10 Ward of Brambles: chỉ mở 4001 tại 5F Flow 2 (chặn 1F Flow 2 - Sheet No.11)
+,20001,100045003,100028003,FloorQuestGate,30,Ch.45 Main 3: 100028003_QuestArea chỉ mở tại 30F Flow 8
+,20001,100045005,100028003,FloorQuestGate,35,Ch.45 Main 5: 100028003_QuestArea chỉ mở tại 35F Flow 8
+,10001,100004004,4001,FloorQuestGate,5,Ch.4 Main 4: 4001 chỉ mở tại 5F Flow 2 (chặn 15F Flow 2)
+,10001,100047004,4001,FloorQuestGate,5,Ch.47 Main 4: 4001 chỉ mở tại 5F Flow 2 (chặn 15F Flow 2)
+,10001,100044003,4001,FloorQuestGate,5,Ch.44 Main 3 (alias 4001): giữ ở 5F Flow 2 (chặn 15F; EN OBB 10F Flow 1 không có QuestArea)
+,100001,100005005,4001,FloorQuestGate,5,Ch.5 Main 5: 4001 chỉ mở tại 5F Flow 2
+,100001,800022019,4001,FloorQuestGate,30,EV=22 Dragon: 4001 mở tại 30F Flow 10 (gỡ bỏ hardcode 4001 != 5)
+,100001,100031002,4002,FloorQuestGate,30,Ch.31 Main 2 (最下層): 4002 chỉ mở tại 30F Flow 10 (chặn 5F/10F/20F/50F)
+,50001,100020002,607001,FloorQuestGate,1,Ch.20 Main 2: 607001 chỉ mở tại 1F Flow 2 (chặn 5F Flow 2)
+,50001,100020004,607002,FloorQuestGate,5,Ch.20 Main 4: 607002 chỉ mở tại 5F Flow 2 (chặn 1F Flow 2)
+,60002,100034002,100034002,FloorQuestGate,1,Ch.34 Main 2: 100034002 chỉ mở tại 1F Flow 2
+,60002,100034004,100034004,FloorQuestGate,10,Ch.34 Main 4: 100034004 chỉ mở tại 10F Flow 1
+,70002,100042002,100034002,FloorQuestGate,10,Ch.42 Main 2 (alias 100034002): chỉ mở tại 10F Flow 1 (riêng 100048002 để ungated tránh softlock)
+,70002,200040003,100034004,FloorQuestGate,1,Side Ch.40 (alias 100034004): chỉ mở tại 1F Flow 2
+,10002,800031007,800014000,FloorQuestGate,1,EV=31 Rerun Hoa Tiên 10002 1F: 800014000 cho 800031007
+,10002,800031009,800014000,FloorQuestGate,3,EV=31 Rerun Hoa Tiên 10002 3F: 800014000 cho 800031009
+,10002,800031012,800014000,FloorQuestGate,5,EV=31 Rerun Hoa Tiên 10002 5F: 800014000 cho 800031012
+,10002,800059007,800014000,FloorQuestGate,1,EV=59 Rerun Hoa Tiên 10002 1F: 800014000 cho 800059007
+,10002,800059009,800014000,FloorQuestGate,3,EV=59 Rerun Hoa Tiên 10002 3F: 800014000 cho 800059009
+,10002,800059012,800014000,FloorQuestGate,5,EV=59 Rerun Hoa Tiên 10002 5F: 800014000 cho 800059012
+,10002,800069007,800014000,FloorQuestGate,1,EV=69 Rerun Hoa Tiên 10002 1F: 800014000 cho 800069007
+,10002,800069009,800014000,FloorQuestGate,3,EV=69 Rerun Hoa Tiên 10002 3F: 800014000 cho 800069009
+,10002,800069012,800014000,FloorQuestGate,5,EV=69 Rerun Hoa Tiên 10002 5F: 800014000 cho 800069012

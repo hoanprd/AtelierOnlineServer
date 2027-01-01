@@ -255,7 +255,7 @@ internal static partial class Program
                     }
                 });
             var d20001F1 = await PostAoAsync<DungeonFieldDataResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/floor/Enter", ses, new DungeonFloorRequest { DF = 20001, NO = 1 });
-            var f1QaSuppressed = d20001F1.API?.DGN?.GIM.FirstOrDefault(g => g.POS == 4001)?.STA == 1;
+            var f1QaSuppressed = d20001F1.API?.DGN?.GIM.All(g => g.POS != 4001) == true;
             var f1TreantSpot = d20001F1.API?.DGN?.ENS.FirstOrDefault(e => e.DF == 200010003);
             var f1Pick = await PostAoAsync<SpotPickResponse>(http, baseUrl, "/aoserver/nat/api/explore/dungeon/spot/Pick", ses, new SpotPickRequest { PP = 1 });
             var f1PickValid = (f1Pick.INV_ADD?.RCK ?? []).All(i => i.DF is 10010001 or 10010006 or 10020002);
