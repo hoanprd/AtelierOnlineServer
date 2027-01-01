@@ -1945,4 +1945,35 @@ Toàn bộ lỗi phát hiện qua kiểm thử thực tế trên bản sao `phas
 - **Toàn vẹn:** `git status --short` rỗng, `config/backups` = `False`, `4/4` SHA-256 bảo vệ khớp tuyệt đối (`ao_private.db`: `A856E7E1...`).
 - **Phạm vi chưa kiểm:** Không gửi trực tiếp MessagePack mã hóa `POST /home/Enter` từ PowerShell (đã xác minh `ACTIVE_HOME_BANNERS=3` qua `/admin/events` + 3 PNG `200 OK`, cùng `SmokeTest` & live MuMu trước đó); không giải nén toàn bộ `AOBundle.zip` (`3.1 GB`) vào `%TEMP%` mà gắn `--AOServer:MasterDataDir` chỉ đọc; không kích hoạt gameplay `GetOrLoadLocked` trên bản clone ở bước HTTP read-only (migration `equip_qtylm_sync_v1` đã kiểm chứng live trên MuMu ở §59).
 
+---
+
+## §62 — Phát hành `AO_Patch_v1.0.5.zip` (`Latest` — `hoanprd/AOOfflineServer-Updates`) & Nghiệm thu Gate #4 Clean-Machine (`2027-01-02`)
+
+### 1. Thông số Gói Vá Tích lũy (`v1.0.0 → v1.0.5`)
+- **4 commit mã nguồn trên `origin/Develop` (từ `v1.0.4` `3b6de89`):**
+  - `eb03db6` — `fix(gmtool): align Gacha DispOrder, MailWithdraw nullables & AdventSeason bilingual DTOs`
+  - `0a45935` — `feat(degree): add tiered R-A title rewards, auto-grant present box & M-C catch-up migration`
+  - `04845ad` — `fix(login-bonus): emit preview sheetId+1 on Day 7 repeat cycle to prevent UI freeze`
+  - `9b02e7f` — `fix(dungeon): omit inactive PartsProcedural QuestAreas & add per-quest FloorQuestGate (Sheet No.11)`
+- **Release URL:** `https://github.com/hoanprd/AOOfflineServer-Updates/releases/tag/v1.0.5` (`publishedAt: 2027-01-01T17:26:21Z`, `AO_Patch_v1.0.5.zip` + `latest.json`, HTTP `302` live CDN OK).
+- **Gói vá:** [AO_Patch_v1.0.5.zip](file:///e:/PostGitHub/AOPrivateServer/dist/patches/v1.0.5/AO_Patch_v1.0.5.zip) (`55,755,167 B` = **`53.17 MB`**, `26` file / `27` entries, `0` xóa, `0` blacklist, `0` hardcode path, `CRC=None`).
+- **SHA-256:** **`df82a79f1ba34b9abba1cbed7e6e296d6d1c0e9fc58f9ddd36ddceeaec1863e5`** | `latest.json`: `1,565 B`, `SHA-256 = 5b0eb820527493ad5c2c385155a65eb7fbfb588587f567909365d5ca188e2e8b`.
+- **`minBaseVersion="1.0.0"`, `minApkVersion="1.0.0"`, `includesLauncher=true`:**
+  - `AOOfflineServer.Launcher.exe` (`54,477,363 B`, SHA `94f11871818eab3ba75a8c3b89f2f98b64b4d159d57fa8b6d1a6ee91755e72f3`)
+  - `config/table/GachaBanner.csv`: xuất từ `HEAD` sạch (`2,244 B`, SHA `ef327adc4116da328cc085e306cb03f941994909ec786dfc0157a2d856f561b6`), loại trừ hoàn toàn chỉnh sửa cục bộ `E60B1ABF...` (giữ nguyên trên working tree người dùng).
+  - `config/table/DegreeMissionRules.csv` (`94,728 B`, `lf_eq=True` vs `HEAD`, `809/810` populated), `config/table/DungeonAnchorAlias.csv` (`5,620 B`, `lf_eq=True` vs `HEAD`, `47` active / `27` `FloorQuestGate`), `localization/Localization.csv` (`10,054,315 B`, `exact=True`), `localization/compiled/loc_table.bin` (`356,304 B`, SHA `e9b253a2...`, `11,290` keys, `1,647` EN degree titles), `server/gm/gm_icons.zip` (`3,092,324 B`), `server/AOOfflineServer{.Core,}.dll/.exe`.
+
+### 2. Nghiệm thu Gate #4 Clean-Machine Real Patch & QA Sign-Off (`prd-online-tester` `6/6 PASS` + `prd-online-qa` **`GO`**, `0 P0 / 0 P1 / 0 P2`)
+- Giải nén sạch `dist/AOOfflineServer_Win64_v1.0.zip` vào `%TEMP%\ao_gate4_v105_20270102_002003` (`ANDROID_ADB_SERVER_PORT=5053`) → áp dụng trực tiếp `AO_Patch_v1.0.5.zip` (`AO_SKIP_POST_SWAP_RELAUNCH` bỏ trống).
+- **Self-swap thật (`G4-01/G4-02`):** `OLD_LAUNCHER_EXIT_CODE=0`, `Ok=true, NewVersion="1.0.5", FilesApplied=26, FilesDeleted=0, RequiresLauncherSelfSwap=true`; Launcher `v1.0.5` tự relaunch (`PID 22472`, SHA `94f11871...`), `server/version.json = "1.0.5"`, `GachaBanner.csv` = clean `HEAD` (`ef327adc...`), `_patch_staging`/`*.bak`/`*.new`/`*.cmd` = `0`, Windows App Event errors = `0`.
+- **UI & Server độc lập (`port 18198`, `gate4_v105_proofs/`, `G4-03/G4-04/G4-05`):**
+  - `GET /health`: `200`, `configTables=49`, `customBundleCount=8226`, `catchAllCount=0`; `GET /admin/gm/overview`: `200`, `gmIconsCount=1736`.
+  - `POST /admin/gm/gacha/banner/save` (`20004`, `dispOrder="40"`): **`200 OK`** (backup trong `%TEMP%\...\config\backups\`); `GET /admin/gm/events`: `200 OK` (`ADVENT_COUNT=19`, bilingual DTOs OK); `POST /admin/gm/mail/withdraw` nullable: `400` JSON sạch (không lỗi `Invalid JSON payload`/`500`).
+  - `server_gate4_save.log`: `LOG_LINES=66, SUSPICIOUS_HITS=0`, `server_gate4_err.log = 0 B`, `/admin/shutdown`: `WAL_EXISTS=False, WAL_LEN=0`. *(Lưu ý: `Catch-All=1` trên `gm_01_server.png` do probe ban đầu gọi nhầm `PUT /admin/gm/gacha/20004` thay vì `POST /admin/gm/gacha/banner/save`; đã xác nhận sạch ở `server_gate4_save.log`.)*
+  - Visual PNG: `launcher_ui/ui_new_01_main.png` (`1450x825`), `gm/launcher_with_gm_link.png` (`v1.0.5`, `GM Tool`), `gm/gm_01_server.png`, `gm/gm_07_gacha.png`, `gm/gm_10_catalog_filter_click.png` sắc nét. *(`launcher_v105_relaunch.png` `1160x660` là artifact DPI của `PrintWindow` bên ngoài ở màn `125%`, không phải lỗi DPI Launcher.)*
+- **Vòng đời tiến trình & Dọn dẹp (`G4-06`):** `WM_CLOSE` (`EXIT_CODE=0`, `LEFTOVER_AFTER_WM_CLOSE=0`), `Stop-Process -Force` (`LEFTOVER_AFTER_FORCE_KILL=0`), xóa `%TEMP%\ao_gate4_v105_20270102_002003` **ngay lần #1** (`TEMP_EXISTS=False`).
+- **Toàn vẹn:** `git status -s` chỉ có ` M config/table/GachaBanner.csv` (`E60B1ABF...`), `4/4` SHA-256 bảo vệ khớp tuyệt đối (`ao_private.db`: `BCC70B94...`).
+- **Phạm vi chưa kiểm:** Không gửi lại MessagePack gameplay mã hóa trực tiếp từ PowerShell hoặc chạy lại MuMu E2E trên bản `%TEMP%` (đã qua `SmokeTest 259/259` và MuMu live E2E trên đúng mã `9b02e7f` trước khi đóng gói); chỉ test nâng cấp trực tiếp `v1.0.0 → v1.0.5` (`minBaseVersion="1.0.0"`), chưa chạy multi-hop `v1.0.0 → v1.0.4 → v1.0.5`.
+
+
 
