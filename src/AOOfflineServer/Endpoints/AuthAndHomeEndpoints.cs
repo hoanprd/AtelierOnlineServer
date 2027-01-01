@@ -453,6 +453,7 @@ public static class AuthAndHomeEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var titles = stateSvc.BuildTitleMissions(account);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
 
             var resp = new MissionTitleResponse
             {
@@ -460,6 +461,8 @@ public static class AuthAndHomeEndpoints
                 SVR = new ServerInfoData { MODE = 0, TIME = AoEndpointContext.NowJst() },
                 SES = new SessionData { ID = (int)account.Id, CNT = scnt, CV = clientVersion },
                 USER = AoEndpointContext.ToUserInfo(account),
+                PNT = pnt,
+                DMS = dms,
                 API = titles
             };
             ctx.Log($"    [RESP] MissionTitle -> ID={account.Id}, count={titles.Length}");

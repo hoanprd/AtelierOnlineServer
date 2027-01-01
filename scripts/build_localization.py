@@ -59,6 +59,15 @@ from localization_seed_lnc_srv import (
     VILLAGE_EN,
 )
 
+# Degree / Title mission reward server literals (merged here to keep --extract lossless).
+SRV_LITERAL_ENTRIES = [
+    *SRV_LITERAL_ENTRIES,
+    ("SRV_TTL_DEGREE_REWARD", "称号ミッション報酬", "Title Mission Reward"),
+    ("SRV_MSG_DEGREE_DESC_FMT", "称号「{0}」の達成報酬です。", 'Reward for clearing title "{0}".'),
+    ("SRV_TTL_DEGREE_CATCHUP", "称号報酬（一括付与）", "Title Catch-Up Reward"),
+    ("SRV_MSG_DEGREE_CATCHUP_FMT", "達成済みの称号 {0} 件分の報酬です。", "Catch-up rewards for {0} cleared titles."),
+]
+
 REPO_ROOT = SCRIPT_DIR.parent
 LOC_DIR = REPO_ROOT / "localization"
 CSV_PATH = LOC_DIR / "Localization.csv"
@@ -693,6 +702,9 @@ def cmd_extract(args: argparse.Namespace) -> None:
         for row_idx, r in enumerate(jp_list):
             if not isinstance(r, dict):
                 continue
+            # Composite-key rule (shared with AOOfflineServer DegreeService / MasterQuestCatalog):
+            # row_idx is 0-based within jp_list (e.g. degree.json "List").
+            # Unique DF -> MST_degree_{DF}_NAME; multi-row DF (id_counts[DF] > 1) -> MST_degree_{DF}_r{row_idx}_NAME.
             rid = r.get(id_key, row_idx)
             use_row_suffix = id_counts.get(rid, 0) > 1 or rid is None
             id_tok = f"{rid}_r{row_idx}" if use_row_suffix else f"{rid}"
@@ -1296,7 +1308,7 @@ def cmd_compile(args: argparse.Namespace) -> None:
     loc_by_id: dict[str, tuple[str, str, str]] = {id_t: (jp, en, vi) for id_t, jp, en, vi in rows}
     print(f"[COMPILE] Loaded {len(rows):,} entries from {CSV_PATH}")
 
-    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName + MST_chara_* + MST_quest_*_{NAME,DESC} + MST_wealth_*_{NAME,DESC} + MST_item_*_{NAME,DESC})
+    # 1. Compile loc_table.bin (LNC_* + SRV_* + UI_* + MST_gateInfo_*_strName + MST_chara_* + MST_quest_*_{NAME,DESC} + MST_wealth_*_{NAME,DESC} + MST_item_*_{NAME,DESC} + MST_degree_*_NAME)
     runtime_entries: dict[str, list[str]] = {}
     for id_t, jp, en, vi in rows:
         if (
@@ -1304,6 +1316,7 @@ def cmd_compile(args: argparse.Namespace) -> None:
             or (id_t.startswith("MST_gateInfo_") and id_t.endswith("_strName"))
             or (id_t.startswith("MST_quest_") and id_t.endswith(("_NAME", "_DESC")))
             or (id_t.startswith(("MST_wealth_", "MST_item_")) and id_t.endswith(("_NAME", "_DESC")))
+            or (id_t.startswith("MST_degree_") and id_t.endswith("_NAME"))
         ):
             runtime_entries[id_t] = [jp, en, vi]
     payload = json.dumps(
@@ -1816,12 +1829,26 @@ def cmd_verify(args: argparse.Namespace) -> None:
         obj = json.loads(raw.decode("utf-8"))
         entries = obj["entries"]
         print(f"[VERIFY] loc_table.bin decrypt OK ({len(entries):,} runtime keys)")
-        for req_k in ("MST_item_10470001_DESC", "MST_wealth_55_DESC"):
+        for req_k in (
+            "MST_item_10470001_DESC",
+            "MST_wealth_55_DESC",
+            "SRV_TTL_DEGREE_REWARD",
+            "SRV_MSG_DEGREE_DESC_FMT",
+            "SRV_TTL_DEGREE_CATCHUP",
+            "SRV_MSG_DEGREE_CATCHUP_FMT",
+            "MST_degree_2002_NAME",
+            "MST_degree_2006_NAME",
+            "MST_degree_11_r43_NAME",
+        ):
             vals = entries.get(req_k)
             if not isinstance(vals, list) or len(vals) < 2 or not str(vals[1]).strip():
                 errors.append(f"loc_table.bin missing non-empty EN entry for {req_k}: {vals!r}")
             elif has_cjk(str(vals[1])):
                 errors.append(f"loc_table.bin EN entry contains CJK for {req_k}: {vals[1]!r}")
+        deg_rt_count = sum(1 for k in entries if k.startswith("MST_degree_") and k.endswith("_NAME"))
+        if deg_rt_count < 1600:
+            errors.append(f"loc_table.bin MST_degree_*_NAME count too low: {deg_rt_count}")
+        print(f"[VERIFY] Degree runtime keys OK (MST_degree_*_NAME={deg_rt_count:,}, 4 SRV + 2002/2006/11_r43)")
 
     # Check loc_manifest.json hashes/sizes & MasterOverride invariants
     if not EN_MANIFEST_PATH.exists():

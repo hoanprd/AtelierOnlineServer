@@ -261,6 +261,7 @@ public sealed class EconomyService
                 }
             }
             var alcUnlocked = added.Count > 0 && _recipe.UnlockRecipesForObtainedItemsLocked(s, added.Select(x => x.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory, s);
             _store.SaveLocked(acc.Id, s);
 

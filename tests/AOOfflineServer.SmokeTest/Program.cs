@@ -61,6 +61,7 @@ internal static partial class Program
             ("20", RunArchitectureAndWalAuditSuiteAsync),
             ("21", RunCommunityWave4AuditSuiteAsync),
             ("22", RunGmToolStudioAuditSuiteAsync),
+            ("23", RunDegreeTitleRewardsAuditSuiteAsync),
         };
 
         var sw = Stopwatch.StartNew();

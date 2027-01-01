@@ -18,8 +18,9 @@ public sealed class DungeonAndVillageService
     private readonly QuestService _quest;
     private readonly RecipeService _recipe;
     private readonly DailyMissionService _dailyMission;
+    private readonly DegreeService _degree;
 
-    public DungeonAndVillageService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, FieldService field, QuestService quest, RecipeService recipe, DailyMissionService dailyMission)
+    public DungeonAndVillageService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, FieldService field, QuestService quest, RecipeService recipe, DailyMissionService dailyMission, DegreeService degree)
     {
         _store = store;
         _master = master;
@@ -28,6 +29,7 @@ public sealed class DungeonAndVillageService
         _quest = quest;
         _recipe = recipe;
         _dailyMission = dailyMission;
+        _degree = degree;
     }
 
     internal VillageConfigRow ResolveVillageConfig(int townId)
@@ -974,6 +976,7 @@ public sealed class DungeonAndVillageService
             }
 
             _recipe.UnlockRecipesForObtainedItemsLocked(s, dropped.Select(i => i.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory);
             _store.SaveLocked(acc.Id, s);
 
@@ -1082,6 +1085,7 @@ public sealed class DungeonAndVillageService
                 _store.SyncInventoryCounts(s.Inventory);
             }
 
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             return (
                 new GimmickActivateData { ACT = true },

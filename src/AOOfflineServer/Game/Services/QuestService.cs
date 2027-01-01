@@ -601,6 +601,7 @@ public sealed class QuestService
         {
             _recipe.ReconcileRecipesLocked(s);
         }
+        _degree.EvaluateAndGrantDegreeRewardsLocked(s);
         return changed;
     }
 
@@ -1066,6 +1067,7 @@ public sealed class QuestService
             }
 
             _recipe.UnlockRecipesForObtainedItemsLocked(s, added.Select(i => i.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory, s);
             _store.SaveLocked(acc.Id, s);
             return (

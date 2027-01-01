@@ -204,6 +204,8 @@ SRV_TTL_LIMIT_BREAK,限界突破,Limit Break,
 SRV_TTL_DAILY_REWARD,デイリーミッション報酬,Daily Mission Reward,
 SRV_TTL_CH5_REWARD,第5章クリア報酬,Chapter 5 Clear Reward,
 SRV_TTL_PRESENT,プレゼント,Present Box,
+SRV_TTL_DEGREE_REWARD,称号ミッション報酬,Title Mission Reward,Thưởng Nhiệm Vụ Danh Hiệu
+SRV_TTL_DEGREE_CATCHUP,称号報酬（一括付与）,Title Catch-Up Reward,Thưởng Bù Danh Hiệu
 SRV_MSG_MAT_LOCKED,保護中または装備中のアイテムは材料にできません。,Protected or equipped items cannot be used as materials.,
 SRV_MSG_NO_ETHER,エーテルが不足しています。,Not enough Ether.,
 SRV_MSG_NO_SPOON,妖精スプーンが不足しています。,Not enough Fairy Spoons.,
@@ -245,6 +247,8 @@ SRV_MSG_CH5_ENH_TKT,強化クエストチケット×3を受け取ってくださ
 SRV_MSG_CH5_SPN_TKT,スプーンクエストチケット×2を受け取ってください。,Please claim Spoon Quest Ticket x2.,
 SRV_MSG_RCK_FULL,リュックがいっぱいです。空きを作ってから受け取ってください。,Your Rucksack is full. Free up space before claiming.,
 SRV_MSG_SHOP_RCK_FULL,リュックがいっぱいのため購入できません。空きを作ってください。,Cannot purchase: your Rucksack is full. Free up space.,
+SRV_MSG_DEGREE_DESC_FMT,称号「{0}」の達成報酬です。,"Reward for clearing title ""{0}"".","Phần thưởng hoàn thành danh hiệu ""{0}""."
+SRV_MSG_DEGREE_CATCHUP_FMT,達成済みの称号 {0} 件分の報酬です。,Catch-up rewards for {0} cleared titles.,Phần thưởng bù cho {0} danh hiệu đã đạt.
 UI_TOWN_LEAVE,出る,Leave,
 UI_FTITLE_00_MAIN,アカデミー,Academy,
 UI_FTITLE_00_SUB,王立学術学園,Royal Academy of Sciences,

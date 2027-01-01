@@ -18,8 +18,9 @@ public sealed class FieldService
     private readonly RecipeService _recipe;
     private readonly RankingService _ranking;
     private readonly DailyMissionService _dailyMission;
+    private readonly DegreeService _degree;
 
-    public FieldService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, QuestService quest, RecipeService recipe, RankingService ranking, DailyMissionService dailyMission)
+    public FieldService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, QuestService quest, RecipeService recipe, RankingService ranking, DailyMissionService dailyMission, DegreeService degree)
     {
         _store = store;
         _master = master;
@@ -28,6 +29,7 @@ public sealed class FieldService
         _recipe = recipe;
         _ranking = ranking;
         _dailyMission = dailyMission;
+        _degree = degree;
     }
 
     public ExploreRoomCreateData CreateRoom(PlayerAccount acc, string? pho, int areaId)
@@ -770,6 +772,7 @@ public sealed class FieldService
                 if (changedQuests.All(x => x.DF != reconciled.DF)) changedQuests.Add(reconciled);
             }
 
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
                 ? _store.BuildLocalizedQuestSummary(changedQuests)
@@ -1007,6 +1010,7 @@ public sealed class FieldService
             }
 
             _recipe.UnlockRecipesForObtainedItemsLocked(s, dropped.Select(i => i.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory);
             _store.SaveLocked(acc.Id, s);
             var qstDelta = changedQuests.Count > 0
@@ -1084,6 +1088,7 @@ public sealed class FieldService
             }
 
             _recipe.UnlockRecipesForObtainedItemsLocked(s, dropped.Select(i => i.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory);
             _store.SaveLocked(acc.Id, s);
             var qstDelta = changedQuests.Count > 0

@@ -64,7 +64,9 @@ public sealed record MasterDegreeEntry(
     string Name,
     string Desc,
     int Prio,
-    int KeySideQuest);
+    int KeySideQuest,
+    int RowIndex = 0,
+    bool IsMultiRow = false);
 
 public sealed record MasterExtraQuestEntry(
     int Df,
@@ -498,11 +500,20 @@ public sealed class MasterQuestCatalog
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(path));
             if (!TryGetArrayProp(doc.RootElement, "List", "m_vList", out var arr)) return map;
+            var dfCounts = new Dictionary<int, int>();
             foreach (var el in arr.EnumerateArray())
             {
+                var cDf = GetInt(el, "DF");
+                dfCounts[cDf] = dfCounts.GetValueOrDefault(cDf, 0) + 1;
+            }
+            var rowIdx = 0;
+            foreach (var el in arr.EnumerateArray())
+            {
+                var currentIdx = rowIdx++;
                 var df = GetInt(el, "DF");
                 var stp = GetInt(el, "STP");
                 if (df <= 0) continue;
+                var isMultiRow = dfCounts.GetValueOrDefault(df, 0) > 1;
                 map[(df, stp)] = new MasterDegreeEntry(
                     df,
                     stp,
@@ -511,7 +522,9 @@ public sealed class MasterQuestCatalog
                     GetStr(el, "NAME"),
                     GetStr(el, "DESC"),
                     GetInt(el, "PRIO"),
-                    GetInt(el, "KEY_SIDE_QUEST"));
+                    GetInt(el, "KEY_SIDE_QUEST"),
+                    currentIdx,
+                    isMultiRow);
             }
         }
         catch (Exception ex) { AoDiag.Warn("MasterQuestCatalog", "Ignored non-fatal error", ex); }

@@ -78,6 +78,7 @@ public sealed class PlayerGameState
     public List<EquipFavoInfoData> EquipFavCd { get; set; } = [];
     public List<EquipFavoSubInfoData> EquipFavSub { get; set; } = [];
     public HashSet<int> ClearedQuestDfs { get; set; } = [];
+    public HashSet<string> GrantedDegreeSteps { get; set; } = [];
     public Dictionary<int, int> QuestClearCounts { get; set; } = new();
     public Dictionary<int, string> QuestLastClearedJst { get; set; } = new();
     public Dictionary<int, int> UnlockedFlags { get; set; } = new();

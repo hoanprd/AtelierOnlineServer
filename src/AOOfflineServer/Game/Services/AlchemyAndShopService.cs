@@ -19,8 +19,9 @@ public sealed class AlchemyAndShopService
     private readonly EventService _event;
     private readonly RecipeService _recipe;
     private readonly QuestService _quest;
+    private readonly DegreeService _degree;
 
-    public AlchemyAndShopService(PlayerStateStore store, IMasterDataRepository master, EquipmentService equipment, DailyMissionService dailyMission, GrowService grow, EventService @event, RecipeService recipe, QuestService quest)
+    public AlchemyAndShopService(PlayerStateStore store, IMasterDataRepository master, EquipmentService equipment, DailyMissionService dailyMission, GrowService grow, EventService @event, RecipeService recipe, QuestService quest, DegreeService degree)
     {
         _store = store;
         _master = master;
@@ -30,6 +31,7 @@ public sealed class AlchemyAndShopService
         _event = @event;
         _recipe = recipe;
         _quest = quest;
+        _degree = degree;
     }
 
     public RecipeListData GetRecipes(PlayerAccount acc)
@@ -576,6 +578,7 @@ public sealed class AlchemyAndShopService
 
             _recipe.UnlockRecipesForObtainedItemsLocked(s, invAdded.Select(i => i.DF));
             RecipeService.SyncAlchemyRecipesLocked(s);
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             return (
                 0,
@@ -1005,6 +1008,7 @@ public sealed class AlchemyAndShopService
                 questChanges = _quest.ReconcileQuestsAndDegreesLocked(s);
             }
             _dailyMission.RecordDailyProgressLocked(s, AoDailyMissionMetricKind.GachaDraw, Math.Max(1, lots.Count));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SyncInventoryCounts(s.Inventory, s);
             _store.SaveLocked(acc.Id, s);
 

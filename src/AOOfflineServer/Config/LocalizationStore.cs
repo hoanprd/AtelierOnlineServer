@@ -161,6 +161,7 @@ public sealed class LocalizationStore : ILocalizationProvider
         || line.StartsWith("MST_wealth_", StringComparison.Ordinal)
         || line.StartsWith("MST_item_", StringComparison.Ordinal)
         || line.StartsWith("MST_skill_", StringComparison.Ordinal)
+        || line.StartsWith("MST_degree_", StringComparison.Ordinal)
         || line.StartsWith("\"SRV_", StringComparison.Ordinal)
         || line.StartsWith("\"LNC_", StringComparison.Ordinal)
         || line.StartsWith("\"UI_", StringComparison.Ordinal)
@@ -169,7 +170,8 @@ public sealed class LocalizationStore : ILocalizationProvider
         || line.StartsWith("\"MST_quest_", StringComparison.Ordinal)
         || line.StartsWith("\"MST_wealth_", StringComparison.Ordinal)
         || line.StartsWith("\"MST_item_", StringComparison.Ordinal)
-        || line.StartsWith("\"MST_skill_", StringComparison.Ordinal);
+        || line.StartsWith("\"MST_skill_", StringComparison.Ordinal)
+        || line.StartsWith("\"MST_degree_", StringComparison.Ordinal);
 
     // Keep static helpers temporarily forwarding to Core for callers/tests
     public static string UnescapeCsvValue(string s) => LocalizationBinaryCodec.UnescapeCsvValue(s);

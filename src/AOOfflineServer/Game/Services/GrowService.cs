@@ -14,12 +14,14 @@ public sealed class GrowService
     private readonly PlayerStateStore _store;
     private readonly IMasterDataRepository _master;
     private readonly EquipmentService _equipment;
+    private readonly DegreeService _degree;
 
-    public GrowService(PlayerStateStore store, IMasterDataRepository master, EquipmentService equipment)
+    public GrowService(PlayerStateStore store, IMasterDataRepository master, EquipmentService equipment, DegreeService degree)
     {
         _store = store;
         _master = master;
         _equipment = equipment;
+        _degree = degree;
     }
 
     internal FormulaData BuildHomeExpCoef()
@@ -258,6 +260,7 @@ public sealed class GrowService
                 THR_H = afBounds.Max
             };
 
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             var data = new GrowPotionResultData
             {
@@ -325,6 +328,7 @@ public sealed class GrowService
             s.Inventory.CON?.RemoveAll(it => toConsume.Contains(it.ID));
             mmb.FDM = nextNo;
 
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             var info = BuildFoodInfoInnerLocked(s, mmb);
             var data = new GrowFoodResultData
@@ -384,6 +388,7 @@ public sealed class GrowService
 
             mmb.GRD++;
             mmb.LVCAP = Math.Min(maxGrd * 10, Math.Max(mmb.LVCAP + 10, mmb.GRD * 10));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
 
             var data = new GrowExceedResultData

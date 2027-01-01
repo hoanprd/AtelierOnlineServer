@@ -21,8 +21,9 @@ public sealed class BattleService
     private readonly RankingService _ranking;
     private readonly EquipmentService _equipment;
     private readonly DailyMissionService _dailyMission;
+    private readonly DegreeService _degree;
 
-    public BattleService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, FieldService field, DungeonAndVillageService dungeon, QuestService quest, RecipeService recipe, RankingService ranking, EquipmentService equipment, DailyMissionService dailyMission)
+    public BattleService(PlayerStateStore store, IMasterDataRepository master, WorldRuleService worldRule, FieldService field, DungeonAndVillageService dungeon, QuestService quest, RecipeService recipe, RankingService ranking, EquipmentService equipment, DailyMissionService dailyMission, DegreeService degree)
     {
         _store = store;
         _master = master;
@@ -34,6 +35,7 @@ public sealed class BattleService
         _ranking = ranking;
         _equipment = equipment;
         _dailyMission = dailyMission;
+        _degree = degree;
     }
 
     internal BattlePlayerInfoData ToBattlePlayer(PlayerGameState s, int formationNo, int ia, PartyMemberData mmb)
@@ -752,6 +754,7 @@ public sealed class BattleService
                 ? _ranking.ProcessBattleScoreLocked(s, req?.SCR, areaId, killedEnemies)
                 : new BattleFinishMiniRankingScoreData();
             _recipe.UnlockRecipesForObtainedItemsLocked(s, addedItems.Concat(questRewardAdded).Select(i => i.DF));
+            _degree.EvaluateAndGrantDegreeRewardsLocked(s);
             _store.SaveLocked(acc.Id, s);
             QuestSummaryData? questDelta = changedQuests.Count > 0
                 ? _store.BuildLocalizedQuestSummary(changedQuests)

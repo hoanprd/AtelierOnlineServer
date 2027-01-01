@@ -18,8 +18,9 @@ public sealed class TreasureService
     private readonly EquipmentService _equipment;
     private readonly EventService _event;
     private readonly GrowService _grow;
+    private readonly DegreeService _degree;
 
-    public TreasureService(PlayerStateStore store, IMasterDataRepository master, RecipeService recipe, DailyMissionService dailyMission, EquipmentService equipment, EventService @event, GrowService grow)
+    public TreasureService(PlayerStateStore store, IMasterDataRepository master, RecipeService recipe, DailyMissionService dailyMission, EquipmentService equipment, EventService @event, GrowService grow, DegreeService degree)
     {
         _store = store;
         _master = master;
@@ -28,6 +29,7 @@ public sealed class TreasureService
         _equipment = equipment;
         _event = @event;
         _grow = grow;
+        _degree = degree;
     }
 
     private const int MaxHuntMembers = 5;
@@ -822,6 +824,7 @@ public sealed class TreasureService
             _recipe.UnlockRecipesForObtainedItemsLocked(s, addedItems.Select(i => i.DF));
             _store.SyncInventoryCounts(s.Inventory);
         }
+        _degree.EvaluateAndGrantDegreeRewardsLocked(s);
 
         var result = new HuntResultData
         {

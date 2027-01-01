@@ -81,6 +81,7 @@ public static class GrowEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
             var ids = parsed?.USE?.Select(u => u.ID).ToArray() ?? [];
             var (data, pty, inv, err) = stateSvc.ApplyGrowPotion(account, parsed?.DF ?? 1, ids);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] GrowPotionApply (DF={parsed?.DF}, USE={ids.Length}) -> ERR={err}, EXP={data?.INFO.EXP ?? 0}, AF_LV={data?.INFO.AF.LV ?? 0}");
             return AoEndpointContext.MsgPackResult(new GrowPotionResultResponse
             {
@@ -90,6 +91,8 @@ public static class GrowEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 PTY = pty,
                 INV = inv,
+                PNT = pnt,
+                DMS = dms,
                 API = data
             });
         });
@@ -123,6 +126,7 @@ public static class GrowEndpoints
             var (_, scnt) = db.BumpSession(account.Id);
             var ids = parsed?.FOOD?.Select(f => f.ID).ToArray() ?? [];
             var (data, pty, inv, err) = stateSvc.ApplyGrowFood(account, parsed?.DF ?? 1, ids);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] GrowFoodApply (DF={parsed?.DF}, FOOD={ids.Length}) -> ERR={err}, SUC={data?.INFO.SUC ?? 0}, FDM.NO={data?.FDM.NO ?? 0}");
             return AoEndpointContext.MsgPackResult(new GrowFoodResultResponse
             {
@@ -132,6 +136,8 @@ public static class GrowEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 PTY = pty,
                 INV = inv,
+                PNT = pnt,
+                DMS = dms,
                 API = data
             });
         });
@@ -164,6 +170,7 @@ public static class GrowEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (data, pty, wth, pop, err) = stateSvc.ApplyGrowExceed(account, parsed?.DF ?? 1);
+            var (dms, pnt, _, _) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] GrowExceedApply (DF={parsed?.DF}) -> ERR={err}, SUC={data?.SUC ?? 0}, GRD={data?.CH.STT.GRD ?? 0}");
             return AoEndpointContext.MsgPackResult(new GrowExceedResultResponse
             {
@@ -174,6 +181,8 @@ public static class GrowEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 PTY = pty,
                 WTH = wth,
+                PNT = pnt,
+                DMS = dms,
                 API = data
             });
         });

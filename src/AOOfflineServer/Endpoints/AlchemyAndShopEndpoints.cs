@@ -614,7 +614,7 @@ public static class AlchemyAndShopEndpoints
                 WTH = wth,
                 ALC = alc,
                 QST = qst,
-                PNT = lot.BEN.Count > 0 ? pnt : null,
+                PNT = pnt,
                 DMS = dms,
                 INV = err == 0 ? fullInv : null,
                 INV_ADD = err == 0 ? invAdd : null,

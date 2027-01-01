@@ -79,6 +79,7 @@ public sealed class PlayerStateService
         store.RegisterPostLoadHook(dailyMission.ReconcileOnLoadLocked);
         store.RegisterPostLoadHook(treasure.ReconcileOnLoadLocked);
         store.RegisterPostLoadHook(quest.ReconcileOnLoadLocked);
+        store.RegisterPostLoadHook(degree.ReconcileOnLoadLocked);
         store.RegisterBlazeArtsInitHook(grow.EnsureBlazeArtsInitializedLocked);
         store.RegisterPostCreateHook(starter =>
         {
@@ -86,6 +87,7 @@ public sealed class PlayerStateService
             grow.EnsureAllMembersBlazeArtsLocked(starter);
             RecipeService.SyncAlchemyRecipesLocked(starter);
             quest.ReconcileQuestsAndDegreesLocked(starter);
+            degree.InitNewAccountLocked(starter);
         });
     }
 
