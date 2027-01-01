@@ -12,6 +12,7 @@ public sealed class GmServerDashboardView : UserControl
     private readonly GmHostContext _host;
     private readonly Action<string, bool> _setStatus;
     private readonly Action _refreshAllRequested;
+    private readonly Action<int>? _onBackupCountUpdated;
 
     private readonly AtelierStatCard _cardServer;
     private readonly AtelierStatCard _cardDb;
@@ -37,18 +38,20 @@ public sealed class GmServerDashboardView : UserControl
         GmApiClient api,
         GmHostContext host,
         Action<string, bool> setStatus,
-        Action refreshAllRequested)
+        Action refreshAllRequested,
+        Action<int>? onBackupCountUpdated = null)
     {
         _scalePx = scalePx;
         _api = api;
         _host = host;
         _setStatus = setStatus;
         _refreshAllRequested = refreshAllRequested;
+        _onBackupCountUpdated = onBackupCountUpdated;
 
         BackColor = AtelierPalette.DeepIndigo;
         Dock = DockStyle.Fill;
 
-        var root = new TableLayoutPanel
+        var root = new BufferedTableLayoutPanel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(S(16), S(12), S(16), S(12)),
@@ -61,7 +64,7 @@ public sealed class GmServerDashboardView : UserControl
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         // 1. 6 KPI Cards Row
-        var kpiRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0, 0, 0, S(8)), BackColor = AtelierPalette.DeepIndigo };
+        var kpiRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0, 0, 0, S(8)), BackColor = AtelierPalette.DeepIndigo };
         for (int i = 0; i < 6; i++) kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16.666f));
 
         _cardServer = MakeCard("Server", "Offline", "Click Start Server", AtelierPalette.CrimsonBright);
@@ -79,12 +82,12 @@ public sealed class GmServerDashboardView : UserControl
         kpiRow.Controls.Add(_cardEvents, 5, 0);
 
         // 2. Quick Actions Bar
-        var actionsBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(4), 0, S(4)), BackColor = AtelierPalette.DeepIndigo };
-        var btnReload = MakeBtn("Reload CSV Config", AtelierButtonStyle.Emerald, AtelierButtonIcon.Refresh, S(156));
-        var btnBackupDb = MakeBtn("Backup Save DB", AtelierButtonStyle.GoldHero, AtelierButtonIcon.Shield, S(142));
-        var btnRestart = MakeBtn("Restart Server", AtelierButtonStyle.Amber, AtelierButtonIcon.Refresh, S(136));
-        var btnOpenCfg = MakeBtn("Open config/", AtelierButtonStyle.Glass, AtelierButtonIcon.Folder, S(124));
-        var btnRefresh = MakeBtn("Refresh Feed", AtelierButtonStyle.Glass, AtelierButtonIcon.Refresh, S(124));
+        var actionsBar = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(4), 0, S(4)), BackColor = AtelierPalette.DeepIndigo };
+        var btnReload = MakeBtn("Reload CSV Config", AtelierButtonStyle.Emerald, AtelierButtonIcon.Refresh, S(156), AtelierPalette.DeepIndigo);
+        var btnBackupDb = MakeBtn("Backup Save DB", AtelierButtonStyle.GoldHero, AtelierButtonIcon.Shield, S(142), AtelierPalette.DeepIndigo);
+        var btnRestart = MakeBtn("Restart Server", AtelierButtonStyle.Amber, AtelierButtonIcon.Refresh, S(136), AtelierPalette.DeepIndigo);
+        var btnOpenCfg = MakeBtn("Open config/", AtelierButtonStyle.Glass, AtelierButtonIcon.Folder, S(124), AtelierPalette.DeepIndigo);
+        var btnRefresh = MakeBtn("Refresh Feed", AtelierButtonStyle.Glass, AtelierButtonIcon.Refresh, S(124), AtelierPalette.DeepIndigo);
 
         btnReload.Click += async (_, _) =>
         {
@@ -120,7 +123,7 @@ public sealed class GmServerDashboardView : UserControl
 
         var feedCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Live Game Request Feed (Ring Buffer • Last 200)" };
         feedCard.UpdatePadding();
-        var feedLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent };
+        var feedLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         feedLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         feedLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(24)));
 
@@ -143,12 +146,12 @@ public sealed class GmServerDashboardView : UserControl
 
         var bkpCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "CSV Backups & 1-Click Restore" };
         bkpCard.UpdatePadding();
-        var bkpLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Color.Transparent };
+        var bkpLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.CardIndigo };
         bkpLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         bkpLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         bkpLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(46)));
 
-        var bkpTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var bkpTop = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         bkpTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         bkpTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(86)));
         bkpTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -156,7 +159,7 @@ public sealed class GmServerDashboardView : UserControl
         _cmbBackupFilter.Items.AddRange(["All Tables", "EventSchedule", "AdventSeason", "ShopCatalog", "GachaBanner", "GachaPool"]);
         _cmbBackupFilter.SelectedIndex = 0;
         _cmbBackupFilter.SelectedIndexChanged += (_, _) => ApplyBackupFilter();
-        var btnBkpRefresh = MakeBtn("Refresh", AtelierButtonStyle.Glass, AtelierButtonIcon.None, S(80));
+        var btnBkpRefresh = MakeBtn("Refresh", AtelierButtonStyle.Glass, AtelierButtonIcon.None, S(80), AtelierPalette.CardIndigo);
         btnBkpRefresh.Height = S(30);
         btnBkpRefresh.Margin = new Padding(0, S(2), 0, S(4));
         btnBkpRefresh.Click += async (_, _) => await RefreshBackupsOnlyAsync();
@@ -169,12 +172,12 @@ public sealed class GmServerDashboardView : UserControl
         _gridBackups.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "KB", Width = S(48) });
         _gridBackups.CellValueNeeded += OnBackupCellValueNeeded;
 
-        var bkpFoot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Padding = new Padding(0, S(6), 0, 0), Margin = Padding.Empty };
+        var bkpFoot = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Padding = new Padding(0, S(6), 0, 0), Margin = Padding.Empty };
         bkpFoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         bkpFoot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(138)));
         bkpFoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _lblBackupStatus = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 8.0f), TextAlign = ContentAlignment.MiddleLeft, Text = "Max 20 snapshots / table." };
-        var btnRestore = MakeBtn("Restore Selected", AtelierButtonStyle.Amber, AtelierButtonIcon.Refresh, S(134));
+        var btnRestore = MakeBtn("Restore Selected", AtelierButtonStyle.Amber, AtelierButtonIcon.Refresh, S(134), AtelierPalette.CardIndigo);
         btnRestore.Height = S(32);
         btnRestore.Click += async (_, _) => await RestoreSelectedBackupAsync();
         bkpFoot.Controls.Add(_lblBackupStatus, 0, 0);
@@ -191,18 +194,21 @@ public sealed class GmServerDashboardView : UserControl
         root.Controls.Add(split, 0, 2);
         Controls.Add(root);
 
-        Resize += (_, _) =>
+        void EnsureSplit()
         {
             if (split.Width > S(520))
                 split.SplitterDistance = Math.Clamp(split.Width - S(420), S(360), split.Width - S(300));
-        };
+        }
+        Resize += (_, _) => EnsureSplit();
+        VisibleChanged += (_, _) => EnsureSplit();
+        HandleCreated += (_, _) => EnsureSplit();
     }
 
     private AtelierStatCard MakeCard(string label, string val, string sub, Color accent) =>
         new() { Dock = DockStyle.Fill, ScalePx = _scalePx, Label = label, Value = val, Subtitle = sub, AccentColor = accent, Margin = new Padding(0, 0, S(8), 0) };
 
-    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, AtelierButtonIcon icon, int w) =>
-        new() { Text = text, Style = style, VectorIcon = icon, Size = new Size(w, S(34)), CornerRadius = 17, Margin = new Padding(0, 0, S(8), 0), Font = new Font(AtelierPalette.UiFamily, 8.7f, FontStyle.Bold) };
+    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, AtelierButtonIcon icon, int w, Color backColor) =>
+        new() { Text = text, Style = style, VectorIcon = icon, Size = new Size(w, S(34)), CornerRadius = 17, Margin = new Padding(0, 0, S(8), 0), Font = new Font(AtelierPalette.UiFamily, 8.7f, FontStyle.Bold), BackColor = backColor };
 
     public void ApplyOverview(GmOverviewResponse ov)
     {
@@ -260,6 +266,7 @@ public sealed class GmServerDashboardView : UserControl
             _lblFeedSummary.ForeColor = catchAlls > 0 ? AtelierPalette.CrimsonBright : AtelierPalette.Mist;
 
             _allBackups = bkpTask.Result.Backups ?? [];
+            _onBackupCountUpdated?.Invoke(_allBackups.Count);
             ApplyBackupFilter();
         }
         catch (GmApiException ex)
@@ -276,6 +283,7 @@ public sealed class GmServerDashboardView : UserControl
         {
             var res = await _api.GetBackupsAsync();
             _allBackups = res.Backups ?? [];
+            _onBackupCountUpdated?.Invoke(_allBackups.Count);
             ApplyBackupFilter();
             _setStatus($"Loaded {_allBackups.Count} CSV backup snapshot(s).", false);
         }

@@ -24,6 +24,7 @@ public sealed class GmMailSenderView : UserControl
     private readonly Label _lblMsgCount;
     private readonly AtelierNumericBox _numExpireDays;
     private readonly AtelierDataGridView _gridBasket;
+    private readonly Action _repaintBasket;
     private readonly AtelierNumericBox _numCnt;
     private readonly AtelierNumericBox _numQty;
     private readonly List<AtelierButton> _qtyPresetBtns = [];
@@ -71,7 +72,7 @@ public sealed class GmMailSenderView : UserControl
         // LEFT: Compose Mail
         var composeCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Compose Present Box Mail (1:1 Split • OG Safe)" };
         composeCard.UpdatePadding();
-        var comp = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, BackColor = Color.Transparent };
+        var comp = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 10, BackColor = AtelierPalette.CardIndigo };
         comp.RowStyles.Add(new RowStyle(SizeType.Absolute, S(38))); // Target
         comp.RowStyles.Add(new RowStyle(SizeType.Absolute, S(38))); // Title
         comp.RowStyles.Add(new RowStyle(SizeType.Absolute, S(20))); // Title count
@@ -83,7 +84,7 @@ public sealed class GmMailSenderView : UserControl
         comp.RowStyles.Add(new RowStyle(SizeType.AutoSize));        // Amber warnings
         comp.RowStyles.Add(new RowStyle(SizeType.Absolute, S(46))); // Send bar
 
-        var rTarget = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var rTarget = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         rTarget.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(138)));
         rTarget.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         rTarget.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(148)));
@@ -96,7 +97,7 @@ public sealed class GmMailSenderView : UserControl
         _numExpireDays = new AtelierNumericBox { Dock = DockStyle.Fill, ScalePx = _scalePx, Minimum = 1, Maximum = 3650, Value = 30, Margin = new Padding(0, 0, 0, S(4)), BackColor = AtelierPalette.CardIndigo };
         rTarget.Controls.Add(_cmbTargetMode, 0, 0);
         rTarget.Controls.Add(_cmbPlayer, 1, 0);
-        var expWrap = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var expWrap = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         expWrap.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(46)));
         expWrap.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         expWrap.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -112,13 +113,14 @@ public sealed class GmMailSenderView : UserControl
         _txtMessage.TextChanged += (_, _) => UpdateCharCounters();
         _lblMsgCount = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 7.8f), TextAlign = ContentAlignment.MiddleRight };
 
-        var presetBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        var presetBar = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AtelierPalette.CardIndigo };
         presetBar.Controls.Add(new Label { Text = "Presets:", AutoSize = true, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 8.2f), Margin = new Padding(0, S(8), S(6), 0) });
         presetBar.Controls.Add(MakePresetBtn("Comp (Cole+Tickets)", () => ApplyPreset("comp")));
         presetBar.Controls.Add(MakePresetBtn("10x Gacha Ticket", () => ApplyPreset("ticket10")));
         presetBar.Controls.Add(MakePresetBtn("Q80 Healing Salve", () => ApplyPreset("salve")));
 
         _gridBasket = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(36) } };
+        _repaintBasket = GmUiPerf.CreateCoalescedRepaint(_gridBasket);
         _gridBasket.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(40), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridBasket.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Kind", Width = S(58) });
         _gridBasket.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Attachment (EN / JP)", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
@@ -129,7 +131,7 @@ public sealed class GmMailSenderView : UserControl
         _gridBasket.SelectionChanged += (_, _) => SyncAttachmentEditor();
 
         // Attachment inline editor (Cnt / Qty / Trait)
-        var editBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(6), 0, 0) };
+        var editBar = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.CardIndigo };
         editBar.Controls.Add(new Label { Text = "Cnt:", AutoSize = true, ForeColor = AtelierPalette.Mist, Margin = new Padding(0, S(8), S(4), 0) });
         _numCnt = new AtelierNumericBox { Size = new Size(S(88), S(30)), ScalePx = _scalePx, Minimum = 1, Maximum = 999999999, Value = 1, BackColor = AtelierPalette.CardIndigo };
         _numCnt.ValueChanged += (_, _) => OnEditorChanged();
@@ -142,16 +144,16 @@ public sealed class GmMailSenderView : UserControl
         foreach (var q in new[] { 50, 80, 100, 120 })
         {
             int qv = q;
-            var qp = new AtelierButton { Text = $"{qv}", Style = AtelierButtonStyle.Subtle, Size = new Size(S(46), S(28)), CornerRadius = 8, Margin = new Padding(S(3), S(2), 0, 0), Font = new Font(AtelierPalette.UiFamily, 7.8f, FontStyle.Bold) };
+            var qp = new AtelierButton { Text = $"{qv}", Style = AtelierButtonStyle.Subtle, Size = new Size(S(46), S(28)), CornerRadius = 8, Margin = new Padding(S(3), S(2), 0, 0), Font = new Font(AtelierPalette.UiFamily, 7.8f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
             qp.Click += (_, _) => { if (_numQty.Enabled && qv <= _numQty.Maximum) SetNumSafe(_numQty, qv); };
             _qtyPresetBtns.Add(qp);
             if (qv == 120) btn120 = qp;
             editBar.Controls.Add(qp);
         }
         _btnQty120 = btn120!;
-        _btnPickTrait = new AtelierButton { Text = "Trait...", Style = AtelierButtonStyle.Glass, Size = new Size(S(68), S(30)), CornerRadius = 15, Margin = new Padding(S(8), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Bold) };
+        _btnPickTrait = new AtelierButton { Text = "Trait...", Style = AtelierButtonStyle.Glass, Size = new Size(S(68), S(30)), CornerRadius = 15, Margin = new Padding(S(8), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         _btnPickTrait.Click += (_, _) => PickTraitForSelected();
-        _btnClearTrait = new AtelierButton { Text = "Clear", Style = AtelierButtonStyle.Subtle, Size = new Size(S(52), S(30)), CornerRadius = 15, Margin = new Padding(S(4), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 7.9f) };
+        _btnClearTrait = new AtelierButton { Text = "Clear", Style = AtelierButtonStyle.Subtle, Size = new Size(S(52), S(30)), CornerRadius = 15, Margin = new Padding(S(4), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 7.9f), BackColor = AtelierPalette.CardIndigo };
         _btnClearTrait.Click += (_, _) => ClearTraitForSelected();
         _lblTraitInfo = new Label { AutoSize = true, ForeColor = AtelierPalette.GoldMid, Font = new Font(AtelierPalette.UiFamily, 7.8f), Margin = new Padding(S(6), S(8), 0, 0), Text = "", UseMnemonic = false };
         editBar.Controls.AddRange([_btnPickTrait, _btnClearTrait, _lblTraitInfo]);
@@ -168,20 +170,20 @@ public sealed class GmMailSenderView : UserControl
             Visible = false
         };
 
-        var footBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, S(6), 0, 0), Margin = Padding.Empty, BackColor = Color.Transparent };
+        var footBar = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, S(6), 0, 0), Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo };
         footBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         footBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(182)));
         footBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        var leftBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = Color.Transparent };
-        var btnAdd = new AtelierButton { Text = "+ Pick Item / Wealth", Style = AtelierButtonStyle.Blue, Size = new Size(S(154), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.5f, FontStyle.Bold) };
-        var btnRem = new AtelierButton { Text = "Remove", Style = AtelierButtonStyle.Glass, Size = new Size(S(76), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f) };
-        var btnClr = new AtelierButton { Text = "Clear", Style = AtelierButtonStyle.Subtle, Size = new Size(S(62), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.4f) };
+        var leftBtns = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo };
+        var btnAdd = new AtelierButton { Text = "+ Pick Item / Wealth", Style = AtelierButtonStyle.Blue, Size = new Size(S(154), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.5f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
+        var btnRem = new AtelierButton { Text = "Remove", Style = AtelierButtonStyle.Glass, Size = new Size(S(76), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f), BackColor = AtelierPalette.CardIndigo };
+        var btnClr = new AtelierButton { Text = "Clear", Style = AtelierButtonStyle.Subtle, Size = new Size(S(62), S(34)), CornerRadius = 17, Margin = new Padding(0, S(2), 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.4f), BackColor = AtelierPalette.CardIndigo };
         btnAdd.Click += (_, _) => PickAttachment();
         btnRem.Click += (_, _) => RemoveSelectedAttachment();
         btnClr.Click += (_, _) => { _basket.Clear(); RefreshBasketGrid(); };
         leftBtns.Controls.AddRange([btnAdd, btnRem, btnClr]);
 
-        var btnSend = new AtelierButton { Text = "Send Present Mail", Style = AtelierButtonStyle.GoldHero, Dock = DockStyle.Fill, CornerRadius = 17, Margin = new Padding(S(6), S(2), 0, S(4)), Font = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold) };
+        var btnSend = new AtelierButton { Text = "Send Present Mail", Style = AtelierButtonStyle.GoldHero, Dock = DockStyle.Fill, CornerRadius = 17, Margin = new Padding(S(6), S(2), 0, S(4)), Font = new Font(AtelierPalette.UiFamily, 9.2f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnSend.Click += async (_, _) => await SendMailAsync();
         footBar.Controls.Add(leftBtns, 0, 0);
         footBar.Controls.Add(btnSend, 1, 0);
@@ -202,12 +204,12 @@ public sealed class GmMailSenderView : UserControl
         // RIGHT: History & Withdraw
         var histCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Sent Mail History (gm_mail_log)" };
         histCard.UpdatePadding();
-        var histLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Color.Transparent };
+        var histLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.CardIndigo };
         histLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         histLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         histLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(44)));
 
-        var hTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var hTop = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         hTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         hTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(86)));
         hTop.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -215,7 +217,7 @@ public sealed class GmMailSenderView : UserControl
         _cmbHistFilter.Items.AddRange(["All Players", "Selected Player"]);
         _cmbHistFilter.SelectedIndex = 0;
         _cmbHistFilter.SelectedIndexChanged += async (_, _) => await RefreshHistoryOnlyAsync();
-        var btnHRef = new AtelierButton { Text = "Refresh", Style = AtelierButtonStyle.Glass, Dock = DockStyle.Fill, CornerRadius = 15, Margin = new Padding(0, 0, 0, S(4)), Font = new Font(AtelierPalette.UiFamily, 8.4f) };
+        var btnHRef = new AtelierButton { Text = "Refresh", Style = AtelierButtonStyle.Glass, Dock = DockStyle.Fill, CornerRadius = 15, Margin = new Padding(0, 0, 0, S(4)), Font = new Font(AtelierPalette.UiFamily, 8.4f), BackColor = AtelierPalette.CardIndigo };
         btnHRef.Click += async (_, _) => await RefreshHistoryOnlyAsync();
         hTop.Controls.Add(_cmbHistFilter, 0, 0);
         hTop.Controls.Add(btnHRef, 1, 0);
@@ -229,8 +231,8 @@ public sealed class GmMailSenderView : UserControl
         _gridHistory.CellValueNeeded += OnHistoryCellValueNeeded;
         _gridHistory.CellFormatting += OnHistoryCellFormatting;
 
-        var hFoot = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(6), 0, 0) };
-        var btnWithdrawBatch = new AtelierButton { Text = "Withdraw Selected Batch", Style = AtelierButtonStyle.Crimson, Size = new Size(S(184), S(32)), CornerRadius = 16, Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold) };
+        var hFoot = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.CardIndigo };
+        var btnWithdrawBatch = new AtelierButton { Text = "Withdraw Selected Batch", Style = AtelierButtonStyle.Crimson, Size = new Size(S(184), S(32)), CornerRadius = 16, Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnWithdrawBatch.Click += async (_, _) => await WithdrawSelectedBatchAsync();
         hFoot.Controls.Add(btnWithdrawBatch);
 
@@ -241,11 +243,14 @@ public sealed class GmMailSenderView : UserControl
         split.Panel2.Controls.Add(histCard);
 
         Controls.Add(split);
-        Resize += (_, _) =>
+        void EnsureSplit()
         {
             if (split.Width > S(800))
                 split.SplitterDistance = Math.Clamp((int)(split.Width * 0.56), S(540), split.Width - S(360));
-        };
+        }
+        Resize += (_, _) => EnsureSplit();
+        VisibleChanged += (_, _) => EnsureSplit();
+        HandleCreated += (_, _) => EnsureSplit();
 
         UpdateCharCounters();
         SyncAttachmentEditor();
@@ -253,7 +258,7 @@ public sealed class GmMailSenderView : UserControl
 
     private AtelierButton MakePresetBtn(string label, Action onClick)
     {
-        var b = new AtelierButton { Text = label, Style = AtelierButtonStyle.Glass, Size = new Size(S(142), S(28)), CornerRadius = 14, Margin = new Padding(0, S(3), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 7.9f, FontStyle.Bold) };
+        var b = new AtelierButton { Text = label, Style = AtelierButtonStyle.Glass, Size = new Size(S(142), S(28)), CornerRadius = 14, Margin = new Padding(0, S(3), S(6), 0), Font = new Font(AtelierPalette.UiFamily, 7.9f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         b.Click += (_, _) => onClick();
         return b;
     }
@@ -635,7 +640,7 @@ public sealed class GmMailSenderView : UserControl
         var a = _basket[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(a.Kind, a.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridBasket.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(a.Kind, a.Df, _repaintBasket),
             1 => a.Kind.ToUpperInvariant(),
             2 => $"{a.NameEn} ({a.NameJp})",
             3 => a.Cnt,

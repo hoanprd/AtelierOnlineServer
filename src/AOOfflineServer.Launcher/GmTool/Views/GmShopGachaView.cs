@@ -20,6 +20,7 @@ public sealed class GmShopGachaView : UserControl
     // Shop controls
     private readonly AtelierDropdown _cmbShopTab;
     private readonly AtelierDataGridView _gridShop;
+    private readonly Action _repaintShop;
     private readonly AtelierNumericBox _numShopDf;
     private readonly AtelierDropdown _cmbShopCateg;
     private readonly AtelierDropdown _cmbRewardKind;
@@ -68,6 +69,7 @@ public sealed class GmShopGachaView : UserControl
     private readonly AtelierDropdown _cmbSoLots;
     private readonly AtelierRateBar _rateBar;
     private readonly AtelierDataGridView _gridPool;
+    private readonly Action _repaintPool;
     private readonly AtelierNumericBox _numPoolWeight;
     private readonly AtelierNumericBox _numPoolGrade;
     private readonly AtelierNumericBox _numPoolLv;
@@ -120,7 +122,7 @@ public sealed class GmShopGachaView : UserControl
 
         var shopLeft = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Shop Items" };
         shopLeft.UpdatePadding();
-        var sLeftLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var sLeftLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         sLeftLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         sLeftLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _cmbShopTab = new AtelierDropdown { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, 0, 0, S(6)) };
@@ -128,6 +130,7 @@ public sealed class GmShopGachaView : UserControl
         _cmbShopTab.SelectedIndex = 0;
         _cmbShopTab.SelectedIndexChanged += (_, _) => ApplyShopFilter();
         _gridShop = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(36) } };
+        _repaintShop = GmUiPerf.CreateCoalescedRepaint(_gridShop);
         _gridShop.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(40), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridShop.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF", Width = S(54) });
         _gridShop.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tab", Width = S(42) });
@@ -143,12 +146,12 @@ public sealed class GmShopGachaView : UserControl
 
         var shopRight = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Shop Entry Editor (Blank = Auto-Fill from MasterData)" };
         shopRight.UpdatePadding();
-        var sRightLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var sRightLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         sRightLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         sRightLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(46)));
 
-        var sScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.Transparent };
-        var sf = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 10, Padding = new Padding(0, 0, S(6), 0) };
+        var sScroll = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = AtelierPalette.CardIndigo };
+        var sf = new BufferedTableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 10, Padding = new Padding(0, 0, S(6), 0), BackColor = AtelierPalette.CardIndigo };
         sf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(94)));
         sf.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         sf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(94)));
@@ -193,7 +196,7 @@ public sealed class GmShopGachaView : UserControl
             Visible = false
         };
 
-        var btnPickShopItem = new AtelierButton { Text = "Pick Item/Wth", Style = AtelierButtonStyle.Blue, Dock = DockStyle.Fill, CornerRadius = 14, Margin = new Padding(S(2), S(3), 0, S(3)), Font = new Font(AtelierPalette.UiFamily, 8.0f, FontStyle.Bold) };
+        var btnPickShopItem = new AtelierButton { Text = "Pick Item/Wth", Style = AtelierButtonStyle.Blue, Dock = DockStyle.Fill, CornerRadius = 14, Margin = new Padding(S(2), S(3), 0, S(3)), Font = new Font(AtelierPalette.UiFamily, 8.0f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnPickShopItem.Click += (_, _) => PickShopCatalogItem();
 
         sf.Controls.Add(Lbl("ShopDF:"), 0, 0); sf.Controls.Add(_numShopDf, 1, 0);
@@ -207,22 +210,22 @@ public sealed class GmShopGachaView : UserControl
         sf.Controls.Add(Lbl("Name:"), 0, 4); sf.Controls.Add(_txtShopName, 1, 4); sf.SetColumnSpan(_txtShopName, 3);
         sf.Controls.Add(Lbl("Kana / Desc:"), 0, 5); sf.Controls.Add(_txtShopKana, 1, 5); sf.Controls.Add(_txtShopDesc, 2, 5); sf.SetColumnSpan(_txtShopDesc, 2);
         sf.Controls.Add(Lbl("Count / Qty:"), 0, 6);
-        var cq = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty }; cq.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f)); cq.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f)); cq.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); cq.Controls.Add(_numShopCount, 0, 0); cq.Controls.Add(_numShopQty, 1, 0);
+        var cq = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo }; cq.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f)); cq.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f)); cq.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); cq.Controls.Add(_numShopCount, 0, 0); cq.Controls.Add(_numShopQty, 1, 0);
         sf.Controls.Add(cq, 1, 6);
         sf.Controls.Add(Lbl("QtExp(-1=auto):"), 2, 6); sf.Controls.Add(_numShopQtExp, 3, 6);
         sf.Controls.Add(Lbl("Price WthDF:"), 0, 7); sf.Controls.Add(_numPriceWthDf, 1, 7);
         sf.Controls.Add(Lbl("Price Amt:"), 2, 7); sf.Controls.Add(_numPriceAmt, 3, 7);
         sf.Controls.Add(Lbl("Limit:"), 0, 8);
-        var lm = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty }; lm.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64f)); lm.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f)); lm.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); lm.Controls.Add(_cmbLimitKind, 0, 0); lm.Controls.Add(_numLimitNum, 1, 0);
+        var lm = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo }; lm.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64f)); lm.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36f)); lm.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); lm.Controls.Add(_cmbLimitKind, 0, 0); lm.Controls.Add(_numLimitNum, 1, 0);
         sf.Controls.Add(lm, 1, 8);
         sf.Controls.Add(Lbl("ReqEventID:"), 2, 8);
-        var evEn = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty }; evEn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44f)); evEn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56f)); evEn.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); evEn.Controls.Add(_numReqEvent, 0, 0); evEn.Controls.Add(_chkShopEnabled, 1, 0);
+        var evEn = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo }; evEn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44f)); evEn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56f)); evEn.RowStyles.Add(new RowStyle(SizeType.Percent, 100f)); evEn.Controls.Add(_numReqEvent, 0, 0); evEn.Controls.Add(_chkShopEnabled, 1, 0);
         sf.Controls.Add(evEn, 3, 8);
         sf.Controls.Add(_lblShopWarn, 0, 9); sf.SetColumnSpan(_lblShopWarn, 4);
 
         sScroll.Controls.Add(sf);
 
-        var sBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(6), 0, 0) };
+        var sBtns = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.CardIndigo };
         var btnShopSave = MakeBtn("Save & Hot-Reload", AtelierButtonStyle.GoldHero, S(148));
         var btnShopNew = MakeBtn("Suggest New", AtelierButtonStyle.Blue, S(112));
         var btnShopDup = MakeBtn("Duplicate", AtelierButtonStyle.Glass, S(88));
@@ -245,7 +248,7 @@ public sealed class GmShopGachaView : UserControl
 
         var gLeftCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Gacha Banners" };
         gLeftCard.UpdatePadding();
-        var gLeftLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var gLeftLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         gLeftLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         gLeftLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(42)));
         _gridBanners = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(36) } };
@@ -254,7 +257,7 @@ public sealed class GmShopGachaView : UserControl
         _gridBanners.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "On", Width = S(46), SortMode = DataGridViewColumnSortMode.NotSortable });
         _gridBanners.CellValueNeeded += OnBannerCellValueNeeded;
         _gridBanners.SelectionChanged += (_, _) => BindSelectedBanner();
-        var gLeftBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, S(6), 0, 0) };
+        var gLeftBtns = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.CardIndigo };
         var btnNewBanner = MakeBtn("+ New Banner", AtelierButtonStyle.Blue, S(118));
         _btnDeleteBanner = MakeBtn("Delete", AtelierButtonStyle.Crimson, S(80));
         btnNewBanner.Click += (_, _) => PrepareNewBanner();
@@ -265,19 +268,19 @@ public sealed class GmShopGachaView : UserControl
         gLeftCard.Controls.Add(gLeftLay);
         gachaSplit.Panel1.Controls.Add(gLeftCard);
 
-        var gRightLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var gRightLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
         gRightLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(296)));
         gRightLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         // Banner Settings Card
         var bCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Banner Settings & Sell Options", Margin = new Padding(0, 0, 0, S(8)) };
         bCard.UpdatePadding();
-        var bSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var bSplit = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         bSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60f));
         bSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40f));
         bSplit.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-        var bf = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 7 };
+        var bf = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 7, BackColor = AtelierPalette.CardIndigo };
         bf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(78)));
         bf.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         bf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(78)));
@@ -309,14 +312,14 @@ public sealed class GmShopGachaView : UserControl
         bf.Controls.Add(Lbl("BannerImg:"), 0, 2); bf.Controls.Add(_cmbBannerImg, 1, 2); bf.SetColumnSpan(_cmbBannerImg, 2); bf.Controls.Add(_lblBannerWarn, 3, 2);
         bf.Controls.Add(Lbl("CatNo/Name:"), 0, 3); bf.Controls.Add(_numGachaCatNo, 1, 3); bf.Controls.Add(_txtGachaCatName, 2, 3); bf.SetColumnSpan(_txtGachaCatName, 2);
         bf.Controls.Add(Lbl("P1/P10/PP:"), 0, 4);
-        var pRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        var pRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty, BackColor = AtelierPalette.CardIndigo };
         for (int c = 0; c < 3; c++) pRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.3f));
         pRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         pRow.Controls.Add(_numPrice1, 0, 0); pRow.Controls.Add(_numPrice10, 1, 0); pRow.Controls.Add(_numPriceP, 2, 0);
         bf.Controls.Add(pRow, 1, 4); bf.SetColumnSpan(pRow, 3);
         bf.Controls.Add(Lbl("PriceWthDF:"), 0, 5); bf.Controls.Add(_numPriceWthG, 1, 5);
         bf.Controls.Add(Lbl("MinGrd:"), 2, 5); bf.Controls.Add(_numMinGrade, 3, 5);
-        var fRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+        var fRow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = AtelierPalette.CardIndigo };
         fRow.Controls.AddRange([_chkTutOnly, _chkGachaEnabled]);
         bf.Controls.Add(Lbl("Flags:"), 0, 6); bf.Controls.Add(fRow, 1, 6); bf.SetColumnSpan(fRow, 2);
         var btnSaveBanner = MakeBtn("Save Banner", AtelierButtonStyle.GoldHero, S(116));
@@ -325,7 +328,7 @@ public sealed class GmShopGachaView : UserControl
         bf.Controls.Add(btnSaveBanner, 3, 6);
 
         // SellOptions mini-grid + inline bi-directional editor
-        var soLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(S(8), 0, 0, 0) };
+        var soLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(S(8), 0, 0, 0), BackColor = AtelierPalette.CardIndigo };
         soLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         soLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(34)));
         soLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(34)));
@@ -342,7 +345,7 @@ public sealed class GmShopGachaView : UserControl
         };
         _gridSellOpts.SelectionChanged += (_, _) => SyncSellOptionEditor();
 
-        var soEditRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0, S(3), 0, 0), BackColor = Color.Transparent };
+        var soEditRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = new Padding(0, S(3), 0, 0), BackColor = AtelierPalette.CardIndigo };
         soEditRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(22)));
         soEditRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32f));
         soEditRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(20)));
@@ -357,7 +360,7 @@ public sealed class GmShopGachaView : UserControl
         soEditRow.Controls.Add(TinyLbl("C:"), 2, 0); soEditRow.Controls.Add(_numSoCost, 3, 0);
         soEditRow.Controls.Add(TinyLbl("L:"), 4, 0); soEditRow.Controls.Add(_cmbSoLots, 5, 0);
 
-        var soBtns = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(4), 0, 0) };
+        var soBtns = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(4), 0, 0), BackColor = AtelierPalette.CardIndigo };
         var btnSoApply = MakeBtn("Apply", AtelierButtonStyle.GoldHero, S(68)); btnSoApply.Height = S(26);
         var btnSoAdd = MakeBtn("+ Opt", AtelierButtonStyle.Glass, S(66)); btnSoAdd.Height = S(26);
         var btnSoDel = MakeBtn("Del", AtelierButtonStyle.Subtle, S(54)); btnSoDel.Height = S(26);
@@ -385,7 +388,7 @@ public sealed class GmShopGachaView : UserControl
         // Pool Editor Card
         var pCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Gacha Pool Editor (Live Drop Rates)" };
         pCard.UpdatePadding();
-        var pLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        var pLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = AtelierPalette.CardIndigo };
         pLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(44)));
         pLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         pLay.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -394,6 +397,7 @@ public sealed class GmShopGachaView : UserControl
         _rateBar = new AtelierRateBar { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo };
 
         _gridPool = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(34) } };
+        _repaintPool = GmUiPerf.CreateCoalescedRepaint(_gridPool);
         _gridPool.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(38), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridPool.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Kind", Width = S(54) });
         _gridPool.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF", Width = S(76) });
@@ -405,7 +409,7 @@ public sealed class GmShopGachaView : UserControl
         _gridPool.CellValueNeeded += OnPoolCellValueNeeded;
         _gridPool.SelectionChanged += (_, _) => SyncPoolEditor();
 
-        var pEdit = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, S(6), 0, 0) };
+        var pEdit = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.CardIndigo };
         _numPoolWeight = new AtelierNumericBox { Size = new Size(S(68), S(30)), ScalePx = _scalePx, Minimum = 1, Maximum = 99999, Value = 10, BackColor = AtelierPalette.CardIndigo };
         _numPoolGrade = new AtelierNumericBox { Size = new Size(S(56), S(30)), ScalePx = _scalePx, Minimum = 1, Maximum = 5, Value = 4, BackColor = AtelierPalette.CardIndigo };
         _numPoolLv = new AtelierNumericBox { Size = new Size(S(56), S(30)), ScalePx = _scalePx, Minimum = 1, Maximum = 99, Value = 1, BackColor = AtelierPalette.CardIndigo };
@@ -487,6 +491,8 @@ public sealed class GmShopGachaView : UserControl
             }
         }
         Resize += (_, _) => EnsureSplitters();
+        VisibleChanged += (_, _) => EnsureSplitters();
+        HandleCreated += (_, _) => EnsureSplitters();
         shopSplit.Resize += (_, _) => EnsureSplitters();
         gachaSplit.Resize += (_, _) => EnsureSplitters();
         tpGacha.VisibleChanged += (_, _) => BeginInvoke(EnsureSplitters);
@@ -500,7 +506,7 @@ public sealed class GmShopGachaView : UserControl
     private AtelierNumericBox MakeNum(decimal min, decimal max, decimal val) => new() { Dock = DockStyle.Fill, ScalePx = _scalePx, Minimum = min, Maximum = max, Value = val, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), S(6), S(4)) };
     private AtelierTextBox MakeTxt(string ph) => new() { Dock = DockStyle.Fill, ScalePx = _scalePx, PlaceholderText = ph, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), S(6), S(4)) };
     private AtelierDropdown MakeDrop(string[] items) { var d = new AtelierDropdown { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), S(6), S(4)) }; if (items.Length > 0) { d.Items.AddRange(items); d.SelectedIndex = 0; } return d; }
-    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, int w) => new() { Text = text, Style = style, Size = new Size(w, S(32)), CornerRadius = 15, Margin = new Padding(S(4), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Bold) };
+    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, int w) => new() { Text = text, Style = style, Size = new Size(w, S(32)), CornerRadius = 15, Margin = new Padding(S(4), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.2f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
 
     public void SelectSubTab(int index)
     {
@@ -810,7 +816,7 @@ public sealed class GmShopGachaView : UserControl
     {
         string kind = _cmbRewardKind.SelectedItem == "Wealth" ? "wealth" : "item";
         int df = kind == "wealth" ? (int)_numShopWthDf.Value : (int)_numShopItemDf.Value;
-        _picShopIcon.Image = _icons.GetOrQueue(kind, df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(UpdateShopPreviewIcon); });
+        _picShopIcon.Image = _icons.GetOrQueue(kind, df, () => { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(() => { if (!IsDisposed) _picShopIcon.Image = _icons.TryGetCached(kind, df) ?? _icons.GetPlaceholder(kind); }); } catch { } });
     }
 
     private void PrepareNewShopItem()
@@ -1328,7 +1334,7 @@ public sealed class GmShopGachaView : UserControl
         var it = _shownShop[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(it.ResolvedIconKind, it.ResolvedIconDf, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridShop.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(it.ResolvedIconKind, it.ResolvedIconDf, _repaintShop),
             1 => it.ShopDf,
             2 => it.CategNo,
             3 => string.IsNullOrWhiteSpace(it.ResolvedNameEn) ? it.ResolvedNameJp : $"{it.ResolvedNameEn} ({it.ResolvedNameJp})",
@@ -1358,7 +1364,7 @@ public sealed class GmShopGachaView : UserControl
         var iconKind = string.Equals(p.EntryKind, "Chara", StringComparison.OrdinalIgnoreCase) ? "chara" : "item";
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(iconKind, p.ItemDf, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridPool.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(iconKind, p.ItemDf, _repaintPool),
             1 => p.EntryKind,
             2 => p.ItemDf,
             3 => string.IsNullOrWhiteSpace(p.NameEn) ? p.NameJp : $"{p.NameEn} ({p.NameJp})",

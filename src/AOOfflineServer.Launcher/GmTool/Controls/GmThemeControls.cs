@@ -1,10 +1,151 @@
 using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using AOOfflineServer.Launcher.Controls;
 using AOOfflineServer.Launcher.Theme;
 
 namespace AOOfflineServer.Launcher.GmTool.Controls;
+
+public sealed class BufferedPanel : Panel
+{
+    public BufferedPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
+}
+
+public sealed class BufferedTableLayoutPanel : TableLayoutPanel
+{
+    public BufferedTableLayoutPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
+}
+
+public sealed class BufferedFlowLayoutPanel : FlowLayoutPanel
+{
+    public BufferedFlowLayoutPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
+}
+
+/// <summary>Lightweight WinForms UI smoothness helpers: redraw suspend, debounce, and coalesced async repaint.</summary>
+internal static class GmUiPerf
+{
+    private const int WmSetRedraw = 0x000B;
+    private const uint RdwInvalidate = 0x0001;
+    private const uint RdwErase = 0x0004;
+    private const uint RdwAllChildren = 0x0080;
+    private const uint RdwFrame = 0x0400;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+    public static void BeginRedrawSuspend(Control c)
+    {
+        if (c.IsDisposed || !c.IsHandleCreated) return;
+        SendMessage(c.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static void EndRedrawResume(Control c)
+    {
+        if (c.IsDisposed || !c.IsHandleCreated) return;
+        SendMessage(c.Handle, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
+        RedrawWindow(c.Handle, IntPtr.Zero, IntPtr.Zero, RdwErase | RdwFrame | RdwInvalidate | RdwAllChildren);
+    }
+
+    public static GmDebounce AttachDebounce(Control owner, Action callback, int delayMs = 150) =>
+        new(owner, callback, delayMs);
+
+    public static Action CreateCoalescedRepaint(Control target, int intervalMs = 24)
+    {
+        var timer = new System.Windows.Forms.Timer { Interval = Math.Max(10, intervalMs) };
+        int pending = 0;
+        bool disposed = false;
+
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            System.Threading.Interlocked.Exchange(ref pending, 0);
+            if (!disposed && !target.IsDisposed && target.IsHandleCreated)
+                target.Invalidate();
+        };
+
+        target.Disposed += (_, _) =>
+        {
+            disposed = true;
+            try { timer.Stop(); timer.Dispose(); } catch { /* ignore */ }
+        };
+
+        return () =>
+        {
+            if (disposed || target.IsDisposed || !target.IsHandleCreated) return;
+            if (System.Threading.Interlocked.Exchange(ref pending, 1) == 1) return;
+            try
+            {
+                target.BeginInvoke(() =>
+                {
+                    if (disposed || target.IsDisposed) return;
+                    try
+                    {
+                        if (!timer.Enabled) timer.Start();
+                    }
+                    catch (ObjectDisposedException) { }
+                });
+            }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        };
+    }
+}
+
+internal sealed class GmDebounce : IDisposable
+{
+    private readonly System.Windows.Forms.Timer _timer;
+    private readonly Action _callback;
+    private bool _disposed;
+
+    public GmDebounce(Control owner, Action callback, int delayMs = 150)
+    {
+        _callback = callback;
+        _timer = new System.Windows.Forms.Timer { Interval = Math.Max(16, delayMs) };
+        _timer.Tick += (_, _) =>
+        {
+            _timer.Stop();
+            if (!_disposed && !owner.IsDisposed)
+                _callback();
+        };
+        owner.Disposed += (_, _) => Dispose();
+    }
+
+    public void Trigger()
+    {
+        if (_disposed) return;
+        _timer.Stop();
+        _timer.Start();
+    }
+
+    public void Cancel()
+    {
+        if (_disposed) return;
+        _timer.Stop();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        try { _timer.Stop(); _timer.Dispose(); } catch { /* ignore */ }
+    }
+}
 
 public sealed record GmRibbonTab(string Key, string Label, GmRibbonIcon Icon);
 
@@ -28,6 +169,7 @@ public sealed class AtelierRibbonBar : Control
     private readonly List<RectangleF> _tabRects = [];
     private int _selectedIndex;
     private int _hoverIndex = -1;
+    private bool _layoutDirty = true;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Func<int, int> ScalePx { get; set; } = v => v;
@@ -63,7 +205,7 @@ public sealed class AtelierRibbonBar : Control
     {
         _tabs.Clear();
         _tabs.AddRange(tabs);
-        LayoutTabs();
+        _layoutDirty = true;
         Invalidate();
     }
 
@@ -77,39 +219,57 @@ public sealed class AtelierRibbonBar : Control
     {
         if (string.IsNullOrWhiteSpace(badgeText)) _badges.Remove(key);
         else _badges[key] = badgeText;
+        _layoutDirty = true;
         Invalidate();
     }
 
-    private void LayoutTabs()
+    private void LayoutTabs(Graphics? g)
     {
         _tabRects.Clear();
-        if (_tabs.Count == 0 || Width <= 10) return;
+        if (_tabs.Count == 0 || Width <= 10)
+        {
+            _layoutDirty = false;
+            return;
+        }
         int padX = S(18);
         int gap = S(8);
         float x = padX;
         float h = Height - S(8);
         float y = S(4);
-        using var g = CreateGraphics();
         using var f = new Font(AtelierPalette.UiFamily, 9.3f, FontStyle.Bold);
         for (int i = 0; i < _tabs.Count; i++)
         {
-            var sz = g.MeasureString(_tabs[i].Label, f);
-            float badgeExtra = _badges.TryGetValue(_tabs[i].Key, out var b) ? g.MeasureString(b, f).Width + S(16) : 0f;
-            float w = Math.Max(S(116), sz.Width + S(46) + badgeExtra);
+            float labelW = g is not null
+                ? g.MeasureString(_tabs[i].Label, f).Width
+                : TextRenderer.MeasureText(_tabs[i].Label, f).Width;
+            float badgeExtra = 0f;
+            if (_badges.TryGetValue(_tabs[i].Key, out var b))
+            {
+                badgeExtra = (g is not null ? g.MeasureString(b, f).Width : TextRenderer.MeasureText(b, f).Width) + S(16);
+            }
+            float w = Math.Max(S(116), labelW + S(46) + badgeExtra);
             _tabRects.Add(new RectangleF(x, y, w, h));
             x += w + gap;
         }
+        _layoutDirty = false;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _layoutDirty = true;
     }
 
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        LayoutTabs();
+        _layoutDirty = true;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_layoutDirty) LayoutTabs(null);
         int hit = -1;
         for (int i = 0; i < _tabRects.Count; i++)
         {
@@ -134,6 +294,7 @@ public sealed class AtelierRibbonBar : Control
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
+        if (_layoutDirty) LayoutTabs(null);
         for (int i = 0; i < _tabRects.Count; i++)
         {
             if (_tabRects[i].Contains(e.Location))
@@ -146,8 +307,8 @@ public sealed class AtelierRibbonBar : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        LayoutTabs();
         var g = e.Graphics;
+        if (_layoutDirty) LayoutTabs(g);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
 
@@ -660,6 +821,8 @@ public sealed class AtelierItemPickerDialog : Form
     private readonly AtelierTextBox _txtSearch;
     private readonly AtelierDropdown _cmbMode;
     private readonly AtelierDataGridView _grid;
+    private readonly Action _repaintGrid;
+    private readonly GmDebounce _searchDebounce;
     private readonly PictureBox _picPreview;
     private readonly Label _lblDetail;
     private List<GmCatalogItem> _filtered = [];
@@ -692,12 +855,12 @@ public sealed class AtelierItemPickerDialog : Form
         Font = new Font(AtelierPalette.UiFamily, 9.2f);
         ClientSize = new Size(S(840), S(560));
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.DeepIndigo };
+        var root = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.DeepIndigo };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var topBar = new TableLayoutPanel { Dock = DockStyle.Top, Height = S(40), ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, S(10)) };
+        var topBar = new BufferedTableLayoutPanel { Dock = DockStyle.Top, Height = S(40), ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, S(10)) };
         topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(168)));
         topBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         topBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -712,10 +875,11 @@ public sealed class AtelierItemPickerDialog : Form
             "trait" => 4,
             _ => 0
         };
-        _cmbMode.SelectedIndexChanged += (_, _) => ApplyFilter();
+        _cmbMode.SelectedIndexChanged += (_, _) => { _searchDebounce?.Cancel(); ApplyFilter(); };
 
         _txtSearch = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, PlaceholderText = "Search by ID (DF), English name, or Japanese name...", BackColor = AtelierPalette.DeepIndigo };
-        _txtSearch.TextChanged += (_, _) => ApplyFilter();
+        _searchDebounce = GmUiPerf.AttachDebounce(this, ApplyFilter, 150);
+        _txtSearch.TextChanged += (_, _) => _searchDebounce.Trigger();
 
         topBar.Controls.Add(_cmbMode, 0, 0);
         topBar.Controls.Add(_txtSearch, 1, 0);
@@ -726,6 +890,7 @@ public sealed class AtelierItemPickerDialog : Form
         body.Panel2.Padding = new Padding(S(12));
 
         _grid = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(36) } };
+        _repaintGrid = GmUiPerf.CreateCoalescedRepaint(_grid);
         _grid.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(42), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = S(64) });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF ID", Width = S(86) });
@@ -751,9 +916,9 @@ public sealed class AtelierItemPickerDialog : Form
         body.Resize += (_, _) => EnsurePickerSplit();
         Shown += (_, _) => EnsurePickerSplit();
 
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0, S(10), 0, 0) };
-        var btnOk = new AtelierButton { Text = "Select", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(116), S(36)), CornerRadius = 18, Margin = new Padding(S(8), 0, 0, 0) };
-        var btnCancel = new AtelierButton { Text = "Cancel", Style = AtelierButtonStyle.Glass, Size = new Size(S(96), S(36)), CornerRadius = 18 };
+        var footer = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0, S(10), 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        var btnOk = new AtelierButton { Text = "Select", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(116), S(36)), CornerRadius = 18, Margin = new Padding(S(8), 0, 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        var btnCancel = new AtelierButton { Text = "Cancel", Style = AtelierButtonStyle.Glass, Size = new Size(S(96), S(36)), CornerRadius = 18, BackColor = AtelierPalette.DeepIndigo };
         btnOk.Click += (_, _) => CommitSelection();
         btnCancel.Click += (_, _) => DialogResult = DialogResult.Cancel;
         footer.Controls.AddRange([btnOk, btnCancel]);
@@ -800,7 +965,7 @@ public sealed class AtelierItemPickerDialog : Form
         var it = _filtered[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(it.Kind, it.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _grid.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(it.Kind, it.Df, _repaintGrid),
             1 => it.Kind.ToUpperInvariant(),
             2 => it.Df,
             3 => it.BilingualName,
@@ -877,13 +1042,14 @@ public sealed class AtelierQuickJumpDialog : Form
         ForeColor = AtelierPalette.Parchment;
         ClientSize = new Size(S(600), S(430));
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.DeepIndigo };
+        var root = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(14)), ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.DeepIndigo };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _txtQuery = new AtelierTextBox { Dock = DockStyle.Top, Height = S(36), ScalePx = _scalePx, PlaceholderText = "Type tab name, EventID, ShopDF, GachaDF, ItemDF, or player name...", Margin = new Padding(0, 0, 0, S(10)), BackColor = AtelierPalette.DeepIndigo };
-        _txtQuery.TextChanged += (_, _) => ApplyFilter();
+        var queryDebounce = GmUiPerf.AttachDebounce(this, ApplyFilter, 150);
+        _txtQuery.TextChanged += (_, _) => queryDebounce.Trigger();
 
         _grid = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(32) } };
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Scope", Width = S(92) });
@@ -897,9 +1063,9 @@ public sealed class AtelierQuickJumpDialog : Form
         };
         _grid.CellDoubleClick += (_, _) => Commit();
 
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, S(10), 0, 0) };
-        var btnGo = new AtelierButton { Text = "Jump", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(96), S(34)), CornerRadius = 17, Margin = new Padding(S(8), 0, 0, 0) };
-        var btnCancel = new AtelierButton { Text = "Close", Style = AtelierButtonStyle.Glass, Size = new Size(S(86), S(34)), CornerRadius = 17 };
+        var footer = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Margin = new Padding(0, S(10), 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        var btnGo = new AtelierButton { Text = "Jump", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(96), S(34)), CornerRadius = 17, Margin = new Padding(S(8), 0, 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        var btnCancel = new AtelierButton { Text = "Close", Style = AtelierButtonStyle.Glass, Size = new Size(S(86), S(34)), CornerRadius = 17, BackColor = AtelierPalette.DeepIndigo };
         btnGo.Click += (_, _) => Commit();
         btnCancel.Click += (_, _) => DialogResult = DialogResult.Cancel;
         footer.Controls.AddRange([btnGo, btnCancel]);

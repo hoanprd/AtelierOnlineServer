@@ -35,6 +35,9 @@ public sealed class GmIconCache : IDisposable
     private readonly LinkedList<(string Key, Bitmap Bmp)> _lruList = new();
     private readonly HashSet<string> _missingKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _cbLock = new();
+    private readonly Dictionary<string, List<Action>> _callbacks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _decodeGate = new(4, 4);
 
     private readonly Dictionary<string, LinkedListNode<(string Key, Bitmap Bmp)>> _bannerMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly LinkedList<(string Key, Bitmap Bmp)> _bannerList = new();
@@ -95,6 +98,16 @@ public sealed class GmIconCache : IDisposable
         return null;
     }
 
+    public Task WarmZipAsync(CancellationToken ct = default) =>
+        Task.Run(EnsureZipOpen, ct);
+
+    public async Task WaitForPendingIconsAsync(int timeoutMs = 1500)
+    {
+        var deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+        while (!_disposed && !_inFlight.IsEmpty && Environment.TickCount64 < deadline)
+            await Task.Delay(15).ConfigureAwait(false);
+    }
+
     public Bitmap GetOrQueue(string kind, int df, Action onLoaded)
     {
         var normKind = NormalizeKind(kind);
@@ -107,43 +120,75 @@ public sealed class GmIconCache : IDisposable
         lock (_lruLock) alreadyMissing = _missingKeys.Contains(key);
         if (alreadyMissing || _disposed) return GetPlaceholder(normKind);
 
-        // First try ultra-fast local ZIP read synchronously so VirtualMode grids paint icons on frame 1!
-        var localBytes = TryReadFromZip(normKind, df);
-        if (localBytes is { Length: > 0 })
+        lock (_cbLock)
         {
-            var bmp = DecodeToPArgb(localBytes, 64, 64);
-            if (bmp is not null)
+            if (!_callbacks.TryGetValue(key, out var list))
             {
-                PutInLru(key, bmp);
-                return bmp;
+                list = [];
+                _callbacks[key] = list;
             }
+            list.Add(onLoaded);
         }
 
-        // Fall back to loopback HTTP asynchronously only when local ZIP lacks this icon.
+        // First requester schedules background ZIP/HTTP read & decode (never blocking the UI thread).
         if (_inFlight.TryAdd(key, 0))
         {
             _ = Task.Run(async () =>
             {
+                bool acquired = false;
+                bool loaded = false;
                 try
                 {
                     if (_disposed) return;
-                    var bytes = await _api.TryGetBytesAsync($"/admin/gm/icons/{normKind}/{df}.png").ConfigureAwait(false);
+                    await _decodeGate.WaitAsync().ConfigureAwait(false);
+                    acquired = true;
                     if (_disposed) return;
+
+                    var bytes = TryReadFromZip(normKind, df);
+                    if (bytes is null || bytes.Length == 0)
+                        bytes = await _api.TryGetBytesAsync($"/admin/gm/icons/{normKind}/{df}.png").ConfigureAwait(false);
+                    if (_disposed) return;
+
                     if (bytes is { Length: > 0 })
                     {
                         var bmp = DecodeToPArgb(bytes, 64, 64);
                         if (bmp is not null)
                         {
                             PutInLru(key, bmp);
-                            onLoaded();
+                            loaded = true;
                             return;
                         }
                     }
                     lock (_lruLock) _missingKeys.Add(key);
                 }
+                catch (ObjectDisposedException)
+                {
+                    // Cache disposed while background icon decode raced shutdown.
+                }
+                catch
+                {
+                    lock (_lruLock) _missingKeys.Add(key);
+                }
                 finally
                 {
+                    if (acquired)
+                    {
+                        try { _decodeGate.Release(); } catch (ObjectDisposedException) { }
+                    }
+                    List<Action>? toNotify = null;
+                    lock (_cbLock)
+                    {
+                        if (_callbacks.Remove(key, out var list) && loaded)
+                            toNotify = list;
+                    }
                     _inFlight.TryRemove(key, out _);
+                    if (toNotify is not null && !_disposed)
+                    {
+                        foreach (var cb in toNotify)
+                        {
+                            try { cb(); } catch { /* ignore listener errors during teardown */ }
+                        }
+                    }
                 }
             });
         }
@@ -421,6 +466,7 @@ public sealed class GmIconCache : IDisposable
             _zipStream?.Dispose();
             _zipStream = null;
         }
+        lock (_cbLock) _callbacks.Clear();
         lock (_lruLock)
         {
             foreach (var entry in _lruList)

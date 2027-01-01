@@ -59,14 +59,58 @@ public sealed class AtelierButton : Control, IButtonControl
             OnClick(EventArgs.Empty);
     }
 
+    private AtelierButtonStyle _style = AtelierButtonStyle.Glass;
+    private AtelierButtonIcon _vectorIcon = AtelierButtonIcon.None;
+    private int _cornerRadius = 8;
+    private bool _useSerifFont;
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public AtelierButtonStyle Style { get; set; } = AtelierButtonStyle.Glass;
+    public AtelierButtonStyle Style
+    {
+        get => _style;
+        set
+        {
+            if (_style == value) return;
+            _style = value;
+            Invalidate();
+        }
+    }
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public AtelierButtonIcon VectorIcon { get; set; } = AtelierButtonIcon.None;
+    public AtelierButtonIcon VectorIcon
+    {
+        get => _vectorIcon;
+        set
+        {
+            if (_vectorIcon == value) return;
+            _vectorIcon = value;
+            Invalidate();
+        }
+    }
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public int CornerRadius { get; set; } = 8;
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set
+        {
+            if (_cornerRadius == value) return;
+            _cornerRadius = value;
+            Invalidate();
+        }
+    }
+
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool UseSerifFont { get; set; }
+    public bool UseSerifFont
+    {
+        get => _useSerifFont;
+        set
+        {
+            if (_useSerifFont == value) return;
+            _useSerifFont = value;
+            Invalidate();
+        }
+    }
 
     public AtelierButton()
     {

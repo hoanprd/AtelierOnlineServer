@@ -22,6 +22,8 @@ public sealed class GmCatalogView : UserControl
     private readonly AtelierTextBox _txtSearch;
     private readonly Label _lblCount;
     private readonly AtelierDataGridView _grid;
+    private readonly Action _repaintGrid;
+    private readonly GmDebounce _searchDebounce;
 
     private readonly PictureBox _picIcon;
     private readonly Label _lblTitleEn;
@@ -33,6 +35,7 @@ public sealed class GmCatalogView : UserControl
     private readonly AtelierButton _btnGacha;
 
     private List<GmCatalogItem> _all = [];
+    private IReadOnlyList<GmCatalogItem>? _lastAppliedSource;
     private List<GmCatalogItem> _filtered = [];
     private int _kindIndex; // 0 all, 1 item, 2 wealth, 3 chara, 4 trait
 
@@ -60,7 +63,7 @@ public sealed class GmCatalogView : UserControl
         BackColor = AtelierPalette.DeepIndigo;
         Dock = DockStyle.Fill;
 
-        var root = new TableLayoutPanel
+        var root = new BufferedTableLayoutPanel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(S(16), S(12), S(16), S(12)),
@@ -72,13 +75,14 @@ public sealed class GmCatalogView : UserControl
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         // Filter bar
-        var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, BackColor = AtelierPalette.DeepIndigo };
+        var bar = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = AtelierPalette.DeepIndigo };
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(166)));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(112)));
+        bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-        var chips = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        var chips = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, BackColor = AtelierPalette.DeepIndigo };
         string[] labels = ["All", "Items", "Wealth", "Characters", "Traits"];
         for (int i = 0; i < 5; i++)
         {
@@ -90,7 +94,8 @@ public sealed class GmCatalogView : UserControl
                 Size = new Size(S(i == 3 ? 98 : 76), S(32)),
                 CornerRadius = 16,
                 Margin = new Padding(0, S(2), S(6), 0),
-                Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold)
+                Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold),
+                BackColor = AtelierPalette.DeepIndigo
             };
             b.Click += (_, _) => SelectKind(ci);
             _kindBtns[i] = b;
@@ -104,7 +109,8 @@ public sealed class GmCatalogView : UserControl
         _cmbCateg.SelectedIndexChanged += (_, _) => ApplyFilter();
 
         _txtSearch = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, Height = S(32), PlaceholderText = "Search DF ID, English name, or Japanese name...", Margin = new Padding(0, S(2), S(8), S(8)), BackColor = AtelierPalette.DeepIndigo };
-        _txtSearch.TextChanged += (_, _) => ApplyFilter();
+        _searchDebounce = GmUiPerf.AttachDebounce(this, ApplyFilter, 150);
+        _txtSearch.TextChanged += (_, _) => _searchDebounce.Trigger();
 
         _lblCount = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 8.3f), TextAlign = ContentAlignment.MiddleRight, Text = "0 entries" };
 
@@ -119,6 +125,7 @@ public sealed class GmCatalogView : UserControl
         var listCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "MasterData Encyclopedia (EN + JP)" };
         listCard.UpdatePadding();
         _grid = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(44) } };
+        _repaintGrid = GmUiPerf.CreateCoalescedRepaint(_grid);
         _grid.Columns.Add(new DataGridViewImageColumn { HeaderText = "Icon", Width = S(50), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = S(68) });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF ID", Width = S(86) });
@@ -132,17 +139,18 @@ public sealed class GmCatalogView : UserControl
 
         var detailCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Entry Details & Cross-Links" };
         detailCard.UpdatePadding();
-        var dLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Color.Transparent };
+        var dLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = AtelierPalette.CardIndigo };
         dLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(96)));
         dLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(92)));
         dLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         dLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(128)));
 
-        var headRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+        var headRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo };
         headRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(86)));
         headRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        headRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _picIcon = new PictureBox { Size = new Size(S(76), S(76)), SizeMode = PictureBoxSizeMode.Zoom, BackColor = AtelierPalette.InputIndigo, Margin = new Padding(0, S(6), S(8), 0) };
-        var titleStack = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var titleStack = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         titleStack.RowStyles.Add(new RowStyle(SizeType.Percent, 55f));
         titleStack.RowStyles.Add(new RowStyle(SizeType.Percent, 45f));
         _lblTitleEn = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.SerifFamily, 12f, FontStyle.Bold), Text = "Select an entry", TextAlign = ContentAlignment.BottomLeft };
@@ -155,7 +163,7 @@ public sealed class GmCatalogView : UserControl
         _lblMeta = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Parchment, Font = new Font(AtelierPalette.UiFamily, 8.8f), Padding = new Padding(S(2), S(6), S(2), S(4)) };
         _txtDesc = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = AtelierPalette.InputIndigo, ForeColor = AtelierPalette.Parchment, BorderStyle = BorderStyle.FixedSingle, Font = new Font(AtelierPalette.UiFamily, 8.8f) };
 
-        var btnGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(0, S(8), 0, 0) };
+        var btnGrid = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(0, S(8), 0, 0), BackColor = AtelierPalette.CardIndigo };
         btnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         btnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         btnGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
@@ -193,22 +201,40 @@ public sealed class GmCatalogView : UserControl
         root.Controls.Add(split, 0, 1);
         Controls.Add(root);
 
-        Resize += (_, _) =>
+        void EnsureSplit()
         {
             if (split.Width > S(600))
                 split.SplitterDistance = Math.Clamp(split.Width - S(360), S(400), split.Width - S(300));
-        };
+        }
+        Resize += (_, _) => EnsureSplit();
+        VisibleChanged += (_, _) => EnsureSplit();
+        HandleCreated += (_, _) => EnsureSplit();
     }
 
     private AtelierButton MakeActionBtn(string text, AtelierButtonStyle style) =>
-        new() { Text = text, Style = style, Dock = DockStyle.Fill, Margin = new Padding(S(3)), CornerRadius = 15, Font = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold) };
+        new() { Text = text, Style = style, Dock = DockStyle.Fill, Margin = new Padding(S(3)), CornerRadius = 15, Font = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
+
+    public void ApplyCatalog(IReadOnlyList<GmCatalogItem> items)
+    {
+        if (ReferenceEquals(_lastAppliedSource, items) && _all.Count == items.Count) return;
+        _searchDebounce.Cancel();
+        _lastAppliedSource = items;
+        _all = [.. items];
+        RebuildCategoryOptions();
+        ApplyFilter();
+    }
+
+    public void TestClickKindChip(int idx) => SelectKind(idx);
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
         try
         {
             var res = await _api.GetCatalogAsync("all", null, null, 10000, 0, ct);
-            _all = res.Items ?? [];
+            var list = res.Items ?? [];
+            _searchDebounce.Cancel();
+            _lastAppliedSource = null;
+            _all = list;
             RebuildCategoryOptions();
             ApplyFilter();
             _setStatus($"Encyclopedia loaded {_all.Count:N0} MasterData entries.", false);
@@ -221,13 +247,16 @@ public sealed class GmCatalogView : UserControl
     {
         var found = _all.FirstOrDefault(x => x.Df == df);
         if (found is null) return;
+        _searchDebounce.Cancel();
         SelectKind(found.Kind switch { "item" => 1, "wealth" => 2, "chara" => 3, "trait" => 4, _ => 0 });
         _txtSearch.Text = df.ToString();
+        _searchDebounce.Cancel();
         ApplyFilter();
     }
 
     private void SelectKind(int idx)
     {
+        _searchDebounce.Cancel();
         _kindIndex = idx;
         for (int i = 0; i < 5; i++)
             _kindBtns[i].Style = i == idx ? AtelierButtonStyle.GoldHero : AtelierButtonStyle.Glass;
@@ -302,7 +331,7 @@ public sealed class GmCatalogView : UserControl
             _btnMail.Enabled = _btnShop.Enabled = _btnGacha.Enabled = false;
             return;
         }
-        _picIcon.Image = _icons.GetOrQueue(cur.Kind, cur.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(UpdateDetail); });
+        _picIcon.Image = _icons.GetOrQueue(cur.Kind, cur.Df, () => { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(() => { if (!IsDisposed && ReferenceEquals(GetCurrent(), cur)) _picIcon.Image = _icons.TryGetCached(cur.Kind, cur.Df) ?? _icons.GetPlaceholder(cur.Kind); }); } catch { } });
         _lblTitleEn.Text = string.IsNullOrWhiteSpace(cur.NameEn) ? cur.NameJp : cur.NameEn;
         _lblTitleJp.Text = cur.NameJp;
         var ex = cur.Extra;
@@ -331,7 +360,7 @@ public sealed class GmCatalogView : UserControl
         var it = _filtered[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(it.Kind, it.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _grid.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(it.Kind, it.Df, _repaintGrid),
             1 => it.Kind.ToUpperInvariant(),
             2 => it.Df,
             3 => it.CategName,

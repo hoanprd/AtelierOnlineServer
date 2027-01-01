@@ -19,6 +19,7 @@ public sealed class GmEventsView : UserControl
     private readonly AtelierCheckBox _chkPersist;
     private readonly AtelierDropdown _cmbKindFilter;
     private readonly AtelierTextBox _txtSearch;
+    private readonly GmDebounce _searchDebounce;
     private readonly AtelierDataGridView _grid;
 
     private readonly Label _lblEvHeader;
@@ -53,7 +54,7 @@ public sealed class GmEventsView : UserControl
         BackColor = AtelierPalette.DeepIndigo;
         Dock = DockStyle.Fill;
 
-        var root = new TableLayoutPanel
+        var root = new BufferedTableLayoutPanel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(S(16), S(12), S(16), S(12)),
@@ -67,14 +68,14 @@ public sealed class GmEventsView : UserControl
         // Top Advent & Override Bar
         var topCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Margin = new Padding(0, 0, 0, S(8)) };
         topCard.UpdatePadding();
-        var topFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
+        var topFlow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, BackColor = AtelierPalette.CardIndigo };
         topFlow.Controls.Add(new Label { Text = "Active Advent Season:", AutoSize = true, ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.UiFamily, 8.8f, FontStyle.Bold), Margin = new Padding(0, S(7), S(8), 0) });
         _cmbAdvent = new AtelierDropdown { Size = new Size(S(280), S(30)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(1), S(8), 0) };
         _cmbAdvent.Items.Add("0 — Off (No Advent Active)");
         _cmbAdvent.SelectedIndex = 0;
-        var btnAdvent = new AtelierButton { Text = "Apply Advent", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(116), S(30)), CornerRadius = 15, Margin = new Padding(0, S(1), S(10), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold) };
+        var btnAdvent = new AtelierButton { Text = "Apply Advent", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(116), S(30)), CornerRadius = 15, Margin = new Padding(0, S(1), S(10), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnAdvent.Click += async (_, _) => await ApplyAdventAsync();
-        var btnResetOv = new AtelierButton { Text = "Reset Overrides", Style = AtelierButtonStyle.Amber, Size = new Size(S(130), S(30)), CornerRadius = 15, Margin = new Padding(0, S(1), S(16), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold) };
+        var btnResetOv = new AtelierButton { Text = "Reset Overrides", Style = AtelierButtonStyle.Amber, Size = new Size(S(130), S(30)), CornerRadius = 15, Margin = new Padding(0, S(1), S(16), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnResetOv.Click += async (_, _) => await ResetOverridesAsync();
         _chkPersist = new AtelierCheckBox { Text = "Persist changes to CSV (with backup)", Checked = true, Size = new Size(S(250), S(28)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), 0, 0) };
         topFlow.Controls.AddRange([_cmbAdvent, btnAdvent, btnResetOv, _chkPersist]);
@@ -85,19 +86,20 @@ public sealed class GmEventsView : UserControl
 
         var leftCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Event Schedule (89 Events)" };
         leftCard.UpdatePadding();
-        var leftLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent };
+        var leftLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         leftLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         leftLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        var filterRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var filterRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(156)));
         filterRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         filterRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _cmbKindFilter = new AtelierDropdown { Dock = DockStyle.Fill, ScalePx = _scalePx, Margin = new Padding(0, 0, S(6), S(4)), BackColor = AtelierPalette.CardIndigo };
         _cmbKindFilter.Items.AddRange(["All Events", "Active Now", "Permanent", "Featured", "Seasonal", "Collab", "Rerun", "Advent", "MirrorStory"]);
         _cmbKindFilter.SelectedIndex = 0;
-        _cmbKindFilter.SelectedIndexChanged += (_, _) => ApplyFilter();
+        _cmbKindFilter.SelectedIndexChanged += (_, _) => { _searchDebounce?.Cancel(); ApplyFilter(); };
         _txtSearch = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, PlaceholderText = "Search EventID, EN or JP name...", Margin = new Padding(0, 0, 0, S(4)), BackColor = AtelierPalette.CardIndigo };
-        _txtSearch.TextChanged += (_, _) => ApplyFilter();
+        _searchDebounce = GmUiPerf.AttachDebounce(this, ApplyFilter, 150);
+        _txtSearch.TextChanged += (_, _) => _searchDebounce.Trigger();
         filterRow.Controls.Add(_cmbKindFilter, 0, 0);
         filterRow.Controls.Add(_txtSearch, 1, 0);
 
@@ -118,14 +120,14 @@ public sealed class GmEventsView : UserControl
         // RIGHT: Banner Preview & Editor
         var rightCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Event Inspector & Editor" };
         rightCard.UpdatePadding();
-        var rLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Color.Transparent };
+        var rLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = AtelierPalette.CardIndigo };
         rLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(44)));  // Header
         rLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(116))); // 512x128 Banner preview
         rLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));    // Form fields
         rLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(48)));  // Meta
         rLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(44)));  // Buttons
 
-        var hRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Margin = Padding.Empty };
+        var hRow = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.CardIndigo, Margin = Padding.Empty };
         hRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         hRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         hRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -136,7 +138,7 @@ public sealed class GmEventsView : UserControl
 
         _picBanner = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(14, 18, 28), Margin = new Padding(0, S(4), 0, S(8)) };
 
-        var form = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6 };
+        var form = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, BackColor = AtelierPalette.CardIndigo };
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(118)));
         form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         for (int i = 0; i < 6; i++) form.RowStyles.Add(new RowStyle(SizeType.Absolute, S(36)));
@@ -145,7 +147,7 @@ public sealed class GmEventsView : UserControl
         _txtStartJst = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), 0, S(4)) };
         _txtEndJst = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), 0, S(4)) };
         _numPriority = new AtelierNumericBox { Dock = DockStyle.Left, Width = S(132), ScalePx = _scalePx, Minimum = -999, Maximum = 9999, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), 0, S(4)) };
-        var bnrFlags = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+        var bnrFlags = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = AtelierPalette.CardIndigo };
         _chkHomeBanner = new AtelierCheckBox { Text = "Home Banner", Size = new Size(S(120), S(28)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo };
         _chkGateBanner = new AtelierCheckBox { Text = "Gate/Map Banner", Size = new Size(S(142), S(28)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo };
         bnrFlags.Controls.AddRange([_chkHomeBanner, _chkGateBanner]);
@@ -161,9 +163,9 @@ public sealed class GmEventsView : UserControl
 
         _lblEvMeta = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 8.1f), Text = "Select an event to view linked Dungeon / Area / Shop metadata." };
 
-        var btnRow = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(4), 0, 0) };
-        var btnSave = new AtelierButton { Text = "Save CSV & Hot-Reload", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(172), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold) };
-        var btnRuntime = new AtelierButton { Text = "Apply Runtime Only", Style = AtelierButtonStyle.Blue, Size = new Size(S(146), S(34)), CornerRadius = 17, Font = new Font(AtelierPalette.UiFamily, 8.5f, FontStyle.Bold) };
+        var btnRow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(4), 0, 0), BackColor = AtelierPalette.CardIndigo };
+        var btnSave = new AtelierButton { Text = "Save CSV & Hot-Reload", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(172), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0), Font = new Font(AtelierPalette.UiFamily, 8.6f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
+        var btnRuntime = new AtelierButton { Text = "Apply Runtime Only", Style = AtelierButtonStyle.Blue, Size = new Size(S(146), S(34)), CornerRadius = 17, Font = new Font(AtelierPalette.UiFamily, 8.5f, FontStyle.Bold), BackColor = AtelierPalette.CardIndigo };
         btnSave.Click += async (_, _) => await UpdateSelectedEventAsync(persistCsv: true);
         btnRuntime.Click += async (_, _) => await UpdateSelectedEventAsync(persistCsv: false);
         btnRow.Controls.AddRange([btnSave, btnRuntime]);
@@ -180,11 +182,14 @@ public sealed class GmEventsView : UserControl
         root.Controls.Add(split, 0, 1);
         Controls.Add(root);
 
-        Resize += (_, _) =>
+        void EnsureSplit()
         {
             if (split.Width > S(600))
                 split.SplitterDistance = Math.Clamp(split.Width - S(506), S(360), split.Width - S(340));
-        };
+        }
+        Resize += (_, _) => EnsureSplit();
+        VisibleChanged += (_, _) => EnsureSplit();
+        HandleCreated += (_, _) => EnsureSplit();
     }
 
     private Label MakeLbl(string txt) => new() { Text = txt, Dock = DockStyle.Fill, ForeColor = AtelierPalette.Mist, Font = new Font(AtelierPalette.UiFamily, 8.7f), TextAlign = ContentAlignment.MiddleLeft };
@@ -212,6 +217,7 @@ public sealed class GmEventsView : UserControl
             _cmbBannerFile.Items.Clear();
             _cmbBannerFile.Items.AddRange(_bannerFiles);
 
+            _searchDebounce.Cancel();
             ApplyFilter();
         }
         catch (GmApiException ex) { _setStatus(ex.Message, true); }
@@ -220,9 +226,11 @@ public sealed class GmEventsView : UserControl
 
     public void FocusEvent(int eventId)
     {
+        _searchDebounce.Cancel();
         _selectedEventId = eventId;
         _cmbKindFilter.SelectedIndex = 0;
         _txtSearch.Text = eventId.ToString();
+        _searchDebounce.Cancel();
         ApplyFilter();
     }
 

@@ -20,6 +20,7 @@ public sealed class GmAccountsView : UserControl
     private readonly Action<long, string> _openMailForPlayer;
 
     private readonly AtelierTextBox _txtFilter;
+    private readonly GmDebounce _accSearchDebounce;
     private readonly AtelierDataGridView _gridAccounts;
     private readonly Label _lblHeaderName;
     private readonly AtelierPillBadge _badgePresence;
@@ -32,13 +33,19 @@ public sealed class GmAccountsView : UserControl
     private readonly AtelierButton _btnReset;
     private readonly AtelierButton _btnSendGift;
 
+    private readonly AtelierDarkTabControl _tabs;
     private readonly AtelierDataGridView _gridWealth;
+    private readonly Action _repaintWealth;
     private readonly Label _lblSummaryStats;
     private readonly AtelierDataGridView _gridCharacters;
+    private readonly Action _repaintCharacters;
     private readonly AtelierDataGridView _gridInventory;
+    private readonly Action _repaintInventory;
     private readonly AtelierTextBox _txtInvSearch;
+    private readonly GmDebounce _invSearchDebounce;
     private readonly AtelierButton[] _invFilterBtns = new AtelierButton[4];
     private readonly AtelierDataGridView _gridPresents;
+    private readonly Action _repaintPresents;
     private readonly AtelierButton _btnWithdrawPresent;
 
     private List<GmAccountListItem> _allAccounts = [];
@@ -80,12 +87,13 @@ public sealed class GmAccountsView : UserControl
         // LEFT: Filterable account list
         var leftCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx, Title = "Accounts" };
         leftCard.UpdatePadding();
-        var leftLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Color.Transparent };
+        var leftLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         leftLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         leftLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         _txtFilter = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, PlaceholderText = "Search name / label / code...", Margin = new Padding(0, 0, 0, S(6)), BackColor = AtelierPalette.CardIndigo };
-        _txtFilter.TextChanged += (_, _) => ApplyAccountFilter();
+        _accSearchDebounce = GmUiPerf.AttachDebounce(this, ApplyAccountFilter, 150);
+        _txtFilter.TextChanged += (_, _) => _accSearchDebounce.Trigger();
 
         _gridAccounts = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(36) } };
         _gridAccounts.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "●", Width = S(30) });
@@ -104,17 +112,17 @@ public sealed class GmAccountsView : UserControl
         // RIGHT: Inspector & Read-Only P1 Actions
         var rightCard = new AtelierSectionCard { Dock = DockStyle.Fill, ScalePx = _scalePx };
         rightCard.UpdatePadding();
-        var rightLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Color.Transparent };
+        var rightLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.CardIndigo };
         rightLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(62)));
         rightLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(44)));
         rightLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
         // Account header
-        var hdr = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = Color.Transparent };
+        var hdr = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = AtelierPalette.CardIndigo };
         hdr.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         hdr.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _lblHeaderName = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.SerifFamily, 14f, FontStyle.Bold), Text = "Select an account", TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
-        var badgeFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(4), 0, 0) };
+        var badgeFlow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(0, S(4), 0, 0), BackColor = AtelierPalette.CardIndigo };
         _badgeReadOnly = new AtelierPillBadge { Text = "Read-Only (P1)", ShowDot = false, DotColor = AtelierPalette.GoldMid, ForeColor = AtelierPalette.GoldLight, Size = new Size(S(112), S(24)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(S(6), 0, 0, 0) };
         _badgePresence = new AtelierPillBadge { Text = "Offline", DotColor = AtelierPalette.Mist, Size = new Size(S(88), S(24)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo };
         badgeFlow.Controls.AddRange([_badgeReadOnly, _badgePresence]);
@@ -125,12 +133,12 @@ public sealed class GmAccountsView : UserControl
         hdr.SetColumnSpan(_lblHeaderMeta, 2);
 
         // Action Bar (P1 safe management)
-        var actBar = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(4), 0, S(4)) };
-        _btnSetActive = MakeBtn("Set Active", AtelierButtonStyle.Emerald, S(104));
-        _btnRename = MakeBtn("Rename", AtelierButtonStyle.Glass, S(86));
-        _btnExport = MakeBtn("Export JSON", AtelierButtonStyle.Glass, S(106));
-        _btnReset = MakeBtn("Reset...", AtelierButtonStyle.Crimson, S(84));
-        _btnSendGift = MakeBtn("Send Gift (Mail)", AtelierButtonStyle.GoldHero, S(138));
+        var actBar = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Padding = new Padding(0, S(4), 0, S(4)), BackColor = AtelierPalette.CardIndigo };
+        _btnSetActive = MakeBtn("Set Active", AtelierButtonStyle.Emerald, S(104), AtelierPalette.CardIndigo);
+        _btnRename = MakeBtn("Rename", AtelierButtonStyle.Glass, S(86), AtelierPalette.CardIndigo);
+        _btnExport = MakeBtn("Export JSON", AtelierButtonStyle.Glass, S(106), AtelierPalette.CardIndigo);
+        _btnReset = MakeBtn("Reset...", AtelierButtonStyle.Crimson, S(84), AtelierPalette.CardIndigo);
+        _btnSendGift = MakeBtn("Send Gift (Mail)", AtelierButtonStyle.GoldHero, S(138), AtelierPalette.CardIndigo);
         _btnSetActive.Click += async (_, _) => await SetActiveAsync();
         _btnRename.Click += async (_, _) => await RenameAsync();
         _btnExport.Click += (_, _) => ExportJson();
@@ -143,15 +151,16 @@ public sealed class GmAccountsView : UserControl
         actBar.Controls.AddRange([_btnSetActive, _btnRename, _btnExport, _btnReset, _btnSendGift]);
 
         // 4 Read-Only Sub-Tabs
-        var tabs = new AtelierDarkTabControl { Dock = DockStyle.Fill, ItemSize = new Size(S(156), S(32)) };
+        _tabs = new AtelierDarkTabControl { Dock = DockStyle.Fill, ItemSize = new Size(S(156), S(32)) };
 
         // Tab 1: Overview & Wallet
         var tpOverview = new TabPage("Overview & Wallet") { BackColor = AtelierPalette.DeepIndigo, Padding = new Padding(S(8)) };
-        var ovLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
+        var ovLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
         ovLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(74)));
         ovLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         _lblSummaryStats = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Parchment, Font = new Font(AtelierPalette.UiFamily, 9.0f), BackColor = AtelierPalette.CardIndigo, Padding = new Padding(S(12), S(8), S(12), S(8)), Text = "—", UseMnemonic = false };
         _gridWealth = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(34) } };
+        _repaintWealth = GmUiPerf.CreateCoalescedRepaint(_gridWealth);
         _gridWealth.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(40), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridWealth.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF", Width = S(62) });
         _gridWealth.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Currency (EN / JP)", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
@@ -166,6 +175,7 @@ public sealed class GmAccountsView : UserControl
         // Tab 2: Characters & Gear
         var tpChars = new TabPage("Characters & Gear") { BackColor = AtelierPalette.DeepIndigo, Padding = new Padding(S(8)) };
         _gridCharacters = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(38) } };
+        _repaintCharacters = GmUiPerf.CreateCoalescedRepaint(_gridCharacters);
         _gridCharacters.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(44), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridCharacters.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF", Width = S(58) });
         _gridCharacters.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Character (EN / JP)", Width = S(220) });
@@ -178,30 +188,32 @@ public sealed class GmAccountsView : UserControl
 
         // Tab 3: Inventory & Container
         var tpInv = new TabPage("Inventory") { BackColor = AtelierPalette.DeepIndigo, Padding = new Padding(S(8)) };
-        var invLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
+        var invLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
         invLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(40)));
         invLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        var invBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.DeepIndigo, Margin = Padding.Empty };
+        var invBar = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = AtelierPalette.DeepIndigo, Margin = Padding.Empty };
         invBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         invBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         invBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        var chipFlow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        var chipFlow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, BackColor = AtelierPalette.DeepIndigo };
         string[] invNames = ["Rucksack", "Container", "Equipped", "Cosmetic"];
         for (int i = 0; i < 4; i++)
         {
             int ci = i;
-            var b = MakeBtn(invNames[i], i == 0 ? AtelierButtonStyle.GoldHero : AtelierButtonStyle.Glass, S(92));
+            var b = MakeBtn(invNames[i], i == 0 ? AtelierButtonStyle.GoldHero : AtelierButtonStyle.Glass, S(92), AtelierPalette.DeepIndigo);
             b.Height = S(30);
             b.Click += (_, _) => SelectInventoryBucket(ci);
             _invFilterBtns[i] = b;
             chipFlow.Controls.Add(b);
         }
         _txtInvSearch = new AtelierTextBox { Dock = DockStyle.Fill, ScalePx = _scalePx, Height = S(30), PlaceholderText = "Search item EN/JP/DF/trait...", BackColor = AtelierPalette.DeepIndigo, Margin = new Padding(S(8), 0, 0, S(6)) };
-        _txtInvSearch.TextChanged += (_, _) => ApplyInventoryFilter();
+        _invSearchDebounce = GmUiPerf.AttachDebounce(this, ApplyInventoryFilter, 150);
+        _txtInvSearch.TextChanged += (_, _) => _invSearchDebounce.Trigger();
         invBar.Controls.Add(chipFlow, 0, 0);
         invBar.Controls.Add(_txtInvSearch, 1, 0);
 
         _gridInventory = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(34) } };
+        _repaintInventory = GmUiPerf.CreateCoalescedRepaint(_gridInventory);
         _gridInventory.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(40), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridInventory.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "DF", Width = S(78) });
         _gridInventory.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Item (EN / JP)", Width = S(220) });
@@ -216,10 +228,11 @@ public sealed class GmAccountsView : UserControl
 
         // Tab 4: Mailbox
         var tpMail = new TabPage("Mailbox") { BackColor = AtelierPalette.DeepIndigo, Padding = new Padding(S(8)) };
-        var mailLay = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
+        var mailLay = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = AtelierPalette.DeepIndigo };
         mailLay.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         mailLay.RowStyles.Add(new RowStyle(SizeType.Absolute, S(42)));
         _gridPresents = new AtelierDataGridView { Dock = DockStyle.Fill, VirtualMode = true, RowTemplate = { Height = S(34) } };
+        _repaintPresents = GmUiPerf.CreateCoalescedRepaint(_gridPresents);
         _gridPresents.Columns.Add(new DataGridViewImageColumn { HeaderText = "", Width = S(40), ImageLayout = DataGridViewImageCellLayout.Zoom });
         _gridPresents.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "ID", Width = S(64) });
         _gridPresents.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Title", Width = S(170) });
@@ -228,8 +241,8 @@ public sealed class GmAccountsView : UserControl
         _gridPresents.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trait", Width = S(120) });
         _gridPresents.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Expires JST", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
         _gridPresents.CellValueNeeded += OnPresentCellValueNeeded;
-        var mailFoot = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(6), 0, 0) };
-        _btnWithdrawPresent = MakeBtn("Withdraw Unclaimed Mail", AtelierButtonStyle.Crimson, S(190));
+        var mailFoot = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, S(6), 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        _btnWithdrawPresent = MakeBtn("Withdraw Unclaimed Mail", AtelierButtonStyle.Crimson, S(190), AtelierPalette.DeepIndigo);
         _btnWithdrawPresent.Height = S(32);
         _btnWithdrawPresent.Click += async (_, _) => await WithdrawSelectedPresentAsync();
         mailFoot.Controls.Add(_btnWithdrawPresent);
@@ -237,24 +250,34 @@ public sealed class GmAccountsView : UserControl
         mailLay.Controls.Add(mailFoot, 0, 1);
         tpMail.Controls.Add(mailLay);
 
-        tabs.TabPages.AddRange([tpOverview, tpChars, tpInv, tpMail]);
+        _tabs.TabPages.AddRange([tpOverview, tpChars, tpInv, tpMail]);
 
         rightLay.Controls.Add(hdr, 0, 0);
         rightLay.Controls.Add(actBar, 0, 1);
-        rightLay.Controls.Add(tabs, 0, 2);
+        rightLay.Controls.Add(_tabs, 0, 2);
         rightCard.Controls.Add(rightLay);
         split.Panel2.Controls.Add(rightCard);
 
         Controls.Add(split);
-        Resize += (_, _) =>
+        void EnsureSplit()
         {
             if (split.Width > S(600))
                 split.SplitterDistance = S(310);
-        };
+        }
+        Resize += (_, _) => EnsureSplit();
+        VisibleChanged += (_, _) => EnsureSplit();
+        HandleCreated += (_, _) => EnsureSplit();
     }
 
-    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, int w) =>
-        new() { Text = text, Style = style, Size = new Size(w, S(32)), CornerRadius = 16, Margin = new Padding(0, 0, S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold) };
+    private AtelierButton MakeBtn(string text, AtelierButtonStyle style, int w, Color backColor) =>
+        new() { Text = text, Style = style, Size = new Size(w, S(32)), CornerRadius = 16, Margin = new Padding(0, 0, S(6), 0), Font = new Font(AtelierPalette.UiFamily, 8.4f, FontStyle.Bold), BackColor = backColor };
+
+    public void SelectSubTab(int idx)
+    {
+        if (idx >= 0 && idx < _tabs.TabCount) _tabs.SelectedIndex = idx;
+    }
+
+    public void TestClickInventoryBucket(int idx) => SelectInventoryBucket(idx);
 
     public IReadOnlyList<GmAccountListItem> GetCachedAccounts() => _allAccounts;
 
@@ -266,6 +289,7 @@ public sealed class GmAccountsView : UserControl
             _allAccounts = res.Accounts ?? [];
             if (selectPlayerId is > 0) _selectedPlayerId = selectPlayerId.Value;
             else if (_selectedPlayerId <= 0 && _allAccounts.Count > 0) _selectedPlayerId = _allAccounts[0].Id;
+            _accSearchDebounce.Cancel();
             ApplyAccountFilter();
             await LoadSelectedDetailAsync(ct);
         }
@@ -278,6 +302,7 @@ public sealed class GmAccountsView : UserControl
 
     public async Task SelectAccountAsync(long playerId)
     {
+        _accSearchDebounce.Cancel();
         _selectedPlayerId = playerId;
         ApplyAccountFilter();
         await LoadSelectedDetailAsync();
@@ -361,6 +386,7 @@ public sealed class GmAccountsView : UserControl
 
     private void SelectInventoryBucket(int idx)
     {
+        _invSearchDebounce.Cancel();
         _invTabIndex = idx;
         for (int i = 0; i < 4; i++)
             _invFilterBtns[i].Style = i == idx ? AtelierButtonStyle.GoldHero : AtelierButtonStyle.Glass;
@@ -480,14 +506,14 @@ public sealed class GmAccountsView : UserControl
             StartPosition = FormStartPosition.CenterParent, BackColor = AtelierPalette.DeepIndigo, ForeColor = AtelierPalette.Parchment,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(S(460), S(180))
         };
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(16)), ColumnCount = 1, RowCount = 3 };
+        var panel = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(S(16)), ColumnCount = 1, RowCount = 3, BackColor = AtelierPalette.DeepIndigo };
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var txt = new AtelierTextBox { Dock = DockStyle.Top, Text = initial, Height = S(34), ScalePx = _scalePx, BackColor = AtelierPalette.DeepIndigo, Margin = new Padding(0, S(8), 0, S(8)) };
-        var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-        var ok = new AtelierButton { Text = "Confirm", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(102), S(34)), CornerRadius = 17, Margin = new Padding(S(8), 0, 0, 0) };
-        var cancel = new AtelierButton { Text = "Cancel", Style = AtelierButtonStyle.Glass, Size = new Size(S(88), S(34)), CornerRadius = 17 };
+        var btns = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, BackColor = AtelierPalette.DeepIndigo };
+        var ok = new AtelierButton { Text = "Confirm", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(102), S(34)), CornerRadius = 17, Margin = new Padding(S(8), 0, 0, 0), BackColor = AtelierPalette.DeepIndigo };
+        var cancel = new AtelierButton { Text = "Cancel", Style = AtelierButtonStyle.Glass, Size = new Size(S(88), S(34)), CornerRadius = 17, BackColor = AtelierPalette.DeepIndigo };
         ok.Click += (_, _) => dlg.DialogResult = DialogResult.OK;
         cancel.Click += (_, _) => dlg.DialogResult = DialogResult.Cancel;
         btns.Controls.AddRange([ok, cancel]);
@@ -531,7 +557,7 @@ public sealed class GmAccountsView : UserControl
         var w = _detail.Wealth[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue("wealth", w.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridWealth.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue("wealth", w.Df, _repaintWealth),
             1 => w.Df,
             2 => $"{w.NameEn}  ({w.NameJp})",
             3 => w.Free.ToString("N0"),
@@ -549,7 +575,7 @@ public sealed class GmAccountsView : UserControl
         var eqText = eq is null ? "—" : $"WR:{eq.Wr} WL:{eq.Wl} HD:{eq.Hd} BD:{eq.Bd} AC:[{string.Join(',', eq.Ac)}]";
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue("chara", c.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridCharacters.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue("chara", c.Df, _repaintCharacters),
             1 => c.Df,
             2 => $"{c.NameEn}  ({c.NameJp})",
             3 => $"{c.Lv}/{c.LvCap}",
@@ -567,7 +593,7 @@ public sealed class GmAccountsView : UserControl
         var trait = it.Trt <= 0 ? "—" : $"{it.TraitEn} ({it.TraitJp})";
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue("item", it.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridInventory.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue("item", it.Df, _repaintInventory),
             1 => it.Df,
             2 => $"{it.NameEn}  ({it.NameJp})",
             3 => it.Qty,
@@ -584,7 +610,7 @@ public sealed class GmAccountsView : UserControl
         var p = _detail.Presents[e.RowIndex];
         e.Value = e.ColumnIndex switch
         {
-            0 => _icons.GetOrQueue(p.Kind, p.Df, () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(() => _gridPresents.InvalidateRow(e.RowIndex)); }),
+            0 => _icons.GetOrQueue(p.Kind, p.Df, _repaintPresents),
             1 => p.Id,
             2 => p.Ttl,
             3 => $"{p.NameEn} ({p.NameJp})",
