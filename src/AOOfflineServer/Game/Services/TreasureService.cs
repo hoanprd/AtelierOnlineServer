@@ -166,13 +166,6 @@ public sealed class TreasureService
         return excluded;
     }
 
-    internal HashSet<int> GetBusyHuntMembersLocked(PlayerGameState s, int excludeFid) =>
-        s.TreasureSlots
-            .Where(sl => sl.Fid != excludeFid && sl.Status != (int)AoHuntStatus.Idle)
-            .SelectMany(sl => sl.Members ?? [])
-            .Select(m => m.DF)
-            .ToHashSet();
-
     internal static List<PartyMemberData> ResolveMembersFromFormation(PlayerGameState s, IEnumerable<FormationInfoData>? frm)
     {
         var mmbs = s.Party.MMB ?? [];
@@ -822,7 +815,7 @@ public sealed class TreasureService
         if (addedItems.Count > 0)
         {
             _recipe.UnlockRecipesForObtainedItemsLocked(s, addedItems.Select(i => i.DF));
-            _store.SyncInventoryCounts(s.Inventory);
+            _store.SyncInventoryCounts(s.Inventory, s);
         }
         _degree.EvaluateAndGrantDegreeRewardsLocked(s);
 

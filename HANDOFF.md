@@ -1,14 +1,24 @@
 # HANDOFF — Atelier Online JP v3.15.3 (`jp.nhnpa.SJAO`) APK Hook + Local Offline Server
 
-> **Cập nhật lúc:** `2027-01-02` (`§63`)  
+> **Cập nhật lúc:** `2027-01-02` (`§64`)  
 > **Trạng thái hiện tại:**  
-> - **Source Repo (`origin`):** nhánh **`Develop`** @ `2f69a4e` *(cấm merge/push `main` trừ khi user yêu cầu)*; cộng thay đổi local chưa commit của **`§63` (`/learn L-1 + D1 + D2`)** và chỉnh sửa cục bộ giữ nguyên của user tại `config/table/GachaBanner.csv` (`E60B1ABF...`).  
+> - **Source Repo (`origin`):** nhánh **`Develop`** (chờ commit/push đợt **`§64` — `v1.0.6` D3–D5 & nợ `P2`** lên `origin/Develop` sau QA **`GO_WITH_NOTES`**, `0 P0 | 0 P1 | 0` nợ mới; **CHƯA đóng gói `AO_Patch_v1.0.6.zip`** theo yêu cầu user, `dist/patches/v1.0.6/` không tồn tại). Giữ nguyên chỉnh sửa cục bộ của user tại `config/table/GachaBanner.csv` (`E60B1ABF...`). *(Cấm merge/push `main` trừ khi user yêu cầu.)*  
 > - **Public Patch `Latest`:** **`v1.0.5`** (`https://github.com/hoanprd/AOOfflineServer-Updates/releases/tag/v1.0.5`, Gate #4 PASS 6/6, `prd-online-qa: GO`, `AO_Patch_v1.0.5.zip` `53.17 MB`, `includesLauncher=true`, `minBaseVersion="1.0.0"`, `minApkVersion="1.0.0"`).  
 > - **Studio & Quy trình:** **`PRD Online Game Studio v2.2.1`** (`L-1` + `P1/O1`: Custom ScrollView Session Popover thay `<select>` gốc, `color-scheme` Dark/Light, responsive `380px`, WebView UI Checklist, đóng **`DEBT-026`**).
 
 ---
 
-### 🔧 Cập Nhật Mới Nhất (`§63`, `2027-01-02` — Tổng Nghiệm Thu Studio, `/learn L-1` & Backlog `D1 + D2`)
+### 🔧 Cập Nhật Mới Nhất (`§64`, `2027-01-02` — Vá Sẵn `D3–D5` & Nợ `P2` `DEBT-001..025` Trên `Develop`, Chưa Cắt `v1.0.6`)
+- **6 quyết định đã khóa (GDD [v106_debt_d3_d5_hardening.md](file:///e:/PostGitHub/AOPrivateServer/docs/gdd/v106_debt_d3_d5_hardening.md) `v1.2 — Approved`):** `DEBT-013` **`B-A`**, `DEBT-012` **`PA-A`**, `DEBT-015` **`MD-A`**, `DEBT-024` **`EN-B`**, `DEBT-003` **`FX-A`**, `DEBT-022` **`W2-A`**.
+- **Đã triển khai & đóng sổ (`18` `DONE` + `P2-4/6/8/9` + `3` `CLOSED/WONTFIX`; còn mở đúng `4` mục `DEBT-010/016/023/027`):**
+  - **Server/Tooling:** `src/AOOfflineServer.Core/GmContracts/` (**`50`** shared DTOs, `GmToolService` `21/21` typed, `AdminGmEndpoints` bắt `JsonException`); `InternalsVisibleTo` + `0` reflection ở `Suite22–24`; `Suite25_GlobalInvariantAudit.cs` (`1.61s`, `--suite Suite25`); `re_lookup.py` (`fn`/`prefab`/`routes-audit` `0` mismatch, `23` leaf + `2` base offline-excluded); `scripts/verify_gate4.py` (portable `MasterDataDir`/`SpawnListDir` RO, mutex fail-fast, Win32 `PostMessageW WM_CLOSE` cho borderless WinForms, dry-run `v1.0.5` **`EXIT=0 37s`**); `GatherDropPool.csv` Area 6 Grass `10120001 竹 W=25` (`25/25/25/25`); `HandleExtraQuestFinish` trả `PNT/DMS/GT/REG`; `Suite23 23H` assert cứng; `TreasureService`/`QuestService` bỏ dead code & truyền `s`; `AlchemyAndShopService` fallback `Item #DF`/`Wealth #DF`; `FieldService` snapshot `_store.Config`; `build_patch.py` reverse dirty-map (`server/gm/gm_icons.zip -> config/gm/gm_icons.zip`) + `--auto-launcher`.
+  - **Client/Art/Tech-Art:** `GmModels.cs` còn `2` UI-only types; `GmIconCache` gom `_pendingDisposeLock` duy nhất (`1,800` ops `0` err); `GmToolForm` thêm `FlushPaint()` (`gm_07_gacha.png` hiện đúng `20090001`); `PatchService` CSV exact PID match; `MainForm.DialogsAndCapture` hộp thoại LAN `4` nút (`Save Bind`, `494/528px`, 100/125/150% DPI PASS); `build_localization.py` per-row `has_cjk` (`205/206_DESC`); `config/gm/icon_overrides.json` (`1` force + `19` fallback `PA-A`) → **`gm_icons.zip` `3,114,742 B (2.97 MB)`, `1,736` PNG, `missing=0`**; `build_tutorial_bundles.py` `scene_pairs` asserts + dynamic `m_NumColorKeys` (`FX-A`); `verify_bundle.py` thêm `--check-art` & `--check-tech-art` (`102` non-audio bundles, `0` collisions, `12.6s`).
+  - **Docs:** `degree_title_rewards.md v1.1.2`, `gm_tool_hardening_v104.md v1.1`, `p2_debt_register.md` (`§64`).
+- **Kiểm chứng (`prd-online-tester` + `prd-online-qa`: `GO_WITH_NOTES`, `0 P0 | 0 P1 | 0` nợ mới):** `dotnet build 0W/0E`, `Suite25 4/0`, Full `SmokeTest 263/0` (`CatchAllCount=0`), `verify_bundle.py EXIT=0`, `build_gm_icons.py --verify EXIT=0`, `build_localization.py --verify EXIT=0`, `test_hybrid_updater.py EXIT=0`, `verify_gate4.py` (`v1.0.5`) **`EXIT=0`**, MuMu Relaunch #2 (`logcat=0`) & `Mirror 106` live sạch (`0` pink shader). *Chưa thao tác walk/tap trực tiếp tại `Area 6 Grass` & `ExtraQuestFinish` UI trên MuMu (đã phủ Tier-1 + Area 6 unlock).*
+
+---
+
+### 🔧 Cập Nhật Trước (`§63`, `2027-01-02` — Tổng Nghiệm Thu Studio, `/learn L-1` & Backlog `D1 + D2`)
 - **`L-1` (Gói A + B + C):**
   - Global Plugin `prd-online-game-studio` → **`v2.2.0`** (gỡ sạch hardcode AO, GDD `<= 220 L` table-first với State-Machine & Cross-Field Invariant/DTO, wake triggers cho `artist`/`tech-artist`, QA Mode A bắt buộc cho `M/L` editor/state-machine + 4-line Adversarial Spot-Check + `DEBT-xxx`, Dashboard `project_root` động & `QA Verdict`/`Open Debt`).
   - Rules tối ưu: `global-rules` (`+§7` Doc-Rotation & Context Budget), `AGENTS.md` thu gọn **`18.6 KB → ~11 KB`**.
@@ -31,7 +41,7 @@
 ---
 
 ## Snapshot Baseline Hiện Hành
-- **Build & Test (`v1.0.5` `9b02e7f`):** `dotnet build 0W/0E`, `SmokeTest` **`259/259 PASS`** (`26` suite files, `CatchAllCount=0`), `verify_bundle.py` **`8,226 PASS`**, `loc_table.bin` (`356,304 B`, `11,290` keys), `gm_icons.zip` (`3,092,324 B`, `1,736` PNG), `49` bảng CSV nạp runtime (`43` non-ref `config/table/` + `6` `master_override/`, cộng `2` `*Reference.csv`).
+- **Build & Test (`§64` `v1.0.6` staged on `Develop`):** `dotnet build 0W/0E`, `SmokeTest` **`263/263 PASS`** (`Suite01..Suite25`, `CatchAllCount=0`, `0` reflection ở `Suite22–24`), `verify_bundle.py` **`8,226 PASS`** (gồm `--check-art` & `--check-tech-art`, `102` non-audio bundles `0` collisions), `loc_table.bin` (`356,304 B`, `11,290` keys), `gm_icons.zip` (`3,114,742 B`, `1,736` PNG, **`missing=0`**), `49` bảng CSV nạp runtime (`43` non-ref `config/table/` + `6` `master_override/`, cộng `2` `*Reference.csv`).
 - **4 File Bảo Vệ SHA-256 (KHÔNG ghi đè/xóa) + Local Dirty CSV:**
   - `src\AOOfflineServer\bin\Debug\net9.0\data\ao_private.db`: `BCC70B940AABABC598DF8B93675D0966FDC33681F6B14238EFA808A40075F05A`
   - `release_baselines\base_snapshot_v1.0.0.json.gz`: `3979E9DEA25A9F9467517D8072E30BF8262F99E1DA90A6FBB2E901B2353ADE23`

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using AOOfflineServer.Config;
@@ -40,13 +39,9 @@ internal static partial class Program
 
         static bool HasGimmickPosEntry(PlayerStateStore store, long pid, int did, int flr, int targetPos)
         {
-            var prop = typeof(PlayerStateStore).GetProperty("DungeonGimmickPos", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-            var dict = (System.Collections.IDictionary)prop.GetValue(store)!;
-            foreach (System.Collections.DictionaryEntry de in dict)
+            foreach (var kv in store.DungeonGimmickPos)
             {
-                var key = ((long PlayerId, int DungeonId, int FloorNo, int GimmickNo))de.Key;
-                var val = (int)de.Value!;
-                if (key.PlayerId == pid && key.DungeonId == did && key.FloorNo == flr && val == targetPos)
+                if (kv.Key.PlayerId == pid && kv.Key.DungeonId == did && kv.Key.FloorNo == flr && kv.Value == targetPos)
                     return true;
             }
             return false;
@@ -54,22 +49,14 @@ internal static partial class Program
 
         static bool HasCachedQaAnchor(PlayerStateStore store, long pid, int did, int flr, int targetPos)
         {
-            var prop = typeof(PlayerStateStore).GetProperty("DungeonFloorQuestAreaAnchors", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-            var dict = (System.Collections.IDictionary)prop.GetValue(store)!;
-            var lookupKey = (pid, did, flr);
-            if (!dict.Contains(lookupKey)) return false;
-            var list = (List<(int Pos, int Cnt)>)dict[lookupKey]!;
-            return list.Any(x => x.Pos == targetPos && x.Cnt >= 1);
+            return store.DungeonFloorQuestAreaAnchors.TryGetValue((pid, did, flr), out var list)
+                && list.Any(x => x.Pos == targetPos && x.Cnt >= 1);
         }
 
         static bool IsCachedFloorGimEmpty(PlayerStateStore store, long pid, int did, int flr)
         {
-            var prop = typeof(PlayerStateStore).GetProperty("DungeonFloorCache", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-            var dict = (System.Collections.IDictionary)prop.GetValue(store)!;
-            var lookupKey = (pid, did, flr);
-            if (!dict.Contains(lookupKey)) return false;
-            var payload = (FieldDataPayload)dict[lookupKey]!;
-            return payload.GIM is { Length: 0 };
+            return store.DungeonFloorCache.TryGetValue((pid, did, flr), out var payload)
+                && payload.GIM is { Length: 0 };
         }
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };

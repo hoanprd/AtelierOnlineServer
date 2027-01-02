@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
+using AOOfflineServer.Core.GmContracts;
 using AOOfflineServer.Launcher.Controls;
 using AOOfflineServer.Launcher.Theme;
 

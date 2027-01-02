@@ -24,6 +24,7 @@ public sealed class GmIconCache : IDisposable
     private readonly object _zipLock = new();
     private readonly object _lruLock = new();
     private readonly object _bannerLock = new();
+    private readonly object _pendingDisposeLock = new();
 
     private FileStream? _zipStream;
     private ZipArchive? _zip;
@@ -293,10 +294,10 @@ public sealed class GmIconCache : IDisposable
                 var tail = _bannerList.Last!;
                 _bannerList.RemoveLast();
                 _bannerMap.Remove(tail.Value.Key);
-                _pendingDispose.Add(tail.Value.Bmp);
+                EnqueuePendingDispose(tail.Value.Bmp);
             }
-            TrimPendingDisposeLocked();
         }
+        DrainPendingDispose(32);
         return bmp;
     }
 
@@ -376,7 +377,7 @@ public sealed class GmIconCache : IDisposable
             if (_lruMap.TryGetValue(key, out var existing))
             {
                 _lruList.Remove(existing);
-                _pendingDispose.Add(existing.Value.Bmp);
+                EnqueuePendingDispose(existing.Value.Bmp);
                 existing.Value = (key, bmp);
                 _lruList.AddFirst(existing);
             }
@@ -390,20 +391,31 @@ public sealed class GmIconCache : IDisposable
                 var tail = _lruList.Last!;
                 _lruList.RemoveLast();
                 _lruMap.Remove(tail.Value.Key);
-                _pendingDispose.Add(tail.Value.Bmp);
+                EnqueuePendingDispose(tail.Value.Bmp);
             }
-            TrimPendingDisposeLocked();
         }
+        DrainPendingDispose(32);
     }
 
-    private void TrimPendingDisposeLocked()
+    private void EnqueuePendingDispose(Bitmap bmp)
+    {
+        lock (_pendingDisposeLock)
+            _pendingDispose.Add(bmp);
+    }
+
+    private void DrainPendingDispose(int maxKeep)
     {
         // Delay disposal briefly so a concurrent UI Paint finishing on the same tick never hits disposed memory.
-        while (_pendingDispose.Count > 32)
+        List<Bitmap>? toDispose = null;
+        lock (_pendingDisposeLock)
         {
-            try { _pendingDispose[0].Dispose(); } catch { /* ignore */ }
-            _pendingDispose.RemoveAt(0);
+            int removeCount = _pendingDispose.Count - maxKeep;
+            if (removeCount <= 0) return;
+            toDispose = _pendingDispose.GetRange(0, removeCount);
+            _pendingDispose.RemoveRange(0, removeCount);
         }
+        foreach (var b in toDispose)
+            try { b.Dispose(); } catch { /* ignore */ }
     }
 
     private static string NormalizeKind(string kind) => kind.Trim().ToLowerInvariant() switch
@@ -482,9 +494,7 @@ public sealed class GmIconCache : IDisposable
             _bannerList.Clear();
             _bannerMap.Clear();
         }
-        foreach (var b in _pendingDispose)
-            try { b.Dispose(); } catch { /* ignore */ }
-        _pendingDispose.Clear();
+        DrainPendingDispose(0);
         foreach (var p in _placeholders.Values)
             try { p.Dispose(); } catch { /* ignore */ }
         _placeholders.Clear();

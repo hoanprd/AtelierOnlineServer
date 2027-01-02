@@ -86,6 +86,7 @@ public sealed class FieldService
 
     public FieldDataPayload BuildFieldData(int areaId, long playerId = 0)
     {
+        var snap = _store.Config;
         var key = areaId > 0 ? areaId : 1;
         var cached = _store.SpawnTemplateCache.GetOrAdd(key, ParseSpawnListForArea);
         FieldSessionState? fs = null;
@@ -222,7 +223,7 @@ public sealed class FieldService
             {
                 foreach (var t in qTemplates)
                 {
-                    var qSp = _store.Config.QuestEnemySpawns.FirstOrDefault(sp =>
+                    var qSp = snap.QuestEnemySpawns.FirstOrDefault(sp =>
                         sp.AreaId == key && sp.DungeonId == 0 && (sp.SpotPosId == t.NO || sp.QuestDf == t.NO));
                     var effDf = qSp is { EnemyDf: > 0 } ? qSp.EnemyDf : t.DF;
                     if (!activeEnemyDfs.Contains(effDf) && !activeEnemyDfs.Contains(t.DF) && !activeQuestDfs.Contains(t.NO)) continue;
@@ -244,7 +245,7 @@ public sealed class FieldService
                 }
             }
 
-            foreach (var sp in _store.Config.QuestEnemySpawns)
+            foreach (var sp in snap.QuestEnemySpawns)
             {
                 if (sp.AreaId != key) continue;
                 // Dungeon-scoped quest enemies stay inside their PartsProcedural / FieldDungeon instances.
@@ -289,7 +290,7 @@ public sealed class FieldService
         }
 
         // Hide normal enemy spots standing directly under/overlapping active Quest Bosses (GlobalConfig.QuestBossOverlapHideRadius).
-        var bossHideRadius = _store.Config.Global.QuestBossOverlapHideRadius;
+        var bossHideRadius = snap.Global.QuestBossOverlapHideRadius;
         if (key != 90 && bossHideRadius > 0)
         {
             var activeQuestBossCoords = new List<(double X, double Z)>();
@@ -302,7 +303,7 @@ public sealed class FieldService
                 }
                 else
                 {
-                    var qSp = _store.Config.QuestEnemySpawns.FirstOrDefault(sp =>
+                    var qSp = snap.QuestEnemySpawns.FirstOrDefault(sp =>
                         sp.AreaId == key && sp.DungeonId == 0
                         && (sp.SpotPosId == e.POS || sp.QuestDf == e.POS)
                         && (sp.X != 0 || sp.Z != 0));
@@ -335,8 +336,8 @@ public sealed class FieldService
         {
             // Area 90 (降臨バトル): strip debug/test spawns from SpawnList_90_001 and bind the active
             // Advent season bosses onto anchors AdventBossAnchorBasePos..+4 with WEA_*=1 (OG file has 00000 mask!).
-            var baseAnchor = _store.Config.Global.AdventBossAnchorBasePos;
-            var legacyNos = _store.Config.Global.AdventAreaLegacyEnemyNos.ToHashSet();
+            var baseAnchor = snap.Global.AdventBossAnchorBasePos;
+            var legacyNos = snap.Global.AdventAreaLegacyEnemyNos.ToHashSet();
             ensList.RemoveAll(e => legacyNos.Contains(e.NO) || (e.POS >= baseAnchor && e.POS <= baseAnchor + 4));
             var season = _ranking.TryGetActiveAdventSeasonRow();
             if (season is not null)
@@ -536,6 +537,7 @@ public sealed class FieldService
 
     internal FieldDataPayload ParseSpawnListForArea(int areaId)
     {
+        var snap = _store.Config;
         var spt = new List<PickupSpotData>();
         var gim = new List<GimmickSpotData>();
         var questAreas = new List<GimmickSpotData>();
@@ -543,7 +545,7 @@ public sealed class FieldService
         var questEns = new List<EnemySpotData>();
         var npc = new List<NpcSpotData>();
         var seenSpotKey = new HashSet<(int SpotType, int Pos)>();
-        var disabledEnemies = _store.Config.FieldEnemyZones
+        var disabledEnemies = snap.FieldEnemyZones
             .Where(z => z.AreaId == areaId && z.Disabled && z.EnemyDf > 0)
             .Select(z => z.EnemyDf)
             .ToHashSet();
@@ -598,7 +600,7 @@ public sealed class FieldService
                     int df;
                     if (isQuestOnly)
                     {
-                        var qSp = _store.Config.QuestEnemySpawns.FirstOrDefault(x =>
+                        var qSp = snap.QuestEnemySpawns.FirstOrDefault(x =>
                             x.AreaId == areaId && x.DungeonId == 0 && (x.SpotPosId == pos || x.QuestDf == pos));
                         df = qSp is { EnemyDf: > 0 } ? qSp.EnemyDf : ResolveEnemyDf(pos, eKind, sub, areaId);
                     }
@@ -608,7 +610,7 @@ public sealed class FieldService
                     }
                     if (!isQuestOnly)
                     {
-                        var ovZone = _store.Config.FieldEnemyZones
+                        var ovZone = snap.FieldEnemyZones
                             .Where(z => z.AreaId == areaId && !z.Disabled && z.OverrideEnemyDf > 0
                                 && pos >= z.SpotNoMin && pos <= z.SpotNoMax
                                 && (z.EnemyDf == 0 || z.EnemyDf == df))

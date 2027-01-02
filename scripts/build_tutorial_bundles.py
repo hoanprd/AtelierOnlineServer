@@ -3056,6 +3056,7 @@ def build_mirror_clone_bundles(
         ("battlearea_dun0070002", "battlearea_dun1070002", "BattleArea_Dun0070002", "BattleArea_Dun1070002"),
     ]
     built = 0
+    seen_scene_keys: set[str] = set()
 
     for src_low, dst_low, src_pas, dst_pas in scene_pairs:
         src_file = en_obb_assets_dir / "Scene" / "MapArea" / f"{src_low}.dat"
@@ -3093,10 +3094,46 @@ def build_mirror_clone_bundles(
             new_files[nk] = fobj
         env.file.files = new_files
 
+        # DEBT-002: DO NOT call rename_single_cab() on scene_pairs — that rewrites only keys[0]
+        # (.sharedAssets) and breaks archive:/buildplayer-*.sharedassets references inside the scene.
+        # Keep native Unity scene format (m_AssetBundleName="" and m_PreloadTable length 0) and assert integrity.
+        lower_keys = [k.lower() for k in env.file.files.keys()]
+        if len(lower_keys) != len(set(lower_keys)):
+            raise ValueError(f"Duplicate internal scene keys in {vl_key}: {list(env.file.files.keys())}")
+        if new_scene_key not in env.file.files or new_shared_key not in env.file.files:
+            raise ValueError(
+                f"Expected {new_scene_key} + {new_shared_key} in {vl_key}, got {list(env.file.files.keys())}"
+            )
+        overlap = seen_scene_keys.intersection(lower_keys)
+        if overlap:
+            raise ValueError(f"Internal scene key collision across mirror_clone in {vl_key}: {sorted(overlap)}")
+        expected_shared_ext_path = f"archive:/{new_scene_key.lower()}/{new_shared_key.lower()}"
+        for fk, fobj in env.file.files.items():
+            if src_pas.lower() in fk.lower():
+                raise ValueError(f"Source scene key {src_pas} leaked into {vl_key}: {fk}")
+            for ext in getattr(fobj, "externals", []):
+                ep = getattr(ext, "path", "") or ""
+                en = getattr(ext, "name", "") or ""
+                if src_pas.lower() in ep.lower() or src_pas.lower() in en.lower():
+                    raise ValueError(f"Source external ref {src_pas} leaked into {vl_key} ({fk}): path={ep!r}, name={en!r}")
+                if "buildplayer-" in ep.lower() and ep != expected_shared_ext_path:
+                    raise ValueError(
+                        f"Mismatched scene sharedAssets external path in {vl_key} ({fk}): got {ep!r}, expected {expected_shared_ext_path!r}"
+                    )
+                if "buildplayer-" in en.lower() and en != new_shared_key.lower():
+                    raise ValueError(
+                        f"Mismatched scene sharedAssets external name in {vl_key} ({fk}): got {en!r}, expected {new_shared_key.lower()!r}"
+                    )
+        seen_scene_keys.update(lower_keys)
+
         for obj in env.objects:
             if obj.type.name == "AssetBundle":
                 tt = obj.read_typetree()
                 tt["m_Name"] = lower_dat
+                if tt.get("m_AssetBundleName", "") != "":
+                    raise ValueError(
+                        f"Unexpected non-empty m_AssetBundleName on native scene {vl_key}: {tt.get('m_AssetBundleName')!r}"
+                    )
                 tt["m_Container"] = [
                     [f"Assets/AssetBundles/Scene/MapArea/{dst_pas}.unity", pair[1]]
                     for pair in tt["m_Container"]
@@ -3431,15 +3468,36 @@ def build_icon_bundles(
                 manifest[vp] = entry
                 counts[prefix] = counts.get(prefix, 0) + 1
 
-    # Forced visual overrides (run AFTER the normal missing-icon loop so they bypass
-    # `if (cache_dir / out_name).exists(): continue` and replace dummy EN/JP icons).
-    # - 20050001 (Common Rod): dummy dark sword in EN OBB / missing in JP -> blue-crystal staff 20050018.
+    # Forced/bundle-enabled icon overrides loaded from shared config/gm/icon_overrides.json (DEBT-011).
+    # Runs AFTER the normal missing-icon loop so mode="force" bypasses existing Cache/EN OBB files.
+    def _load_bundle_icon_overrides(tpl_item: bytes | None, tpl_item_s: bytes | None) -> list[tuple[str, str, str, bytes | None]]:
+        ov_path = REPO_ROOT / "config" / "gm" / "icon_overrides.json"
+        if not ov_path.is_file():
+            print(f"  [WARN] Shared icon overrides file not found: {ov_path}")
+            return []
+        ov_doc = json.loads(ov_path.read_text(encoding="utf-8-sig"))
+        result: list[tuple[str, str, str, bytes | None]] = []
+        for dst_str, spec in sorted((ov_doc.get("items") or {}).items(), key=lambda kv: int(kv[0])):
+            if not isinstance(spec, dict) or not spec.get("applyToBundles", False):
+                continue
+            dst_df = int(dst_str)
+            src_df = int(spec["sourceDf"])
+            mode = str(spec.get("mode", "force")).strip().lower()
+            targets = [(f"Icon/Item/icon_item_{dst_df}", f"Icon/Item/icon_item_{src_df}", "assets/assetbundles/icon/item", tpl_item)]
+            if spec.get("includeSmall", False):
+                targets.append((f"Icon/Item_S/icon_item_s_{dst_df}", f"Icon/Item_S/icon_item_s_{src_df}", "assets/assetbundles/icon/item_s", tpl_item_s))
+            for tgt_vl, src_vl, cdir, tbytes in targets:
+                if mode == "fallback" and (
+                    (cache_dir / md5_hex(f"{tgt_vl}.dat")).exists()
+                    or (en_obb_assets_dir is not None and (en_obb_assets_dir / Path(f"{tgt_vl}.dat")).exists())
+                ):
+                    continue
+                result.append((tgt_vl, src_vl, cdir, tbytes))
+        return result
+
     tpl_item_bytes = categories[0][1]
     tpl_item_s_bytes = categories[1][1]
-    force_overrides = [
-        ("Icon/Item/icon_item_20050001", "Icon/Item/icon_item_20050018", "assets/assetbundles/icon/item", tpl_item_bytes),
-        ("Icon/Item_S/icon_item_s_20050001", "Icon/Item_S/icon_item_s_20050018", "assets/assetbundles/icon/item_s", tpl_item_s_bytes),
-    ]
+    force_overrides = _load_bundle_icon_overrides(tpl_item_bytes, tpl_item_s_bytes)
 
     def _extract_source_rgba(src_vl_path: str) -> tuple[Image.Image | None, str]:
         if en_obb_assets_dir is not None:
@@ -3532,6 +3590,7 @@ def build_fx_bundles(
     targets = [
         ("Effect/Particle/fx_aura_0001", "Fx_Aura_0001", 0.68, 0.72, 1.55, 0.65, 0.85, 0.85, 0.95, 0.14, True),
         ("Effect/Particle/fx_aura_0000", "Fx_Aura_0000", 0.32, 0.38, 1.00, 0.35, 0.72, 0.45, 0.65, 0.18, True),
+        # DEBT-003 (FX-A): keep fx_aura_0003 mag_shift=False (intentional per fd77cd1 OG palette).
         ("Effect/Particle/fx_aura_0003", "Fx_Aura_0003", 1.30, 1.25, 2.20, 1.10, 1.05, 1.00, 1.00, 0.08, False),
     ]
     built = 0
@@ -3548,6 +3607,9 @@ def build_fx_bundles(
         objs = {o.path_id: o for o in env.objects}
         root_go_pid = None
         go_names: dict[int, str] = {}
+        shader_names: dict[int, str] = {}
+        mat_shader_pids: dict[int, int] = {}
+        go_mat_pids: dict[int, list[int]] = {}
 
         for obj in objs.values():
             if obj.type.name == "GameObject":
@@ -3565,6 +3627,22 @@ def build_fx_bundles(
                 ab["m_AssetBundleName"] = lower_dat
                 ab["m_Container"] = [[asset_container, pair[1]] for pair in ab["m_Container"]]
                 obj.save_typetree(ab)
+            elif obj.type.name == "Shader":
+                st = obj.read_typetree()
+                shader_names[obj.path_id] = st.get("m_ParsedForm", {}).get("m_Name") or st.get("m_Name") or ""
+            elif obj.type.name == "Material":
+                mt = obj.read_typetree()
+                mat_shader_pids[obj.path_id] = int(mt.get("m_Shader", {}).get("m_PathID", 0))
+            elif obj.type.name == "ParticleSystemRenderer":
+                rt = obj.read_typetree()
+                go_mat_pids[int(rt.get("m_GameObject", {}).get("m_PathID", 0))] = [
+                    int(m.get("m_PathID", 0)) for m in rt.get("m_Materials", [])
+                ]
+
+        go_is_additive = {
+            gpid: any("additive" in shader_names.get(mat_shader_pids.get(mpid, 0), "").lower() for mpid in mpids)
+            for gpid, mpids in go_mat_pids.items()
+        }
 
         for obj in objs.values():
             if obj.type.name == "Transform":
@@ -3604,19 +3682,29 @@ def build_fx_bundles(
                         kname = f"key{kidx}"
                         if kname in grad and grad[kname]["a"] > 0.01:
                             grad[kname]["a"] = float(min(1.0, grad[kname]["a"] * a_m))
+                    go_pid = int(ps.get("m_GameObject", {}).get("m_PathID", 0))
                     if mag_shift and grad.get("m_NumColorKeys", 0) >= 3:
-                        gname = go_names.get(ps.get("m_GameObject", {}).get("m_PathID", 0), "")
-                        k0 = grad["key0"]
-                        k0["r"], k0["g"], k0["b"] = 0.55, 0.03, 0.72
-                        k1 = grad["key1"]
-                        if "1" in gname:
-                            k1["r"], k1["g"], k1["b"] = 0.95, 0.06, 0.85
-                        elif "2" in gname:
-                            k1["r"], k1["g"], k1["b"] = 0.68, 0.05, 0.92
-                        else:
-                            k1["r"], k1["g"], k1["b"] = 0.45, 0.06, 0.65
-                        k2 = grad["key2"]
-                        k2["r"], k2["g"], k2["b"] = 0.82, 0.10, 0.95
+                        gname = go_names.get(go_pid, "")
+                        if "key0" in grad:
+                            k0 = grad["key0"]
+                            k0["r"], k0["g"], k0["b"] = 0.55, 0.03, 0.72
+                        if "key1" in grad:
+                            k1 = grad["key1"]
+                            if "1" in gname:
+                                k1["r"], k1["g"], k1["b"] = 0.95, 0.06, 0.85
+                            elif "2" in gname:
+                                k1["r"], k1["g"], k1["b"] = 0.68, 0.05, 0.92
+                            else:
+                                k1["r"], k1["g"], k1["b"] = 0.45, 0.06, 0.65
+                        if "key2" in grad:
+                            k2 = grad["key2"]
+                            k2["r"], k2["g"], k2["b"] = 0.82, 0.10, 0.95
+                    # DEBT-003 (FX-A): dynamically clamp ALL color keys (incl. key3+) strictly when mag_shift && Additive
+                    if mag_shift and go_is_additive.get(go_pid, False):
+                        for kidx in range(grad.get("m_NumColorKeys", 0)):
+                            kname = f"key{kidx}"
+                            if kname in grad:
+                                grad[kname]["g"] = float(min(grad[kname]["g"], 0.10))
                 obj.save_typetree(ps)
 
         rename_single_cab(env, lower_dat)

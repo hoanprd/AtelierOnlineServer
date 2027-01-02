@@ -1176,7 +1176,9 @@ public sealed class AlchemyAndShopService
 
         var jpName = !string.IsNullOrWhiteSpace(e.Name)
             ? e.Name
-            : (!string.IsNullOrWhiteSpace(masterName) ? masterName : $"Shop {e.ShopDf}");
+            : (!string.IsNullOrWhiteSpace(masterName)
+                ? masterName
+                : (e.ItemDf > 0 ? $"Item #{e.ItemDf}" : (isWealthOnly && e.RewardWealthDf > 0 ? $"Wealth #{e.RewardWealthDf}" : $"Shop {e.ShopDf}")));
         var jpDesc = !string.IsNullOrWhiteSpace(e.Desc) ? e.Desc : masterDesc;
         var jpKana = !string.IsNullOrWhiteSpace(e.Kana)
             ? e.Kana

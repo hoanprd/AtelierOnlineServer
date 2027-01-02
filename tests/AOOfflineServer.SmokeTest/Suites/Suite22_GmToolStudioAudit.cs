@@ -76,7 +76,7 @@ internal static partial class Program
             var hcLan = new DefaultHttpContext { Connection = { RemoteIpAddress = IPAddress.Parse("192.168.1.50") } };
             var hcWan = new DefaultHttpContext { Connection = { RemoteIpAddress = IPAddress.Parse("10.0.0.2") } };
             var forbiddenRes = AoEndpointContext.LoopbackForbidden();
-            var statusProp = forbiddenRes.GetType().GetProperty("StatusCode")?.GetValue(forbiddenRes) as int?;
+            var statusProp = (forbiddenRes as IStatusCodeHttpResult)?.StatusCode;
             var accRespLoop = await http.GetAsync($"{baseUrl}/admin/accounts");
             var gmRespLoop = await http.GetAsync($"{baseUrl}/admin/gm/overview");
             Check("22A (AC-01) Loopback-only filter accepts 127.0.0.1/::1/null & rejects LAN/WAN IPs with 403 Forbidden",
@@ -542,12 +542,10 @@ internal static partial class Program
                 $"watcherIgnored={watcherIgnored}, rollback={rollbackOk}, rotCount={shopBackups.Count}, badTrav={badTrav.StatusCode}, restore={restoreOk.StatusCode}");
 
             // --- 22K: AC-01 & AC-02 Equip QTY 101..120, Disassemble <=100, Legacy ID=1619 Auto-Heal & Choice A (Lv>=50) ---
-            var createItemMi = ctx.StateSvc.Store.GetType().GetMethod("CreateInventoryItem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
             InventoryInfoData CreateInv(long id, int df, int categ, int qty, int plc = 2, int ec = 0) =>
-                (InventoryInfoData)createItemMi.Invoke(ctx.StateSvc.Store, [id, df, categ, qty, plc, ec, -1, 0])!;
-            var recruitMi = ctx.StateSvc.AlchemyAndShop.GetType().GetMethod("RecruitPlayableCharaLocked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+                ctx.StateSvc.Store.CreateInventoryItem(id, df, categ, qty, plc, ec, -1, 0);
             (bool IsNew, int ExcWealthDf) RecruitChara(PlayerGameState st, int df, int grd) =>
-                ((bool, int))recruitMi.Invoke(ctx.StateSvc.AlchemyAndShop, [st, df, grd])!;
+                ctx.StateSvc.AlchemyAndShop.RecruitPlayableCharaLocked(st, df, grd);
 
             var eq50 = CreateInv(1, 20010002, 20, qty: 50);
             var eq100 = CreateInv(2, 20010002, 20, qty: 100);

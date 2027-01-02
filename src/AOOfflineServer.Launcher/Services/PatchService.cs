@@ -726,7 +726,7 @@ public sealed class PatchService
             echo [SWAP] Waiting for PID %PID% to exit... > "%LOG%"
             set /a WAIT=0
             :wait_loop
-            tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
+            tasklist /FI "PID eq %PID%" /FO CSV /NH 2>NUL | findstr /C:",\"%PID%\"," >NUL
             if not errorlevel 1 (
                 set /a WAIT+=1
                 if %WAIT% GEQ 40 goto do_swap

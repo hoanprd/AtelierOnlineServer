@@ -1,7 +1,7 @@
 # GDD — GMTool & Client-Server Hardening Batch (`v1.0.4` Pre-Release: 13 Issues + Legacy `ID=1619` Auto-Heal)
 
 - **Status:** `Approved` *(User đã chốt gộp trọn bộ 13 hạng mục `4 P0 + 4 P1 + 5 P2` + auto-heal `ID=1619` trước khi commit/đóng gói `v1.0.4`, và chốt **Choice A** cho quy tắc OG `Lv >= 50`)*
-- **Version:** `v1.0`
+- **Version:** `v1.1`
 - **Scale:** `L`
 - **Owner:** `prd-online-gd`
 - **Target Scope:** Hardening 13 lỗi/lỗ hổng an toàn giữa **Atelier GM Console** (`AOOfflineServer.Launcher/GmTool`) và **Server/Protocol** (`AOOfflineServer`, `config/table/GachaPool.csv`, `localization/Localization.csv` `--only-table`). **KHÔNG** commit, push hay đóng gói `AO_Patch_v1.0.4.zip` trong đợt này.
@@ -222,7 +222,7 @@ Trong quá trình kiểm thử live GMTool trên save thật (`Face Veil ID=1619
 - **Server (`GmToolService.SaveShopItem`):**
   1. **Loại trừ lẫn nhau `RewardKind`:**
      - `RewardKind == "Item"`: bắt buộc `ItemDf > 0` tồn tại trong `item.json`, `Count ∈ 1..99`, và ép `RewardWealthDf = 0, RewardWealthCnt = 0`.
-     - `RewardKind == "Wealth"`: bắt buộc `RewardWealthDf > 0` tồn tại trong `wealth.json`, `RewardWealthCnt >= 1`, và ép `ItemDf = 0, Count = 1, Qty = 1, QtExp = -1`.
+     - `RewardKind == "Wealth"`: bắt buộc `RewardWealthDf > 0` tồn tại trong `wealth.json`, `RewardWealthCnt >= 1`, và ép `ItemDf = 0, Count = 0, Qty = 50, QtExp = -1` (khớp chuẩn `GmToolService.cs:1504–1507` & `GmShopGachaView.cs:534–535`).
      - `RewardKind == "Bundle"`: bắt buộc cả `ItemDf > 0` (`Count ∈ 1..99`) lẫn `RewardWealthDf > 0` (`RewardWealthCnt >= 1`).
   2. **Ràng buộc `LimitKind` ↔ `LimitNum`:**
      - Nếu `LimitKind == "None"` → ép `LimitNum = 0`.
@@ -313,3 +313,4 @@ Trong quá trình kiểm thử live GMTool trên save thật (`Face Veil ID=1619
 | Ngày | Phiên bản | Trạng thái | Ghi chú |
 |---|---|---|---|
 | `2027-01-01` | `v1.0` | `Approved` | Lập GDD chuẩn cho đợt Hardening 13 hạng mục (`4 P0 + 4 P1 + 5 P2`) + legacy auto-heal `ID=1619` (`Choice A`), kèm 2 phát hiện OG/Codebase sống còn: (1) dùng chuẩn OG `PresentManager` `ERR=0 + PRD(REASON=113) + POP=null` cho Present Box đầy túi thay vì `ERR=1`; (2) miễn trừ `allowAlreadyEquippedLimitFlood` trong `EquipmentService.ReconcileOnLoadLocked` / `ChoosePartyEquip` để không vô tình tháo `ID=1619` khỏi Hero `Lv 15`. |
+| `2027-01-02` | `v1.1` | `Approved` | Đồng bộ wording mục #11 `RewardKind == "Wealth"` theo chuẩn thực tế `GmToolService.cs:1504–1507` & `GmShopGachaView.cs:534–535` (`ItemDf = 0, Count = 0, Qty = 50, QtExp = -1`, đóng `DEBT-019`). |

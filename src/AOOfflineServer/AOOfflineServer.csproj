@@ -23,4 +23,8 @@
     <ProjectReference Include="..\AOOfflineServer.Core\AOOfflineServer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AOOfflineServer.SmokeTest" />
+  </ItemGroup>
+
 </Project>

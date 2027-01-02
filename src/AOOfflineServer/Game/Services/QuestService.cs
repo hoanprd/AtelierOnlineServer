@@ -426,7 +426,7 @@ public sealed class QuestService
                 {
                     s.UnlockedFlags[flg] = 1;
                 }
-                _store.SyncInventoryCounts(s.Inventory);
+                _store.SyncInventoryCounts(s.Inventory, s);
             }
 
             _worldRule.SyncUnlockedAreasLocked(s);
@@ -991,7 +991,7 @@ public sealed class QuestService
         s.Inventory.EQU ??= [];
         s.Inventory.EQU.AddRange(joined.Value.Equips);
         _equipment.SyncEquipOwnershipLocked(s);
-        _store.SyncInventoryCounts(s.Inventory);
+        _store.SyncInventoryCounts(s.Inventory, s);
         return true;
     }
 

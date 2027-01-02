@@ -420,3 +420,36 @@
 - **Nguyên nhân gốc:** [dashboard.html](file:///C:/Users/DELL/.gemini/config/plugins/prd-online-game-studio/ui/dashboard.html) thiếu `color-scheme` nên `<select id="sessionSelect">` gốc (kế thừa chữ sáng `#e8ecf4`) bị Windows Chromium vẽ nền trắng đặc `#ffffff` (`19/20` phiên trắng chữ) và bung thẳng `20` phiên không ScrollView/tìm kiếm.
 - **Đã triển khai:** Thay bằng Custom Accessible ScrollView Session Popover (`#sessionPicker`, `color-scheme: dark/light`, palette đục, `max-height` + `overflow-y: auto`, tự kẹp/lật viewport, tìm nhanh, nút `×` xóa phiên, `↑/↓/Enter/Esc`, giữ popover/search/scrollTop qua polling, ScrollView bảng AC/Timeline + sticky header); `studio_dashboard_mcp.py` thêm `_safe_nonneg_int()` (**`DEBT-026 = DONE`**) + làm giàu `sessions[]` summaries (`qa_verdict`, `ac_qa_pass`, `ac_total`); thêm **WebView / MCP App UI Checklist** vào `rules/AGENTS.md`, `agents/{dev-client,tester,qa}.md`, `SKILL.md`; đồng bộ `AGENTS.md` / `ao_hook.py` lên `v2.2.1`.
 - **Kiểm chứng (`prd-online-tester` `5/5 PASS` + `prd-online-qa` **`GO_WITH_NOTES`**, `0 P0 | 0 P1 | 1 P2: DEBT-027`):** `0` AO leak trên `13/13` file plugin, `DEBT-026` pass `15` đầu vào xấu, **5/5 PNG Chrome headless thật** (`dashboard_v221_proofs/`, true `380px` & `1100px`, Dark & Light, mở popover & lọc `"v1.0.5"`), `6/6` SHA-256 (`studio_state.json`, `4` file bảo vệ, `GachaBanner.csv`) giữ nguyên.
+
+---
+
+## §64 — Triển Khai Sẵn `D3–D5` & Nợ `P2` (`DEBT-001..DEBT-025`) Cho `v1.0.6` Trên `Develop` (Chưa Đóng Gói Patch) (`2027-01-02`)
+
+- **Phạm vi & 6 quyết định người dùng chốt (GDD [v106_debt_d3_d5_hardening.md](file:///e:/PostGitHub/AOPrivateServer/docs/gdd/v106_debt_d3_d5_hardening.md) `v1.2 — Approved`):**
+  - `DEBT-013` (`10120001 竹` Bamboo): **`B-A`** (Area 6 Grass Normal `Weight=25`, cân bằng `25/25/25/25`).
+  - `DEBT-012` (`19` icon thiếu): **`PA-A`** (`19` OG sibling fallback trong `config/gm/icon_overrides.json`, `applyToBundles: false` → `gm_icons.zip missing=0`).
+  - `DEBT-015` (Mirror `106/107` bụi tím): **`MD-A`** (giữ filter `MasterCameraFilterInfo`, không chèn particle UnityPy).
+  - `DEBT-024` (`90` EN banners): **`EN-B`** (đã có `90/90` trong `AO_BundlePack.zip` & `base_snapshot_v1.0.0.json.gz`, giữ diff-only).
+  - `DEBT-003` (`fx_aura_0003` & `4` maze FX): **`FX-A`** (giữ `fx_aura_0003 mag_shift=False`, lặp động `m_NumColorKeys` khi `mag_shift && Additive`).
+  - `DEBT-022` (Wave 2 Nhóm B): **`W2-A`** (vá `P2-4/6/8/9`, đóng `P2-5` `WONTFIX` do `0` APK callers).
+  - **Ràng buộc:** Push lên **`origin/Develop`**, **KHÔNG** đóng gói `AO_Patch_v1.0.6.zip` (`dist/patches/v1.0.6/` không tồn tại), **KHÔNG** chạm `config/table/GachaBanner.csv` (`E60B1ABF...`) hay 4 file bảo vệ.
+
+- **Tóm tắt triển khai theo Wave:**
+  - **Wave 2A (`prd-online-dev-server` + `prd-online-artist`):**
+    - Tách **`50`** shared wire DTOs sang `src/AOOfflineServer.Core/GmContracts/` (`GmCommonContracts`, `GmAccountContracts`, `GmMailContracts`, `GmEventShopGachaContracts`); `GmToolService.cs` `21/21` public methods typed; `AdminGmEndpoints.cs` bắt `JsonException` thay toàn bộ bare `catch`.
+    - `AOOfflineServer.csproj` thêm `InternalsVisibleTo("AOOfflineServer.SmokeTest")`; gỡ sạch reflection ở `Suite22/23/24`.
+    - `GatherDropPool.csv:252` (`10120001 竹 W=25`, `BOM+CRLF`); `QuestAndPartyEndpoints.cs:248` trả `PNT/DMS/GT/REG`; `Suite23 23H` assert cứng `loc_table.bin`; `TreasureService`/`QuestService` bỏ dead code & truyền `s` vào `SyncInventoryCounts`; `AlchemyAndShopService:1179` fallback `Item #DF`/`Wealth #DF`; `FieldService` snapshot `_store.Config`.
+    - Tooling/CI: `re_lookup.py` (`fn`/`prefab`/`routes-audit` `0` mismatch, `23` leaf + `2` base offline-excluded), `build_patch.py` (reverse dirty-map `server/gm/gm_icons.zip -> config/gm/gm_icons.zip` + `--auto-launcher`), `Suite25_GlobalInvariantAudit.cs` (`25A..25D`, `--suite Suite25`), `scripts/verify_gate4.py` (cô lập `%TEMP%`).
+    - Art: tạo `config/gm/icon_overrides.json` (`1` force + `19` fallback), bỏ hardcoded dict trùng ở `build_gm_icons.py` & `build_tutorial_bundles.py:3434-3464`, rebuild **`config/gm/gm_icons.zip`** (`3,114,742 B`, `1,736` PNG, **`missing=0`**), thêm `--check-art` vào `verify_bundle.py`.
+  - **Wave 2B (`prd-online-tech-artist` + `prd-online-dev-client`):**
+    - Tech-Art: `build_tutorial_bundles.py` bổ sung asserts `scene_pairs` (giữ native AB/`BuildPlayer-*`, không gọi `rename_single_cab`) + vòng lặp động `m_NumColorKeys` (`FX-A`); `verify_bundle.py` thêm `--check-tech-art` (`102` non-audio bundles, `0` collisions, shader allowlist `AltMat_AreaChanger_AsyncReq`, `unity_version` summary).
+    - Client: `GmModels.cs` chuyển sang `AOOfflineServer.Core.GmContracts` (chỉ còn `2` UI-only types); `GmIconCache.cs` gom `_pendingDisposeLock` leaf lock; `GmToolForm.cs` thêm `FlushPaint()` trước `WaitForPendingIconsAsync(2000)`; `PatchService.cs:729` CSV exact PID match; `MainForm.DialogsAndCapture.cs` thêm nút thứ 4 `Save Bind` (`494/528px`, `Close`/`Esc` hủy sạch); `build_localization.py:2150-2153` assert per-row `has_cjk` cho `205/206_DESC`.
+  - **Targeted fix sau Tester (`AC-08` — `scripts/verify_gate4.py`):** `AOOfflineServer_Win64_v1.0.zip` không ship `data/master/*.json` nên server sandbox thiếu `MasterDataDir` (`400 Invalid priceWealthDf 1.`). Đã bổ sung `--master-data-dir`/`--spawn-list-dir` + portable read-only auto-resolve từ `appsettings.Local.json`/env, fail-fast mutex `Local\AOOfflineServer_Launcher_SingleInstance`, và gửi Win32 `PostMessageW(hwnd, WM_CLOSE)` thật cho borderless `MainForm` (`EXIT=0`, `37s`).
+
+- **Kiểm chứng & Nghiệm thu (`prd-online-tester` + `prd-online-qa`):**
+  - **QA Verdict:** **`GO_WITH_NOTES`** (`0 × P0 | 0 × P1 | 0` nợ `DEBT-xxx` mới; **`14/16 PASS` + `2 PASS_WITH_NOTE` [`AC-15`, `AC-16`]**).
+  - **Tier-1:** `dotnet build 0W/0E`, `Suite25 PASS=4/0 (1.61s)`, full `SmokeTest PASS=263/0 (111.19s, CatchAllCount=0)`, `verify_bundle.py --manifest --check-known EXIT=0 (12.6s)`, `build_gm_icons.py --verify EXIT=0 (missing=0)`, `build_localization.py --verify EXIT=0`, `re_lookup.py routes-audit EXIT=0`, `test_hybrid_updater.py EXIT=0` (bắt sống reverse dirty-map `gm_icons.zip`), `verify_gate4.py` (`v1.0.5`) **`EXIT=0 (37s, 0 leftovers, %TEMP% cleaned)`**.
+  - **WinForms / Concurrency / MuMu 12:** `GmIconCache` stress `1,800` ops `0` lỗi; `gm_07_gacha.png` hiện đúng icon `20090001` (`0` placeholder `"I"`); `lan_dialog_{100,125,150}dpi.png` `4` nút gọn 1 hàng; `PatchService` CSV PID test PASS; MuMu `Relaunch #2` (`logcat_clean2.txt = 0 B`, `AUDIT_CLEAN_EXIT=0`), `Area 6` unlocked, `Mirror 106` live filter tím sạch (`0` pink shader).
+  - **Phạm vi chưa kiểm:** Chưa đi bộ thu hoạch vật lý tại `Area 6 Grass` và chưa tap hoàn thành 1 ExtraQuest live trên UI MuMu (đã phủ bởi `Suite25 25A` + `QuestAndPartyEndpoints.cs` + `SmokeTest 263/263`); chưa đóng gói `AO_Patch_v1.0.6.zip` theo đúng yêu cầu user.
+  - **Đóng sổ `docs/p2_debt_register.md`:** `18` `DONE (v1.0.6)` + `DEBT-022` (`P2-4/6/8/9 DONE, P2-5 WONTFIX`) + `3` `CLOSED/WONTFIX` (`014, 015, 024`); giữ `OPEN` đúng `4` mục (`DEBT-010, 016, 023, 027`).
+  - **Protected SHA-256 & Hygiene:** `4/4` file bảo vệ + `GachaBanner.csv` (`E60B1ABF...`) khớp nguyên 100%, `dist/patches/v1.0.6/` không tồn tại, `0` hardcoded drive path trên `36/36` file non-doc mới/sửa.

@@ -71,33 +71,36 @@ public sealed partial class MainForm
         var chkLanBind = new AtelierCheckBox { Text = $"Bind server on 0.0.0.0 (Allow LAN / Phone; TCP {port})", Checked = _settings.EnableLanBind, Height = S(28), Dock = DockStyle.Top, ForeColor = AtelierPalette.Parchment, Margin = new Padding(0, 0, 0, S(8)) };
         panel.Controls.Add(chkLanBind, 0, 2);
         panel.Controls.Add(new Label { Text = "Or place 'ao_server_url.txt' manually inside:\n/sdcard/Android/data/jp.nhnpa.SJAO/files/ao_server_url.txt\nWi-Fi: unplug USB/ADB, click '▶ Server' (not PLAY) on PC, then launch the game directly on your phone.", AutoSize = true, MaximumSize = new Size(S(520), 0), ForeColor = AtelierPalette.GoldLight, Font = new Font(AtelierPalette.UiFamily, 8.8f), Margin = new Padding(0, 0, 0, S(10)) }, 0, 3);
-        var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
+        var btns = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = Padding.Empty };
         var btnPush = new AtelierButton { Text = "Push URL to Device", Style = AtelierButtonStyle.GoldHero, Size = new Size(S(154), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0) };
         var btnReset = new AtelierButton { Text = "Reset ADB Reverse", Style = AtelierButtonStyle.Amber, Size = new Size(S(142), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0) };
-        var btnClose = new AtelierButton { Text = "Close", Style = AtelierButtonStyle.Glass, Size = new Size(S(84), S(34)), CornerRadius = 17 };
+        var btnApply = new AtelierButton { Text = "Save Bind", Style = AtelierButtonStyle.Blue, Size = new Size(S(96), S(34)), CornerRadius = 17, Margin = new Padding(S(6), 0, 0, 0) };
+        var btnClose = new AtelierButton { Text = "Close", Style = AtelierButtonStyle.Glass, Size = new Size(S(84), S(34)), CornerRadius = 17, Margin = Padding.Empty };
         btnPush.Click += (_, _) => { dlg.Tag = "PUSH:" + txtUrl.Text.Trim(); dlg.DialogResult = DialogResult.OK; };
         btnReset.Click += (_, _) => { dlg.Tag = "RESET"; dlg.DialogResult = DialogResult.OK; };
+        btnApply.Click += (_, _) => { dlg.Tag = "APPLY"; dlg.DialogResult = DialogResult.OK; };
         btnClose.Click += (_, _) => dlg.DialogResult = DialogResult.Cancel;
-        btns.Controls.AddRange([btnPush, btnReset, btnClose]);
+        btns.Controls.AddRange([btnPush, btnReset, btnApply, btnClose]);
         panel.Controls.Add(btns, 0, 4);
         dlg.Controls.Add(panel);
+        dlg.CancelButton = btnClose;
         var dlgResult = dlg.ShowDialog(this);
 
         var adb = _settings.ResolveAdbExePath(_appRoot);
         var serial = _txtAdbSerial.Text.Trim();
         var action = dlg.Tag as string ?? string.Empty;
         if (dlgResult != DialogResult.OK)
+            return;
+
+        if (action == "APPLY")
         {
-            if (chkLanBind.Checked != prevLanBind)
+            _settings.EnableLanBind = chkLanBind.Checked;
+            _settings.Save(_appRoot);
+            AppendLauncherLog($"[LAN] Server bind set to {(_settings.EnableLanBind ? "0.0.0.0 (LAN)" : "127.0.0.1 (Local)")}.", Color.LightSkyBlue);
+            if (_serverProcess?.IsRunning == true && chkLanBind.Checked != prevLanBind)
             {
-                _settings.EnableLanBind = chkLanBind.Checked;
-                _settings.Save(_appRoot);
-                AppendLauncherLog($"[LAN] Server bind set to {(_settings.EnableLanBind ? "0.0.0.0 (LAN)" : "127.0.0.1 (Local)")}.", Color.LightSkyBlue);
-                if (_serverProcess?.IsRunning == true)
-                {
-                    await StopServerCoreAsync();
-                    await StartServerCoreAsync(port);
-                }
+                await StopServerCoreAsync();
+                await StartServerCoreAsync(port);
             }
             return;
         }

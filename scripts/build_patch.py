@@ -123,6 +123,36 @@ def export_git_head_file(repo_root: Path, rel: str, dest: Path) -> None:
     dest.write_bytes(data)
 
 
+def detect_launcher_changes(repo_root: Path, dirty_all: set[str], preferred_ref: str = "v1.0.0") -> tuple[bool, str]:
+    prefixes = ("src/AOOfflineServer.Launcher/", "src/AOOfflineServer.Core/")
+    dirty_hits = sorted(r for r in dirty_all if r.startswith(prefixes))
+    if dirty_hits:
+        return True, f"dirty working-tree change(s): {', '.join(dirty_hits[:5])}"
+    ref_check = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", preferred_ref],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=False,
+    )
+    if ref_check.returncode != 0:
+        return True, f"ref '{preferred_ref}' not found — publishing launcher safely"
+    diff_proc = subprocess.run(
+        ["git", "diff", "--name-only", f"{preferred_ref}..HEAD", "--", *prefixes],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if diff_proc.returncode != 0:
+        return True, f"git diff failed against '{preferred_ref}' — publishing launcher safely"
+    changed = [line.strip() for line in diff_proc.stdout.splitlines() if line.strip()]
+    if changed:
+        return True, f"{len(changed)} file(s) changed vs {preferred_ref} under Launcher/Core (e.g. {changed[0]})"
+    return False, f"0 file(s) changed vs {preferred_ref} under Launcher/Core — skipping Launcher publish/bundle"
+
+
 def is_blacklisted(rel: str) -> bool:
     low = rel.replace("\\", "/").lstrip("/").lower()
     if low.endswith(".db") or low.endswith(".db-wal") or low.endswith(".db-shm") or low.endswith(".pdb"):
@@ -253,6 +283,7 @@ def main() -> None:
     ap.add_argument("--repo", default=DEFAULT_REPO, help="Public GitHub Releases repo (owner/repo)")
     ap.add_argument("--include-launcher", action="store_true", help="Force-include AOOfflineServer.Launcher.exe")
     ap.add_argument("--skip-launcher", action="store_true", help="Force-exclude AOOfflineServer.Launcher.exe (Discord <10 MB mode)")
+    ap.add_argument("--auto-launcher", action="store_true", help="Skip Launcher publish/bundle when git diff shows 0 changes in Launcher/Core vs baseline tag")
     ap.add_argument("--no-build", action="store_true", help="Reuse --server-dir / --launcher-exe instead of running dotnet publish")
     ap.add_argument("--server-dir", type=Path, default=None, help="Pre-published server output dir (with --no-build)")
     ap.add_argument("--launcher-exe", type=Path, default=None, help="Pre-published Launcher exe (with --no-build)")
@@ -265,8 +296,8 @@ def main() -> None:
     ap.add_argument("--publish", action="store_true", help="Create GitHub Release via gh CLI after building")
     args = ap.parse_args()
 
-    if args.include_launcher and args.skip_launcher:
-        raise ValueError("Cannot pass both --include-launcher and --skip-launcher.")
+    if sum(bool(x) for x in (args.include_launcher, args.skip_launcher, args.auto_launcher)) > 1:
+        raise ValueError("Pass at most one of --include-launcher, --skip-launcher, or --auto-launcher.")
     if args.from_git_head and args.allow_dirty:
         raise ValueError("Cannot pass both --from-git-head and --allow-dirty.")
 
@@ -315,6 +346,13 @@ def main() -> None:
         print("Commit/stash src/ changes first, or pass --allow-dirty explicitly if intentional.", file=sys.stderr)
         raise SystemExit(2)
 
+    skip_launcher_effective = bool(args.skip_launcher)
+    if args.auto_launcher:
+        lnc_changed, lnc_reason = detect_launcher_changes(REPO_ROOT, dirty_all, f"v{base_version}")
+        print(f"[AUTO-LAUNCHER] {lnc_reason}")
+        if not lnc_changed:
+            skip_launcher_effective = True
+
     with tempfile.TemporaryDirectory(prefix="ao_patch_build_") as tmp_str:
         tmp_dir = Path(tmp_str)
         server_dir = args.server_dir
@@ -323,10 +361,11 @@ def main() -> None:
         if not args.no_build:
             server_dir = tmp_dir / "server"
             publish_server(server_dir)
-            if not args.skip_launcher:
+            if not skip_launcher_effective:
                 launcher_exe = publish_launcher(tmp_dir / "launcher", informational_version=ver)
 
         candidates: dict[str, Path] = {}
+        repo_rel_by_candidate: dict[str, str] = {}
 
         # Server files (never appsettings*.json or version.json)
         if server_dir and server_dir.is_dir():
@@ -351,6 +390,7 @@ def main() -> None:
         gm_icons_zip = REPO_ROOT / "config" / "gm" / "gm_icons.zip"
         if gm_icons_zip.is_file():
             candidates["server/gm/gm_icons.zip"] = gm_icons_zip
+            repo_rel_by_candidate["server/gm/gm_icons.zip"] = "config/gm/gm_icons.zip"
 
         for rel in ("localization/Localization.csv", "localization/README.md", "localization/compiled/loc_table.bin"):
             p = REPO_ROOT / rel
@@ -391,7 +431,7 @@ def main() -> None:
 
         # Optional Launcher executable (2A: only include if SHA-256 differs from baseline unless forced)
         includes_launcher = False
-        if not args.skip_launcher and launcher_exe and launcher_exe.is_file():
+        if not skip_launcher_effective and launcher_exe and launcher_exe.is_file():
             new_l_hash = sha256_file(launcher_exe)
             base_l_hash = str(base_files.get("AOOfflineServer.Launcher.exe", {}).get("sha256", ""))
             if args.include_launcher or new_l_hash != base_l_hash:
@@ -400,22 +440,27 @@ def main() -> None:
             else:
                 print("[DIFF] AOOfflineServer.Launcher.exe unchanged — excluded (2A).")
 
-        # Guard against accidentally packaging dirty tracked working-tree files
-        dirty_candidates = sorted(r for r in dirty_all if r in candidates and r not in explicit_extra_rels)
+        # Guard against accidentally packaging dirty tracked working-tree files (uses reverse map for remapped outputs like server/gm/gm_icons.zip)
+        dirty_candidates = sorted(
+            (cand_rel, repo_rel_by_candidate.get(cand_rel, cand_rel))
+            for cand_rel in candidates
+            if cand_rel not in explicit_extra_rels and repo_rel_by_candidate.get(cand_rel, cand_rel) in dirty_all
+        )
         if dirty_candidates:
+            display = [c if c == r else f"{c} (from {r})" for c, r in dirty_candidates]
             if args.from_git_head:
                 head_stage_root = tmp_dir / "_git_head"
-                for rel in dirty_candidates:
-                    clean_path = head_stage_root / rel
-                    export_git_head_file(REPO_ROOT, rel, clean_path)
-                    candidates[rel] = clean_path
-                print(f"[GIT-HEAD] Replaced dirty working-tree file(s) with clean HEAD: {', '.join(dirty_candidates)}")
+                for cand_rel, repo_rel in dirty_candidates:
+                    clean_path = head_stage_root / repo_rel
+                    export_git_head_file(REPO_ROOT, repo_rel, clean_path)
+                    candidates[cand_rel] = clean_path
+                print(f"[GIT-HEAD] Replaced dirty working-tree file(s) with clean HEAD: {', '.join(display)}")
             elif args.allow_dirty:
-                print(f"[WARN] Packaging dirty working-tree file(s) (--allow-dirty): {', '.join(dirty_candidates)}")
+                print(f"[WARN] Packaging dirty working-tree file(s) (--allow-dirty): {', '.join(display)}")
             else:
                 print("[DIRTY TREE BLOCKED] Refusing to package dirty tracked file(s):")
-                for rel in dirty_candidates:
-                    print(f"  - {rel}")
+                for label in display:
+                    print(f"  - {label}")
                 print("Pass --from-git-head to use clean HEAD blobs, or --allow-dirty to package working tree.", file=sys.stderr)
                 raise SystemExit(2)
 

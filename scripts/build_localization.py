@@ -2149,6 +2149,11 @@ def cmd_verify(args: argparse.Namespace) -> None:
             if row_en.get(gk) != expected:
                 errors.append(f"Invariant 11 guard failed: {gk}={row_en.get(gk)!r} (expected {expected!r})")
 
+        for desc_k in ("SRV_SHOP_ITEM_205_DESC", "SRV_SHOP_ITEM_206_DESC"):
+            desc_en = (row_en.get(desc_k) or "").strip()
+            if not desc_en or has_cjk(desc_en):
+                errors.append(f"Invariant 11 DESC guard failed (empty or CJK): {desc_k}={desc_en!r}")
+
         upd_warn = row_en.get("LNC_UPD_APK_WARN_DEFAULT", "")
         if "{0}" not in upd_warn or "{1}" in upd_warn:
             errors.append(f"LNC_UPD_APK_WARN_DEFAULT placeholder mismatch: {upd_warn!r}")

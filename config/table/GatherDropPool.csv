@@ -246,9 +246,10 @@ Gõ // hoặc # để ẩn dòng,"ID khu vực (1=Albus, 99=Tutorial)",Mã loạ
 ,5,20,ShiningFishing,Normal,10010008,マーメイドの涙,25,0,0,0
 ,5,20,ShiningFishing,Normal,10150003,風切羽,25,0,0,0
 ,5,2,Grass,Normal,10020005,溶けない氷,15,0,0,0
-,6,2,Grass,Normal,10710007,金鳳イネ,33,0,0,0
-,6,2,Grass,Normal,10120002,タケノコ,33,0,0,0
-,6,2,Grass,Normal,10710002,ヨモギ草,33,0,0,0
+,6,2,Grass,Normal,10710007,金鳳イネ,25,0,0,0
+,6,2,Grass,Normal,10120002,タケノコ,25,0,0,0
+,6,2,Grass,Normal,10710002,ヨモギ草,25,0,0,0
+,6,2,Grass,Normal,10120001,竹,25,0,0,0
 ,6,4,Flower,Normal,10090009,桜の花びら,50,0,0,0
 ,6,4,Flower,Normal,10090005,睡蓮花,50,0,0,0
 ,6,5,Fishing,Normal,10170005,イワナ,50,0,0,0

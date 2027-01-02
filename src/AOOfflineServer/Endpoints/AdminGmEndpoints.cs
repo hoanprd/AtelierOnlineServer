@@ -1,3 +1,4 @@
+using AOOfflineServer.Core.GmContracts;
 using AOOfflineServer.Game.Services;
 
 namespace AOOfflineServer.Endpoints;
@@ -63,7 +64,7 @@ public static class AdminGmEndpoints
         {
             GmMailSendRequest? body;
             try { body = await req.ReadFromJsonAsync<GmMailSendRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.SendMail(body);
             if (ok)
@@ -83,7 +84,7 @@ public static class AdminGmEndpoints
         {
             GmMailWithdrawRequest? body;
             try { body = await req.ReadFromJsonAsync<GmMailWithdrawRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.WithdrawMail(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -97,7 +98,7 @@ public static class AdminGmEndpoints
         {
             GmEventUpdateRequest? body;
             try { body = await req.ReadFromJsonAsync<GmEventUpdateRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.UpdateEvent(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -106,9 +107,9 @@ public static class AdminGmEndpoints
         // 12) Switch active Advent season (0 = off, 1001..1019)
         group.MapPost("/events/advent", async (HttpRequest req) =>
         {
-            GmAdventUpdateRequest? body;
-            try { body = await req.ReadFromJsonAsync<GmAdventUpdateRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            GmEventAdventRequest? body;
+            try { body = await req.ReadFromJsonAsync<GmEventAdventRequest>(); }
+            catch { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.SetAdventSeason(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -125,7 +126,7 @@ public static class AdminGmEndpoints
         {
             GmShopSaveRequest? body;
             try { body = await req.ReadFromJsonAsync<GmShopSaveRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.SaveShopItem(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -136,7 +137,7 @@ public static class AdminGmEndpoints
         {
             GmShopDeleteRequest? body;
             try { body = await req.ReadFromJsonAsync<GmShopDeleteRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.DeleteShopItem(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -150,7 +151,7 @@ public static class AdminGmEndpoints
         {
             GmGachaBannerSaveRequest? body;
             try { body = await req.ReadFromJsonAsync<GmGachaBannerSaveRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.SaveGachaBanner(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -161,7 +162,7 @@ public static class AdminGmEndpoints
         {
             GmGachaBannerDeleteRequest? body;
             try { body = await req.ReadFromJsonAsync<GmGachaBannerDeleteRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.DeleteGachaBanner(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -172,7 +173,7 @@ public static class AdminGmEndpoints
         {
             GmGachaPoolSaveRequest? body;
             try { body = await req.ReadFromJsonAsync<GmGachaPoolSaveRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.SaveGachaPool(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);
@@ -186,7 +187,7 @@ public static class AdminGmEndpoints
         {
             GmBackupRestoreRequest? body;
             try { body = await req.ReadFromJsonAsync<GmBackupRestoreRequest>(); }
-            catch { return Results.BadRequest(new { ok = false, error = "Invalid JSON payload." }); }
+            catch (System.Text.Json.JsonException) { return Results.BadRequest(new GmSimpleActionResponse { Ok = false, Error = "Invalid JSON payload." }); }
 
             var (ok, resBody) = gm.RestoreBackup(body);
             return ok ? Results.Json(resBody) : Results.BadRequest(resBody);

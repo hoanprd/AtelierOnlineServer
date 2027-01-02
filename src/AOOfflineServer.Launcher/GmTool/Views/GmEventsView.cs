@@ -1,3 +1,4 @@
+using AOOfflineServer.Core.GmContracts;
 using AOOfflineServer.Launcher.Controls;
 using AOOfflineServer.Launcher.GmTool.Controls;
 using AOOfflineServer.Launcher.Theme;

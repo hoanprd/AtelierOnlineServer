@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -157,17 +156,11 @@ internal static partial class Program
 
         static void InjectActiveBattle(PlayerStateStore store, long playerId, int spotNo, int areaId, int enemyDf, int lv)
         {
-            var prop = typeof(PlayerStateStore).GetProperty("ActiveBattleSessions", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-            var dict = prop.GetValue(store)!;
-            var asm = typeof(PlayerStateStore).Assembly;
-            var enemyType = asm.GetType("AOOfflineServer.Game.ActiveBattleEnemy")!;
-            var sessType = asm.GetType("AOOfflineServer.Game.ActiveBattleSession")!;
-            var enemy = Activator.CreateInstance(enemyType, [0, enemyDf, lv, 1])!;
-            var listType = typeof(List<>).MakeGenericType(enemyType);
-            var list = Activator.CreateInstance(listType)!;
-            listType.GetMethod("Add")!.Invoke(list, [enemy]);
-            var sess = Activator.CreateInstance(sessType, [spotNo, areaId, false, list])!;
-            dict.GetType().GetProperty("Item")!.SetValue(dict, sess, [playerId]);
+            store.ActiveBattleSessions[playerId] = new ActiveBattleSession(
+                spotNo,
+                areaId,
+                false,
+                [new ActiveBattleEnemy(0, enemyDf, lv, 1)]);
         }
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -670,17 +663,15 @@ internal static partial class Program
                     Directory.CreateDirectory(Path.Combine(binOnlyLocDir, "compiled"));
                     File.Copy(srcBin, Path.Combine(binOnlyLocDir, "compiled", "loc_table.bin"), overwrite: true);
                     var binStore = new LocalizationStore(binOnlyLocDir, "en");
-                    if (binStore.TryT("SRV_TTL_DEGREE_REWARD", out _))
-                    {
-                        enBinOk = binStore.SourceMode == "BIN"
-                            && binStore.TryT("MST_degree_11_r43_NAME", out var degEn) && degEn == "Fledgling Alchemist"
-                            && binStore.TryT("SRV_TTL_DEGREE_CATCHUP", out var cTtl) && !ContainsCjk(cTtl)
-                            && binStore.TryT("SRV_MSG_DEGREE_CATCHUP_FMT", out var cMsg) && !ContainsCjk(cMsg);
-                    }
-                    else
-                    {
-                        Console.WriteLine("  [NOTE] loc_table.bin does not yet contain SRV_TTL_DEGREE_REWARD (dev-client recompile pending).");
-                    }
+                    enBinOk = binStore.SourceMode == "BIN"
+                        && binStore.TryT("SRV_TTL_DEGREE_REWARD", out var rTtl) && !ContainsCjk(rTtl)
+                        && binStore.TryT("MST_degree_11_r43_NAME", out var degEn) && degEn == "Fledgling Alchemist"
+                        && binStore.TryT("SRV_TTL_DEGREE_CATCHUP", out var cTtl) && !ContainsCjk(cTtl)
+                        && binStore.TryT("SRV_MSG_DEGREE_CATCHUP_FMT", out var cMsg) && !ContainsCjk(cMsg);
+                }
+                else
+                {
+                    enBinOk = false;
                 }
             }
             finally

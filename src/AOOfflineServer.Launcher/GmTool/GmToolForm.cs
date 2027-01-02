@@ -1,4 +1,5 @@
 using System.Drawing.Imaging;
+using AOOfflineServer.Core.GmContracts;
 using AOOfflineServer.Launcher.Controls;
 using AOOfflineServer.Launcher.GmTool.Controls;
 using AOOfflineServer.Launcher.GmTool.Views;
@@ -520,11 +521,15 @@ public sealed class GmToolForm : Form
     public async Task CaptureAllViewsAsync(string outDir)
     {
         Directory.CreateDirectory(outDir);
-        void SaveShot(string name)
+        void FlushPaint()
         {
             PerformLayout();
             Invalidate(true);
             Update();
+        }
+        void SaveShot(string name)
+        {
+            FlushPaint();
             using var bmp = new Bitmap(ClientSize.Width, ClientSize.Height);
             using (var g = Graphics.FromImage(bmp))
                 g.CopyFromScreen(PointToScreen(Point.Empty), Point.Empty, ClientSize);
@@ -538,24 +543,28 @@ public sealed class GmToolForm : Form
         await _icons.WarmZipAsync(_cts.Token);
         await PollOverviewAsync(refreshCurrentFeed: false);
         await SwitchTabAsync("server", forceRefresh: true);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_01_server.png");
 
         _ribbon.SelectTabByKey("accounts");
         await SwitchTabAsync("accounts", forceRefresh: true);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_02_accounts.png");
 
         _ribbon.SelectTabByKey("mail");
         await SwitchTabAsync("mail", forceRefresh: true);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_03_mail.png");
 
         _ribbon.SelectTabByKey("catalog");
         await SwitchTabAsync("catalog", forceRefresh: true);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_04_encyclopedia.png");
@@ -567,12 +576,14 @@ public sealed class GmToolForm : Form
             catView.TestClickKindChip(chip);
             await Task.Delay(60);
         }
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_10_catalog_filter_click.png");
 
         _ribbon.SelectTabByKey("events");
         await SwitchTabAsync("events", forceRefresh: true);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_05_events.png");
@@ -581,11 +592,13 @@ public sealed class GmToolForm : Form
         await SwitchTabAsync("shopgacha", forceRefresh: true);
         var sgView = EnsureShopGachaView();
         sgView.SelectSubTab(0);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_06_shop.png");
 
         sgView.SelectSubTab(1);
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_07_gacha.png");
@@ -601,6 +614,7 @@ public sealed class GmToolForm : Form
             accView.TestClickInventoryBucket(bkt);
             await Task.Delay(60);
         }
+        FlushPaint();
         await _icons.WaitForPendingIconsAsync(2000);
         await Task.Delay(120);
         SaveShot("gm_11_accounts_inv_filter_click.png");

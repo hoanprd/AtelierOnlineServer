@@ -2,102 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using AOOfflineServer.Assets;
 using AOOfflineServer.Config;
+using AOOfflineServer.Core.GmContracts;
 using AOOfflineServer.Core.Storage;
 using AOOfflineServer.Protocol;
 
 namespace AOOfflineServer.Game.Services;
-
-public sealed record GmMailAttachmentRequest(string Kind, int Df, int Cnt = 1, int Qty = 50, int Trt = 0);
-
-public sealed record GmMailSendRequest(
-    string? TargetMode,
-    long[]? PlayerIds,
-    string? Title,
-    string? Message,
-    int? ExpireDays,
-    List<GmMailAttachmentRequest>? Attachments);
-
-public sealed record GmMailWithdrawRequest(long? PlayerId = null, long? PresentId = null, string? BatchId = null);
-
-public sealed record GmEventUpdateRequest(
-    int EventId,
-    bool Enabled,
-    string? StartJst = null,
-    string? EndJst = null,
-    int? Priority = null,
-    bool? ShowHomeBanner = null,
-    bool? ShowGateMapBanner = null,
-    string? BannerFile = null,
-    bool PersistCsv = true);
-
-public sealed record GmAdventUpdateRequest(int EventId, bool PersistCsv = true);
-
-public sealed record GmShopSaveRequest(
-    bool IsNew,
-    int ShopDf,
-    int CategNo,
-    int ItemDf,
-    int Icon,
-    string? Name,
-    string? Kana,
-    string? Desc,
-    int Count,
-    int Qty,
-    int QtExp,
-    int PriceWealthDf,
-    int PriceAmount,
-    string? RewardKind,
-    int RewardWealthDf,
-    int RewardWealthCnt,
-    string? LimitKind,
-    int LimitNum,
-    bool Enabled,
-    int RequiredEventId);
-
-public sealed record GmShopDeleteRequest(int ShopDf);
-
-public sealed record GmGachaSellOptionDto(int SellId, int SellGrpId, int WealthDf, int WealthCnt, int LotCount);
-
-public sealed record GmGachaBannerSaveRequest(
-    bool IsNew,
-    int CategoryNo,
-    string? CategoryName,
-    int GachaDf,
-    int Categ,
-    int Icon,
-    string? Img,
-    string? Name,
-    string? Desc,
-    string? BannerImg,
-    int PriceWealthDf,
-    int Price1,
-    int Price10,
-    int PriceP,
-    int SellId,
-    int SellGrpId,
-    int LotCount,
-    string? DispOrder,
-    List<GmGachaSellOptionDto>? SellOptions,
-    bool TutorialOnly,
-    bool Enabled,
-    int GuaranteedMinGrade);
-
-public sealed record GmGachaBannerDeleteRequest(int GachaDf, bool DeletePool = false);
-
-public sealed record GmGachaPoolEntryDto(
-    int ItemDf,
-    int Weight,
-    int Qty,
-    int QtExp,
-    int Grade,
-    int Lv,
-    int TraitId,
-    bool IsPickup,
-    string? EntryKind);
-
-public sealed record GmGachaPoolSaveRequest(int GachaDf, List<GmGachaPoolEntryDto>? Entries);
-
-public sealed record GmBackupRestoreRequest(string? FileName);
 
 /// <summary>
 /// Domain orchestration service backing all 22 loopback-only /admin/gm/* routes.
@@ -152,48 +61,59 @@ public sealed class GmToolService
         _clientVersion = clientVersion;
     }
 
-    public object GetOverview(string listenUrl, int catchAllCount)
+    public GmOverviewResponse GetOverview(string listenUrl, int catchAllCount)
     {
         var accounts = _db.ListAccounts();
         var (online, idle) = _presence.CountPresence(accounts);
         var activeEvents = _event.GetActiveEvents();
 
-        return new
+        return new GmOverviewResponse
         {
-            ok = true,
-            serverTimeJst = GmPresenceService.ToJstString(DateTime.UtcNow),
-            uptimeSeconds = _presence.GetUptimeSeconds(),
-            listenUrl,
-            language = _loc.ActiveLanguage,
-            clientVersion = _clientVersion,
-            dbPath = Path.GetFileName(_db.DbPath),
-            dbSizeBytes = _db.GetDatabaseFileSizeBytes(),
-            schemaVersion = _db.GetSchemaVersion(),
-            journalMode = _db.GetJournalMode(),
-            configMode = _store.Config.SourceMode,
-            loadedTables = _store.Config.LoadedTableCount,
-            configReloadCount = _store.ConfigStore.ReloadCount,
-            configLastError = _store.ConfigStore.LastError,
-            backupCount = _backups.CountBackups(),
-            catchAllCount,
-            assetCacheFiles = _assets.LocalCacheFileCount,
-            customBundles = _assets.CustomBundleCount,
-            enObbBundles = _assets.EnObbWhitelistCount,
-            accountsTotal = accounts.Count,
-            accountsOnline = online,
-            accountsIdle = idle,
-            activeAccountId = _db.GetActivePlayerId(),
-            activeEventsCount = activeEvents.Count,
-            activeAdventEventId = _event.GetActiveAdventEventId(),
-            gmIconsPackReady = _icons.IsReady,
-            gmIconsCount = _icons.IconCount
+            Ok = true,
+            ServerTimeJst = GmPresenceService.ToJstString(DateTime.UtcNow),
+            UptimeSeconds = _presence.GetUptimeSeconds(),
+            ListenUrl = listenUrl,
+            Language = _loc.ActiveLanguage,
+            ClientVersion = _clientVersion,
+            DbPath = Path.GetFileName(_db.DbPath),
+            DbSizeBytes = _db.GetDatabaseFileSizeBytes(),
+            SchemaVersion = _db.GetSchemaVersion(),
+            JournalMode = _db.GetJournalMode(),
+            ConfigMode = _store.Config.SourceMode,
+            LoadedTables = _store.Config.LoadedTableCount,
+            ConfigReloadCount = _store.ConfigStore.ReloadCount,
+            ConfigLastError = _store.ConfigStore.LastError,
+            BackupCount = _backups.CountBackups(),
+            CatchAllCount = catchAllCount,
+            AssetCacheFiles = _assets.LocalCacheFileCount,
+            CustomBundles = _assets.CustomBundleCount,
+            EnObbBundles = _assets.EnObbWhitelistCount,
+            AccountsTotal = accounts.Count,
+            AccountsOnline = online,
+            AccountsIdle = idle,
+            ActiveAccountId = _db.GetActivePlayerId(),
+            ActiveEventsCount = activeEvents.Count,
+            ActiveAdventEventId = _event.GetActiveAdventEventId(),
+            GmIconsPackReady = _icons.IsReady,
+            GmIconsCount = _icons.IconCount
         };
     }
 
-    public object GetRequests(int limit = 100) => new
+    public GmRequestsResponse GetRequests(int limit = 100) => new()
     {
-        ok = true,
-        items = _presence.GetRecentRequests(limit)
+        Ok = true,
+        Items = _presence.GetRecentRequests(limit).Select(r => new GmRequestLogEntry
+        {
+            Seq = r.Seq,
+            TimestampJst = r.TimestampJst,
+            Method = r.Method,
+            Path = r.Path,
+            PlayerId = r.PlayerId,
+            PlayerName = r.PlayerName,
+            StatusCode = r.StatusCode,
+            ElapsedMs = r.ElapsedMs,
+            IsCatchAll = r.IsCatchAll
+        }).ToList()
     };
 
     private (string En, string Jp) Bilingual(string locKey, string fallbackJp)
@@ -246,7 +166,7 @@ public sealed class GmToolService
         _ => "Idle"
     };
 
-    public object GetCatalog(
+    public GmCatalogResponse GetCatalog(
         string kind = "all",
         string? q = null,
         string? categ = null,
@@ -268,7 +188,7 @@ public sealed class GmToolService
         var defaultQtyLimit = _store.Config.Global.DefaultQualityLimit;
         var maxQtyLimit = Math.Max(defaultQtyLimit, _store.Config.Global.LimitFloodTargetQualityLimit);
 
-        var rows = new List<object>();
+        var rows = new List<GmCatalogItem>();
         if (normKind is "all" or "item")
         {
             var items = _master.GetItemMasterLookup().ByDf.Values.OrderBy(x => x.Df);
@@ -287,25 +207,25 @@ public sealed class GmToolService
                 var (descEn, descJp) = Bilingual($"MST_item_{it.Df}_DESC", it.Desc);
                 if (!MatchesQuery(query, it.Df, nameEn, nameJp, it.Kana)) continue;
 
-                rows.Add(new
+                rows.Add(new GmCatalogItem
                 {
-                    kind = "item",
-                    df = it.Df,
-                    categ = it.Categ,
-                    categName = catName,
-                    nameEn,
-                    nameJp,
-                    descEn,
-                    descJp,
-                    iconUrl = $"/admin/gm/icons/item/{it.Df}.png",
-                    extra = new
+                    Kind = "item",
+                    Df = it.Df,
+                    Categ = it.Categ,
+                    CategName = catName,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    DescEn = descEn,
+                    DescJp = descJp,
+                    IconUrl = $"/admin/gm/icons/item/{it.Df}.png",
+                    Extra = new GmCatalogExtra
                     {
-                        craftable = it.RecipeMaterials.Length > 0,
-                        isEquip,
-                        maxQty = isEquip ? maxQtyLimit : defaultQtyLimit,
-                        rarity = it.Rar,
-                        equipValid = false,
-                        excWealthDf = 0
+                        Craftable = it.RecipeMaterials.Length > 0,
+                        IsEquip = isEquip,
+                        MaxQty = isEquip ? maxQtyLimit : defaultQtyLimit,
+                        Rarity = it.Rar,
+                        EquipValid = false,
+                        ExcWealthDf = 0
                     }
                 });
             }
@@ -326,25 +246,25 @@ public sealed class GmToolService
                 var (descEn, descJp) = Bilingual($"MST_wealth_{w.Df}_DESC", w.Desc);
                 if (!MatchesQuery(query, w.Df, nameEn, nameJp, string.Empty)) continue;
 
-                rows.Add(new
+                rows.Add(new GmCatalogItem
                 {
-                    kind = "wealth",
-                    df = w.Df,
-                    categ = w.Categ,
-                    categName = catName,
-                    nameEn,
-                    nameJp,
-                    descEn,
-                    descJp,
-                    iconUrl = $"/admin/gm/icons/wealth/{w.Df}.png",
-                    extra = new
+                    Kind = "wealth",
+                    Df = w.Df,
+                    Categ = w.Categ,
+                    CategName = catName,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    DescEn = descEn,
+                    DescJp = descJp,
+                    IconUrl = $"/admin/gm/icons/wealth/{w.Df}.png",
+                    Extra = new GmCatalogExtra
                     {
-                        craftable = false,
-                        maxQty = 0,
-                        rarity = 0,
-                        equipValid = false,
-                        excWealthDf = 0,
-                        iconId = w.Icon
+                        Craftable = false,
+                        MaxQty = 0,
+                        Rarity = 0,
+                        EquipValid = false,
+                        ExcWealthDf = 0,
+                        IconId = w.Icon
                     }
                 });
             }
@@ -367,25 +287,25 @@ public sealed class GmToolService
                 var (descEn, descJp) = Bilingual($"MST_chara_{c.Df}_DESC", c.Desc);
                 if (!MatchesQuery(query, c.Df, nameEn, nameJp, string.Empty)) continue;
 
-                rows.Add(new
+                rows.Add(new GmCatalogItem
                 {
-                    kind = "chara",
-                    df = c.Df,
-                    categ = c.Categ,
-                    categName = catName,
-                    nameEn,
-                    nameJp,
-                    descEn,
-                    descJp,
-                    iconUrl = $"/admin/gm/icons/chara/{c.Df}.png",
-                    extra = new
+                    Kind = "chara",
+                    Df = c.Df,
+                    Categ = c.Categ,
+                    CategName = catName,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    DescEn = descEn,
+                    DescJp = descJp,
+                    IconUrl = $"/admin/gm/icons/chara/{c.Df}.png",
+                    Extra = new GmCatalogExtra
                     {
-                        craftable = false,
-                        maxQty = 0,
-                        rarity = c.MaxGrade,
-                        equipValid = false,
-                        excWealthDf = c.ExcWealthDf,
-                        gachaRecruitable = c.IsGachaRecruitable
+                        Craftable = false,
+                        MaxQty = 0,
+                        Rarity = c.MaxGrade,
+                        EquipValid = false,
+                        ExcWealthDf = c.ExcWealthDf,
+                        GachaRecruitable = c.IsGachaRecruitable
                     }
                 });
             }
@@ -412,26 +332,26 @@ public sealed class GmToolService
                 var (descEn, descJp) = Bilingual($"MST_skill_{sk.Id}_detail", string.Empty);
                 if (!MatchesQuery(query, sk.Id, nameEn, nameJp, string.Empty)) continue;
 
-                rows.Add(new
+                rows.Add(new GmCatalogItem
                 {
-                    kind = "trait",
-                    df = sk.Id,
-                    categ = sk.Category,
-                    categName = catName,
-                    nameEn,
-                    nameJp,
-                    descEn,
-                    descJp,
-                    iconUrl = string.Empty,
-                    extra = new
+                    Kind = "trait",
+                    Df = sk.Id,
+                    Categ = sk.Category,
+                    CategName = catName,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    DescEn = descEn,
+                    DescJp = descJp,
+                    IconUrl = string.Empty,
+                    Extra = new GmCatalogExtra
                     {
-                        craftable = false,
-                        maxQty = 0,
-                        rarity = sk.Rarity,
-                        equipValid,
-                        inventoryKind = sk.InventoryKind,
-                        excWealthDf = 0,
-                        skillLv = sk.SkillLv
+                        Craftable = false,
+                        MaxQty = 0,
+                        Rarity = sk.Rarity,
+                        EquipValid = equipValid,
+                        InventoryKind = sk.InventoryKind,
+                        ExcWealthDf = 0,
+                        SkillLv = sk.SkillLv
                     }
                 });
             }
@@ -439,14 +359,14 @@ public sealed class GmToolService
 
         var total = rows.Count;
         var page = rows.Skip(safeOffset).Take(safeLimit).ToList();
-        return new
+        return new GmCatalogResponse
         {
-            ok = true,
-            kind = normKind,
-            total,
-            offset = safeOffset,
-            limit = safeLimit,
-            items = page
+            Ok = true,
+            Kind = normKind,
+            Total = total,
+            Offset = safeOffset,
+            Limit = safeLimit,
+            Items = page
         };
     }
 
@@ -460,11 +380,11 @@ public sealed class GmToolService
         return false;
     }
 
-    public object ListAccounts()
+    public GmAccountsResponse ListAccounts()
     {
         var activeId = _db.GetActivePlayerId();
         var summaries = _db.ListAccounts();
-        var results = new List<object>(summaries.Count);
+        var results = new List<GmAccountListItem>(summaries.Count);
         foreach (var sum in summaries)
         {
             var presence = _presence.GetPresence(sum.Id);
@@ -486,37 +406,37 @@ public sealed class GmToolService
                     }
                 }
             }
-            results.Add(new
+            results.Add(new GmAccountListItem
             {
-                id = sum.Id,
-                code = sum.Code,
-                label = sum.Label,
-                name = sum.Name,
-                gender = sum.Gender,
-                isActive = sum.Id == activeId,
-                presence = presence.Status,
-                lastSeenJst = presence.LastSeenJst,
-                lastEndpoint = presence.LastEndpoint,
-                cole,
-                ether,
-                alchemyLv,
-                charaCount = charaCnt,
-                presentCount = presentCnt,
-                clearedQuests = cleared,
-                mainChapter = sum.MainChapter,
-                updatedAt = sum.UpdatedAt
+                Id = sum.Id,
+                Code = sum.Code,
+                Label = sum.Label,
+                Name = sum.Name,
+                Gender = sum.Gender,
+                IsActive = sum.Id == activeId,
+                Presence = presence.Status,
+                LastSeenJst = presence.LastSeenJst,
+                LastEndpoint = presence.LastEndpoint,
+                Cole = cole,
+                Ether = ether,
+                AlchemyLv = alchemyLv,
+                CharaCount = charaCnt,
+                PresentCount = presentCnt,
+                ClearedQuests = cleared,
+                MainChapter = sum.MainChapter,
+                UpdatedAt = sum.UpdatedAt
             });
         }
 
-        return new
+        return new GmAccountsResponse
         {
-            ok = true,
-            activeAccountId = activeId,
-            accounts = results
+            Ok = true,
+            ActiveAccountId = activeId,
+            Accounts = results
         };
     }
 
-    public object? GetAccountDetail(long id)
+    public GmAccountDetailResponse? GetAccountDetail(long id)
     {
         var acc = _db.GetById(id);
         if (acc is null) return null;
@@ -555,25 +475,25 @@ public sealed class GmToolService
             return Bilingual($"MST_skill_{trt}_name", fb);
         }
 
-        object MapInvItem(InventoryInfoData it)
+        GmInventoryItem MapInvItem(InventoryInfoData it)
         {
             var (en, jp) = ItemNames(it.DF);
             var (ten, tjp) = TraitNames(it.TRT);
-            return new
+            return new GmInventoryItem
             {
-                id = it.ID,
-                df = it.DF,
-                categ = it.CATEG,
-                nameEn = en,
-                nameJp = jp,
-                qty = it.QTY,
-                qua = it.QUA,
-                lv = it.STT?.LV ?? 1,
-                trt = it.TRT,
-                traitEn = ten,
-                traitJp = tjp,
-                ec = it.EC,
-                hld = it.HLD
+                Id = it.ID,
+                Df = it.DF,
+                Categ = it.CATEG,
+                NameEn = en,
+                NameJp = jp,
+                Qty = it.QTY,
+                Qua = it.QUA,
+                Lv = it.STT?.LV ?? 1,
+                Trt = it.TRT,
+                TraitEn = ten,
+                TraitJp = tjp,
+                Ec = it.EC,
+                Hld = it.HLD
             };
         }
 
@@ -583,41 +503,41 @@ public sealed class GmToolService
             var s = _store.TryReadStateReadOnlyLocked(acc);
             if (s is null)
             {
-                return new
+                return new GmAccountDetailResponse
                 {
-                    ok = true,
-                    account = new
+                    Ok = true,
+                    Account = new GmAccountDetailHeader
                     {
-                        id = acc.Id,
-                        code = acc.Code,
-                        label = acc.Label,
-                        name = acc.Name,
-                        gender = acc.Gender,
-                        isActive = acc.Id == activeId,
-                        presence = presence.Status,
-                        lastSeenJst = presence.LastSeenJst,
-                        createdAt = acc.CreatedAt,
-                        updatedAt = acc.UpdatedAt
+                        Id = acc.Id,
+                        Code = acc.Code,
+                        Label = acc.Label,
+                        Name = acc.Name,
+                        Gender = acc.Gender,
+                        IsActive = acc.Id == activeId,
+                        Presence = presence.Status,
+                        LastSeenJst = presence.LastSeenJst,
+                        CreatedAt = acc.CreatedAt,
+                        UpdatedAt = acc.UpdatedAt
                     },
-                    summary = new
+                    Summary = new GmAccountSummary
                     {
-                        alchemyLv = 1,
-                        alchemyExp = 0,
-                        rckCount = 0,
-                        rckMax = _store.Config.Global.RucksackSize,
-                        conCount = 0,
-                        conMax = _store.Config.Global.ContainerSize,
-                        clearedQuests = 0,
-                        activeQuests = 0,
-                        unlockedRecipes = 0,
-                        battleWins = 0,
-                        totalKills = 0
+                        AlchemyLv = 1,
+                        AlchemyExp = 0,
+                        RckCount = 0,
+                        RckMax = _store.Config.Global.RucksackSize,
+                        ConCount = 0,
+                        ConMax = _store.Config.Global.ContainerSize,
+                        ClearedQuests = 0,
+                        ActiveQuests = 0,
+                        UnlockedRecipes = 0,
+                        BattleWins = 0,
+                        TotalKills = 0
                     },
-                    wealth = Array.Empty<object>(),
-                    partyFormation = Array.Empty<object>(),
-                    characters = Array.Empty<object>(),
-                    inventory = new { rck = Array.Empty<object>(), con = Array.Empty<object>(), equ = Array.Empty<object>(), cos = Array.Empty<object>() },
-                    presents = Array.Empty<object>()
+                    Wealth = [],
+                    PartyFormation = [],
+                    Characters = [],
+                    Inventory = new GmInventorySnapshot(),
+                    Presents = []
                 };
             }
 
@@ -628,7 +548,7 @@ public sealed class GmToolService
                     var (en, jp) = WealthNames(w.DF);
                     var free = w.CHG?.GVN ?? 0;
                     var paid = w.CHG?.PRC ?? 0;
-                    return new { df = w.DF, nameEn = en, nameJp = jp, free, paid, total = free + paid };
+                    return new GmWealthEntry { Df = w.DF, NameEn = en, NameJp = jp, Free = free, Paid = paid, Total = free + paid };
                 })
                 .ToList();
 
@@ -639,7 +559,7 @@ public sealed class GmToolService
                 {
                     var mmb = mmbList.FirstOrDefault(m => m.DF == f.DF);
                     var (en, jp) = CharaNames(f.DF, mmb?.NA ?? string.Empty);
-                    return new { no = f.NO, df = f.DF, nameEn = en, nameJp = jp };
+                    return new GmPartyFormationEntry { No = f.NO, Df = f.DF, NameEn = en, NameJp = jp };
                 })
                 .ToList();
 
@@ -649,25 +569,25 @@ public sealed class GmToolService
                 {
                     var (en, jp) = CharaNames(m.DF, m.NA);
                     var rt = m.ROLE?.ROLETYPE ?? 0;
-                    return new
+                    return new GmCharacterEntry
                     {
-                        df = m.DF,
-                        nameEn = en,
-                        nameJp = jp,
-                        lv = m.LV,
-                        lvCap = m.LVCAP,
-                        grd = m.GRD,
-                        exp = m.EXP,
-                        roleType = rt,
-                        roleLabel = RoleLabel(rt),
-                        huntFid = m.ROLE?.FID ?? 0,
-                        equipped = new
+                        Df = m.DF,
+                        NameEn = en,
+                        NameJp = jp,
+                        Lv = m.LV,
+                        LvCap = m.LVCAP,
+                        Grd = m.GRD,
+                        Exp = m.EXP,
+                        RoleType = rt,
+                        RoleLabel = RoleLabel(rt),
+                        HuntFid = m.ROLE?.FID ?? 0,
+                        Equipped = new GmEquippedInfo
                         {
-                            wr = m.EQU?.WR ?? 0,
-                            wl = m.EQU?.WL ?? 0,
-                            hd = m.EQU?.HD ?? 0,
-                            bd = m.EQU?.BD ?? 0,
-                            ac = (m.EQU?.AC ?? []).OrderBy(a => a.NO).Select(a => a.ID).ToList()
+                            Wr = m.EQU?.WR ?? 0,
+                            Wl = m.EQU?.WL ?? 0,
+                            Hd = m.EQU?.HD ?? 0,
+                            Bd = m.EQU?.BD ?? 0,
+                            Ac = (m.EQU?.AC ?? []).OrderBy(a => a.NO).Select(a => a.ID).ToList()
                         }
                     };
                 })
@@ -684,29 +604,29 @@ public sealed class GmToolService
                         var it = p.ITEM![0];
                         var (en, jp) = ItemNames(it.DF);
                         var (ten, tjp) = TraitNames(it.TRT);
-                        return (object)new
+                        return new GmPresentEntry
                         {
-                            id = p.ID, ttl = p.TTL, msg = p.MSG, icon = p.ICON, snd = p.SND, epr = p.EPR,
-                            kind = "item", df = it.DF, nameEn = en, nameJp = jp, cnt = it.CNT, qty = it.QTY,
-                            trt = it.TRT, traitEn = ten, traitJp = tjp
+                            Id = p.ID, Ttl = p.TTL, Msg = p.MSG, Icon = p.ICON, Snd = p.SND, Epr = p.EPR,
+                            Kind = "item", Df = it.DF, NameEn = en, NameJp = jp, Cnt = it.CNT, Qty = it.QTY,
+                            Trt = it.TRT, TraitEn = ten, TraitJp = tjp
                         };
                     }
                     if (hasWth)
                     {
                         var w = p.WTH![0];
                         var (en, jp) = WealthNames(w.DF);
-                        return (object)new
+                        return new GmPresentEntry
                         {
-                            id = p.ID, ttl = p.TTL, msg = p.MSG, icon = p.ICON, snd = p.SND, epr = p.EPR,
-                            kind = "wealth", df = w.DF, nameEn = en, nameJp = jp, cnt = w.CNT, qty = 0,
-                            trt = 0, traitEn = string.Empty, traitJp = string.Empty
+                            Id = p.ID, Ttl = p.TTL, Msg = p.MSG, Icon = p.ICON, Snd = p.SND, Epr = p.EPR,
+                            Kind = "wealth", Df = w.DF, NameEn = en, NameJp = jp, Cnt = w.CNT, Qty = 0,
+                            Trt = 0, TraitEn = string.Empty, TraitJp = string.Empty
                         };
                     }
-                    return new
+                    return new GmPresentEntry
                     {
-                        id = p.ID, ttl = p.TTL, msg = p.MSG, icon = p.ICON, snd = p.SND, epr = p.EPR,
-                        kind = "unknown", df = 0, nameEn = p.TTL, nameJp = p.TTL, cnt = 0, qty = 0,
-                        trt = 0, traitEn = string.Empty, traitJp = string.Empty
+                        Id = p.ID, Ttl = p.TTL, Msg = p.MSG, Icon = p.ICON, Snd = p.SND, Epr = p.EPR,
+                        Kind = "unknown", Df = 0, NameEn = p.TTL, NameJp = p.TTL, Cnt = 0, Qty = 0,
+                        Trt = 0, TraitEn = string.Empty, TraitJp = string.Empty
                     };
                 })
                 .ToList();
@@ -717,71 +637,71 @@ public sealed class GmToolService
             var cos = (s.Inventory?.CD_EQU ?? []).Select(c =>
             {
                 var (en, jp) = ItemNames(c.DF);
-                return new { id = c.ID, df = c.DF, categ = c.CATEG, nameEn = en, nameJp = jp };
+                return new GmInventoryItem { Id = c.ID, Df = c.DF, Categ = c.CATEG, NameEn = en, NameJp = jp };
             }).ToList();
 
-            return new
+            return new GmAccountDetailResponse
             {
-                ok = true,
-                account = new
+                Ok = true,
+                Account = new GmAccountDetailHeader
                 {
-                    id = acc.Id,
-                    code = acc.Code,
-                    label = acc.Label,
-                    name = acc.Name,
-                    gender = acc.Gender,
-                    isActive = acc.Id == activeId,
-                    presence = presence.Status,
-                    lastSeenJst = presence.LastSeenJst,
-                    createdAt = acc.CreatedAt,
-                    updatedAt = acc.UpdatedAt
+                    Id = acc.Id,
+                    Code = acc.Code,
+                    Label = acc.Label,
+                    Name = acc.Name,
+                    Gender = acc.Gender,
+                    IsActive = acc.Id == activeId,
+                    Presence = presence.Status,
+                    LastSeenJst = presence.LastSeenJst,
+                    CreatedAt = acc.CreatedAt,
+                    UpdatedAt = acc.UpdatedAt
                 },
-                summary = new
+                Summary = new GmAccountSummary
                 {
-                    alchemyLv = s.Alchemy?.LV ?? 1,
-                    alchemyExp = s.Alchemy?.EXN ?? 0,
-                    rckCount = rck.Count,
-                    rckMax = _store.GetEffectiveRucksackSize(s),
-                    conCount = con.Count,
-                    conMax = _store.GetEffectiveContainerSize(s),
-                    clearedQuests = s.ClearedQuestDfs?.Count ?? 0,
-                    activeQuests = (s.Quests ?? []).Count(q => q.STT is 2 or 3),
-                    unlockedRecipes = s.Recipes?.Count ?? 0,
-                    battleWins = s.Stats?.BattleWinCount ?? 0,
-                    totalKills = s.Stats?.TotalKillCount ?? 0
+                    AlchemyLv = s.Alchemy?.LV ?? 1,
+                    AlchemyExp = s.Alchemy?.EXN ?? 0,
+                    RckCount = rck.Count,
+                    RckMax = _store.GetEffectiveRucksackSize(s),
+                    ConCount = con.Count,
+                    ConMax = _store.GetEffectiveContainerSize(s),
+                    ClearedQuests = s.ClearedQuestDfs?.Count ?? 0,
+                    ActiveQuests = (s.Quests ?? []).Count(q => q.STT is 2 or 3),
+                    UnlockedRecipes = s.Recipes?.Count ?? 0,
+                    BattleWins = s.Stats?.BattleWinCount ?? 0,
+                    TotalKills = s.Stats?.TotalKillCount ?? 0
                 },
-                wealth = wealthRows,
-                partyFormation = frmRows,
-                characters = charRows,
-                inventory = new { rck, con, equ, cos },
-                presents
+                Wealth = wealthRows,
+                PartyFormation = frmRows,
+                Characters = charRows,
+                Inventory = new GmInventorySnapshot { Rck = rck, Con = con, Equ = equ, Cos = cos },
+                Presents = presents
             };
         }
     }
 
-    public (bool Ok, object Body) SendMail(GmMailSendRequest? req)
+    public (bool Ok, GmMailSendResponse Body) SendMail(GmMailSendRequest? req)
     {
-        if (req is null) return (false, new { ok = false, error = "Request body is required." });
+        static (bool, GmMailSendResponse) Fail(string err) => (false, new GmMailSendResponse { Ok = false, Error = err });
+
+        if (req is null) return Fail("Request body is required.");
 
         var mode = (req.TargetMode ?? "single").Trim().ToLowerInvariant();
         if (mode is not ("single" or "all"))
-            return (false, new { ok = false, error = "targetMode must be 'single' or 'all'." });
+            return Fail("targetMode must be 'single' or 'all'.");
 
         var title = (req.Title ?? string.Empty).Trim();
         if (title.Length is < 1 or > 60)
-            return (false, new { ok = false, error = "title must be between 1 and 60 characters." });
+            return Fail("title must be between 1 and 60 characters.");
 
         var message = (req.Message ?? string.Empty).Trim();
         if (message.Length > 160)
-            return (false, new { ok = false, error = "message must not exceed 160 characters." });
+            return Fail("message must not exceed 160 characters.");
 
-        var expireDays = req.ExpireDays ?? 30;
-        if (expireDays is < 1 or > 3650)
-            return (false, new { ok = false, error = "expireDays must be between 1 and 3650." });
+        var expireDays = Math.Clamp(req.ExpireDays, 1, 365);
 
         var attachments = req.Attachments ?? [];
         if (attachments.Count is < 1 or > 20)
-            return (false, new { ok = false, error = "attachments must contain 1 to 20 entries." });
+            return Fail("attachments must contain 1 to 20 entries.");
 
         var itemsByDf = _master.GetItemMasterLookup().ByDf;
         var wealthByDf = _master.GetWealthMasterLookup();
@@ -790,41 +710,41 @@ public sealed class GmToolService
         var normalizedAtts = new List<GmMailAttachmentRequest>(attachments.Count);
         foreach (var att in attachments)
         {
-            if (att is null) return (false, new { ok = false, error = "Null attachment entry." });
+            if (att is null) return Fail("Null attachment entry.");
             var kind = (att.Kind ?? string.Empty).Trim().ToLowerInvariant();
             if (kind == "chara")
-                return (false, new { ok = false, error = "Character attachments (kind='chara') are not supported via Present Box mail (D3=P1)." });
+                return Fail("Character attachments (kind='chara') are not supported via Present Box mail (D3=P1).");
 
             if (kind == "item")
             {
                 if (!itemsByDf.TryGetValue(att.Df, out var im))
-                    return (false, new { ok = false, error = $"Invalid item DF: {att.Df}" });
+                    return Fail($"Invalid item DF: {att.Df}");
                 if (att.Cnt is < 1 or > 99)
-                    return (false, new { ok = false, error = $"Item count must be 1..99 (got {att.Cnt} for DF {att.Df})." });
+                    return Fail($"Item count must be 1..99 (got {att.Cnt} for DF {att.Df}).");
                 var defaultQtyLimit = _store.Config.Global.DefaultQualityLimit;
                 var maxQtyLimit = PlayerStateStore.IsEquipCategory(im.Categ)
                     ? Math.Max(defaultQtyLimit, _store.Config.Global.LimitFloodTargetQualityLimit)
                     : defaultQtyLimit;
                 var qty = att.Qty <= 0 ? 50 : att.Qty;
                 if (qty < 1 || qty > maxQtyLimit)
-                    return (false, new { ok = false, error = PlayerStateStore.IsEquipCategory(im.Categ)
+                    return Fail(PlayerStateStore.IsEquipCategory(im.Categ)
                         ? $"Equipment qty must be 1..{maxQtyLimit} (got {qty} for DF {att.Df})."
-                        : $"Non-equipment items cannot exceed Quality {defaultQtyLimit} (got {qty} for DF {att.Df})." });
+                        : $"Non-equipment items cannot exceed Quality {defaultQtyLimit} (got {qty} for DF {att.Df}).");
                 if (att.Trt != 0 && !_master.IsValidTraitForItem(att.Trt, im.Categ, im.Df))
-                    return (false, new { ok = false, error = $"Invalid or incompatible trait ID (TRT={att.Trt}) for item DF={att.Df} (CATEG={im.Categ})." });
-                normalizedAtts.Add(new GmMailAttachmentRequest("item", att.Df, att.Cnt, qty, att.Trt));
+                    return Fail($"Invalid or incompatible trait ID (TRT={att.Trt}) for item DF={att.Df} (CATEG={im.Categ}).");
+                normalizedAtts.Add(new GmMailAttachmentRequest { Kind = "item", Df = att.Df, Cnt = att.Cnt, Qty = qty, Trt = att.Trt });
             }
             else if (kind == "wealth")
             {
                 if (!wealthByDf.ContainsKey(att.Df))
-                    return (false, new { ok = false, error = $"Invalid wealth DF: {att.Df}" });
+                    return Fail($"Invalid wealth DF: {att.Df}");
                 if (att.Cnt is < 1 or > 999_999_999)
-                    return (false, new { ok = false, error = $"Wealth count must be 1..999,999,999 (got {att.Cnt} for DF {att.Df})." });
-                normalizedAtts.Add(new GmMailAttachmentRequest("wealth", att.Df, att.Cnt, 0, 0));
+                    return Fail($"Wealth count must be 1..999,999,999 (got {att.Cnt} for DF {att.Df}).");
+                normalizedAtts.Add(new GmMailAttachmentRequest { Kind = "wealth", Df = att.Df, Cnt = att.Cnt, Qty = 0, Trt = 0 });
             }
             else
             {
-                return (false, new { ok = false, error = $"Unsupported attachment kind '{att.Kind}'. Allowed: 'item', 'wealth'." });
+                return Fail($"Unsupported attachment kind '{att.Kind}'. Allowed: 'item', 'wealth'.");
             }
         }
 
@@ -837,19 +757,19 @@ public sealed class GmToolService
                 .Cast<PlayerAccount>()
                 .ToList();
             if (recipients.Count == 0)
-                return (false, new { ok = false, error = "No player accounts exist." });
+                return Fail("No player accounts exist.");
         }
         else
         {
             var ids = (req.PlayerIds ?? []).Where(id => id > 0).Distinct().ToList();
             if (ids.Count == 0)
-                return (false, new { ok = false, error = "playerIds must contain at least one existing account ID for targetMode='single'." });
+                return Fail("playerIds must contain at least one existing account ID for targetMode='single'.");
             recipients = [];
             foreach (var pid in ids)
             {
                 var found = _db.GetById(pid);
                 if (found is null)
-                    return (false, new { ok = false, error = $"Player account ID={pid} not found." });
+                    return Fail($"Player account ID={pid} not found.");
                 recipients.Add(found);
             }
         }
@@ -859,7 +779,7 @@ public sealed class GmToolService
         var epr = nowJstDt.AddDays(expireDays).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         var batchId = $"gm_{nowJstDt:yyyyMMddHHmmss}_{Guid.NewGuid().ToString("N")[..6]}";
         var attJson = JsonSerializer.Serialize(normalizedAtts, JsonOpts);
-        var results = new List<object>(recipients.Count);
+        var results = new List<GmMailSendResultItem>(recipients.Count);
         var totalCreated = 0;
 
         foreach (var acc in recipients)
@@ -918,20 +838,20 @@ public sealed class GmToolService
                 JsonSerializer.Serialize(createdIds),
                 snd);
 
-            results.Add(new { playerId = acc.Id, presentIds = createdIds });
+            results.Add(new GmMailSendResultItem { PlayerId = acc.Id, PresentIds = createdIds });
         }
 
-        return (true, new
+        return (true, new GmMailSendResponse
         {
-            ok = true,
-            batchId,
-            recipientsCount = recipients.Count,
-            presentsCreated = totalCreated,
-            results
+            Ok = true,
+            BatchId = batchId,
+            RecipientsCount = recipients.Count,
+            PresentsCreated = totalCreated,
+            Results = results
         });
     }
 
-    public object GetMailHistory(long playerId = 0, int limit = 100)
+    public GmMailHistoryResponse GetMailHistory(long playerId = 0, int limit = 100)
     {
         var logs = _db.ListGmMailLogs(playerId, limit);
         var accountNames = _db.ListAccounts().ToDictionary(a => a.Id, a => string.IsNullOrWhiteSpace(a.Name) ? a.Label : a.Name);
@@ -955,16 +875,16 @@ public sealed class GmToolService
             return set;
         }
 
-        var entries = new List<object>(logs.Count);
+        var entries = new List<GmMailHistoryEntry>(logs.Count);
         foreach (var log in logs)
         {
             List<long> presentIds;
             try { presentIds = JsonSerializer.Deserialize<List<long>>(log.PresentIdsJson) ?? []; }
-            catch { presentIds = []; }
+            catch (JsonException) { presentIds = []; }
 
-            JsonElement attsEl;
-            try { attsEl = JsonSerializer.Deserialize<JsonElement>(log.AttachmentsJson); }
-            catch { attsEl = JsonSerializer.Deserialize<JsonElement>("[]"); }
+            List<GmMailAttachmentRequest> atts;
+            try { atts = JsonSerializer.Deserialize<List<GmMailAttachmentRequest>>(log.AttachmentsJson, JsonOpts) ?? []; }
+            catch (JsonException) { atts = []; }
 
             var pendingSet = GetPendingSet(log.PlayerId);
             var pendingCount = presentIds.Count(id => pendingSet.Contains(id));
@@ -974,30 +894,32 @@ public sealed class GmToolService
                     ? "Pending"
                     : (pendingCount == 0 ? "Claimed" : "PartiallyClaimed"));
 
-            entries.Add(new
+            entries.Add(new GmMailHistoryEntry
             {
-                logId = log.Id,
-                batchId = log.BatchId,
-                sentAtJst = log.SentAtJst,
-                playerId = log.PlayerId,
-                playerName = accountNames.TryGetValue(log.PlayerId, out var nm) ? nm : $"#{log.PlayerId}",
-                title = log.Title,
-                message = log.Message,
-                expireAtJst = log.ExpireAtJst,
-                attachments = attsEl,
-                presentIds,
-                pendingCount,
-                status,
-                withdrawnAtJst = string.IsNullOrEmpty(log.WithdrawnAtJst) ? null : log.WithdrawnAtJst
+                LogId = log.Id,
+                BatchId = log.BatchId,
+                SentAtJst = log.SentAtJst,
+                PlayerId = log.PlayerId,
+                PlayerName = accountNames.TryGetValue(log.PlayerId, out var nm) ? nm : $"#{log.PlayerId}",
+                Title = log.Title,
+                Message = log.Message,
+                ExpireAtJst = log.ExpireAtJst,
+                Attachments = atts,
+                PresentIds = presentIds,
+                PendingCount = pendingCount,
+                Status = status,
+                WithdrawnAtJst = string.IsNullOrEmpty(log.WithdrawnAtJst) ? null : log.WithdrawnAtJst
             });
         }
 
-        return new { ok = true, entries };
+        return new GmMailHistoryResponse { Ok = true, Entries = entries };
     }
 
-    public (bool Ok, object Body) WithdrawMail(GmMailWithdrawRequest? req)
+    public (bool Ok, GmMailWithdrawResponse Body) WithdrawMail(GmMailWithdrawRequest? req)
     {
-        if (req is null) return (false, new { ok = false, error = "Request body is required." });
+        static (bool, GmMailWithdrawResponse) Fail(string err) => (false, new GmMailWithdrawResponse { Ok = false, Error = err });
+
+        if (req is null) return Fail("Request body is required.");
 
         var nowJst = GmPresenceService.ToJstString(DateTime.UtcNow);
         if (!string.IsNullOrWhiteSpace(req.BatchId))
@@ -1005,7 +927,7 @@ public sealed class GmToolService
             var batch = req.BatchId.Trim();
             var logs = _db.ListGmMailLogs(0, 500).Where(l => string.Equals(l.BatchId, batch, StringComparison.Ordinal)).ToList();
             if (logs.Count == 0)
-                return (false, new { ok = false, error = $"Batch '{batch}' not found in gm_mail_log." });
+                return Fail($"Batch '{batch}' not found in gm_mail_log.");
 
             var removed = 0;
             var alreadyClaimed = 0;
@@ -1013,7 +935,7 @@ public sealed class GmToolService
             {
                 List<long> pids;
                 try { pids = JsonSerializer.Deserialize<List<long>>(log.PresentIdsJson) ?? []; }
-                catch { pids = []; }
+                catch (JsonException) { pids = []; }
                 if (pids.Count == 0) continue;
 
                 var acc = _db.GetById(log.PlayerId);
@@ -1032,17 +954,17 @@ public sealed class GmToolService
                 }
             }
             _db.MarkGmMailWithdrawn(batch, 0, 0, nowJst);
-            return (true, new { ok = true, removedCount = removed, alreadyClaimedCount = alreadyClaimed });
+            return (true, new GmMailWithdrawResponse { Ok = true, RemovedCount = removed, AlreadyClaimedCount = alreadyClaimed });
         }
 
         var playerId = req.PlayerId ?? 0;
         var presentId = req.PresentId ?? 0;
         if (playerId <= 0 || presentId <= 0)
-            return (false, new { ok = false, error = "Provide either batchId, or both playerId (>0) and presentId (>0)." });
+            return Fail("Provide either batchId, or both playerId (>0) and presentId (>0).");
 
         var targetAcc = _db.GetById(playerId);
         if (targetAcc is null)
-            return (false, new { ok = false, error = $"Player ID={playerId} not found." });
+            return Fail($"Player ID={playerId} not found.");
 
         int singleRemoved;
         lock (_store.GetPlayerLock(targetAcc.Id))
@@ -1057,10 +979,10 @@ public sealed class GmToolService
         {
             _db.MarkGmMailWithdrawn(null, playerId, presentId, nowJst);
         }
-        return (true, new { ok = true, removedCount = singleRemoved, alreadyClaimedCount = singleRemoved == 0 ? 1 : 0 });
+        return (true, new GmMailWithdrawResponse { Ok = true, RemovedCount = singleRemoved, AlreadyClaimedCount = singleRemoved == 0 ? 1 : 0 });
     }
 
-    public object GetEvents()
+    public GmEventsResponse GetEvents()
     {
         var now = EventService.CurrentJstDateTime();
         var activeAdvent = _event.GetActiveAdventEventId();
@@ -1075,32 +997,32 @@ public sealed class GmToolService
                 var inWin = _event.IsEventWithinWindow(r, now);
                 var (nameEn, nameJp) = Bilingual($"SRV_EVENT_{r.EventId}_NAME", r.Name);
                 var hasOverride = _event._runtimeEventEnabledOverrides.TryGetValue(r.EventId, out var ov);
-                return new
+                return new GmEventEntry
                 {
-                    eventId = r.EventId,
-                    name = r.Name,
-                    nameEn,
-                    nameJp,
-                    kind = r.Kind.ToString(),
-                    csvEnabled = r.Enabled,
-                    runtimeOverride = hasOverride ? (bool?)ov : null,
-                    effectiveEnabled = eff,
-                    inWindow = inWin,
-                    activeNow = eff && inWin,
-                    priority = r.Priority,
-                    startJst = r.StartJst,
-                    endJst = r.EndJst,
-                    showHomeBanner = r.ShowHomeBanner,
-                    showGateMapBanner = r.ShowGateMapBanner,
-                    bannerFile = r.BannerFile,
-                    bannerPreviewUrl = string.IsNullOrWhiteSpace(r.BannerFile) ? string.Empty : $"/banners/{bannerPrefix}{r.BannerFile}",
-                    shopCategNo = r.ShopCategNo,
-                    minMainChapter = r.MinMainChapter,
-                    linkedDungeonId = r.LinkedDungeonId,
-                    linkedAreaId = r.LinkedAreaId,
-                    isRerun = r.IsRerun,
-                    canonicalEventId = r.CanonicalEventId,
-                    note = r.Note
+                    EventId = r.EventId,
+                    Name = r.Name,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    Kind = r.Kind.ToString(),
+                    CsvEnabled = r.Enabled,
+                    RuntimeOverride = hasOverride ? ov : null,
+                    EffectiveEnabled = eff,
+                    InWindow = inWin,
+                    ActiveNow = eff && inWin,
+                    Priority = r.Priority,
+                    StartJst = r.StartJst,
+                    EndJst = r.EndJst,
+                    ShowHomeBanner = r.ShowHomeBanner,
+                    ShowGateMapBanner = r.ShowGateMapBanner,
+                    BannerFile = r.BannerFile,
+                    BannerPreviewUrl = string.IsNullOrWhiteSpace(r.BannerFile) ? string.Empty : $"/banners/{bannerPrefix}{r.BannerFile}",
+                    ShopCategNo = r.ShopCategNo,
+                    MinMainChapter = r.MinMainChapter,
+                    LinkedDungeonId = r.LinkedDungeonId,
+                    LinkedAreaId = r.LinkedAreaId,
+                    IsRerun = r.IsRerun,
+                    CanonicalEventId = r.CanonicalEventId,
+                    Note = r.Note
                 };
             })
             .ToList();
@@ -1110,21 +1032,21 @@ public sealed class GmToolService
             .Select(a =>
             {
                 var (advEn, advJp) = Bilingual($"SRV_EVENT_{a.EventId}_NAME", a.Name);
-                return new
+                return new GmAdventSeasonEntry
                 {
-                    eventId = a.EventId,
-                    seasonNo = a.SeasonNo,
-                    factorId = a.FactorId,
-                    name = a.Name,
-                    nameEn = advEn,
-                    nameJp = advJp,
-                    active = a.EventId == activeAdvent,
-                    enabled = a.Active,
-                    csvActive = a.Active,
-                    effectiveActive = a.EventId == activeAdvent,
-                    bossLevels = a.BossLevels,
-                    bonusCharaDfs = a.BonusCharaDfs,
-                    note = a.Note
+                    EventId = a.EventId,
+                    SeasonNo = a.SeasonNo,
+                    FactorId = a.FactorId,
+                    Name = a.Name,
+                    NameEn = advEn,
+                    NameJp = advJp,
+                    Active = a.EventId == activeAdvent,
+                    Enabled = a.Active,
+                    CsvActive = a.Active,
+                    EffectiveActive = a.EventId == activeAdvent,
+                    BossLevels = a.BossLevels,
+                    BonusCharaDfs = a.BonusCharaDfs,
+                    Note = a.Note
                 };
             })
             .ToList();
@@ -1140,25 +1062,27 @@ public sealed class GmToolService
                 .ToList();
         }
 
-        return new
+        return new GmEventsResponse
         {
-            ok = true,
-            nowJst = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-            activeAdventEventId = activeAdvent,
-            events,
-            adventSeasons,
-            availableBannerFiles = bannerFiles
+            Ok = true,
+            NowJst = now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            ActiveAdventEventId = activeAdvent,
+            Events = events,
+            AdventSeasons = adventSeasons,
+            AvailableBannerFiles = bannerFiles
         };
     }
 
-    public (bool Ok, object Body) UpdateEvent(GmEventUpdateRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) UpdateEvent(GmEventUpdateRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.EventId <= 0)
-            return (false, new { ok = false, error = "eventId (>0) is required." });
+            return Fail("eventId (>0) is required.");
 
         var row = _store.Config.EventSchedules.FirstOrDefault(e => e.EventId == req.EventId);
         if (row is null)
-            return (false, new { ok = false, error = $"EventID {req.EventId} not found in EventSchedule.csv." });
+            return Fail($"EventID {req.EventId} not found in EventSchedule.csv.");
 
         var wantsMetadataChange =
             req.StartJst is not null
@@ -1173,26 +1097,34 @@ public sealed class GmToolService
         if (!req.PersistCsv)
         {
             if (wantsMetadataChange)
-                return (false, new { ok = false, error = "Editing schedule/priority/banner metadata requires persistCsv=true." });
+                return Fail("Editing schedule/priority/banner metadata requires persistCsv=true.");
             var (ok, msg) = _event.SetEventEnabled(req.EventId, req.Enabled, persistCsv: false);
-            return (ok, new { ok, message = msg, warnings, backupFile = (string?)null, reloadCount = _store.ConfigStore.ReloadCount });
+            return (ok, new GmSimpleActionResponse
+            {
+                Ok = ok,
+                Message = msg,
+                Error = ok ? null : msg,
+                Warnings = warnings,
+                BackupFile = null,
+                ReloadCount = _store.ConfigStore.ReloadCount
+            });
         }
 
         var nextStart = string.IsNullOrWhiteSpace(req.StartJst) ? row.StartJst : req.StartJst.Trim();
         var nextEnd = string.IsNullOrWhiteSpace(req.EndJst) ? row.EndJst : req.EndJst.Trim();
         if (!EventService.TryParseJst(nextStart, out var startDt))
-            return (false, new { ok = false, error = $"Invalid startJst '{nextStart}'." });
+            return Fail($"Invalid startJst '{nextStart}'.");
         if (!EventService.TryParseJst(nextEnd, out var endDt))
-            return (false, new { ok = false, error = $"Invalid endJst '{nextEnd}'." });
+            return Fail($"Invalid endJst '{nextEnd}'.");
         if (startDt > endDt)
-            return (false, new { ok = false, error = "startJst must be less than or equal to endJst." });
+            return Fail("startJst must be less than or equal to endJst.");
 
         var nextPriority = req.Priority ?? row.Priority;
         var nextHome = req.ShowHomeBanner ?? row.ShowHomeBanner;
         var nextGate = req.ShowGateMapBanner ?? row.ShowGateMapBanner;
         var nextBanner = req.BannerFile is null ? row.BannerFile : req.BannerFile.Trim();
         if (!string.IsNullOrEmpty(nextBanner) && (nextBanner.Contains('/') || nextBanner.Contains('\\') || nextBanner.Contains("..", StringComparison.Ordinal) || nextBanner.Contains('?')))
-            return (false, new { ok = false, error = $"Invalid bannerFile '{nextBanner}'." });
+            return Fail($"Invalid bannerFile '{nextBanner}'.");
 
         var res = _backups.WriteTableAtomic("EventSchedule", lines =>
         {
@@ -1230,16 +1162,16 @@ public sealed class GmToolService
         });
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed writing EventSchedule.csv." });
+            return Fail(res.Error ?? "Failed writing EventSchedule.csv.");
 
         _event.ClearRuntimeOverride(req.EventId);
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            message = $"Event {req.EventId} updated & persisted to EventSchedule.csv.",
-            warnings,
-            backupFile = res.BackupFiles.FirstOrDefault(),
-            reloadCount = res.ReloadCount
+            Ok = true,
+            Message = $"Event {req.EventId} updated & persisted to EventSchedule.csv.",
+            Warnings = warnings,
+            BackupFile = res.BackupFiles.FirstOrDefault(),
+            ReloadCount = res.ReloadCount
         });
     }
 
@@ -1274,18 +1206,27 @@ public sealed class GmToolService
         return warnings;
     }
 
-    public (bool Ok, object Body) SetAdventSeason(GmAdventUpdateRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) SetAdventSeason(GmEventAdventRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.EventId < 0)
-            return (false, new { ok = false, error = "eventId (0 to disable, or 1001..1019) is required." });
+            return Fail("eventId (0 to disable, or 1001..1019) is required.");
 
         if (req.EventId > 0 && !_store.Config.EventSchedules.Any(e => e.EventId == req.EventId && e.Kind == AoEventKind.Advent))
-            return (false, new { ok = false, error = $"Advent EventID {req.EventId} not found." });
+            return Fail($"Advent EventID {req.EventId} not found.");
 
         if (!req.PersistCsv)
         {
             var (ok, msg) = _event.SetActiveAdventSeason(req.EventId, persistCsv: false);
-            return (ok, new { ok, activeAdventEventId = _event.GetActiveAdventEventId(), message = msg, backupFiles = Array.Empty<string>() });
+            return (ok, new GmSimpleActionResponse
+            {
+                Ok = ok,
+                ActiveAdventEventId = _event.GetActiveAdventEventId(),
+                Message = msg,
+                Error = ok ? null : msg,
+                BackupFiles = []
+            });
         }
 
         var adventIds = _store.Config.EventSchedules
@@ -1351,26 +1292,26 @@ public sealed class GmToolService
         ]);
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed switching Advent season." });
+            return Fail(res.Error ?? "Failed switching Advent season.");
 
         _event.ClearRuntimeAdventOverride();
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            activeAdventEventId = _event.GetActiveAdventEventId(),
-            message = req.EventId == 0 ? "All Advent seasons disabled [persisted]." : $"Advent season {req.EventId} enabled [persisted].",
-            backupFiles = res.BackupFiles,
-            reloadCount = res.ReloadCount
+            Ok = true,
+            ActiveAdventEventId = _event.GetActiveAdventEventId(),
+            Message = req.EventId == 0 ? "All Advent seasons disabled [persisted]." : $"Advent season {req.EventId} enabled [persisted].",
+            BackupFiles = res.BackupFiles.ToList(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public object ResetEventOverrides()
+    public GmSimpleActionResponse ResetEventOverrides()
     {
         _event.ResetEventOverrides();
-        return new { ok = true, message = "All runtime event overrides cleared." };
+        return new GmSimpleActionResponse { Ok = true, Message = "All runtime event overrides cleared." };
     }
 
-    public object GetShop()
+    public GmShopResponse GetShop()
     {
         var itemsByDf = _master.GetItemMasterLookup().ByDf;
         var wealthByDf = _master.GetWealthMasterLookup();
@@ -1381,12 +1322,12 @@ public sealed class GmToolService
             .Select(c =>
             {
                 var (en, jp) = Bilingual($"SRV_SHOP_CAT_{c.No}", c.Name);
-                return new
+                return new GmShopCategory
                 {
-                    no = c.No,
-                    nameJp = jp,
-                    nameEn = en,
-                    itemCount = _store.Config.ShopCatalog.Count(x => x.CategNo == c.No)
+                    No = c.No,
+                    NameJp = jp,
+                    NameEn = en,
+                    ItemCount = _store.Config.ShopCatalog.Count(x => x.CategNo == c.No)
                 };
             })
             .ToList();
@@ -1427,61 +1368,63 @@ public sealed class GmToolService
                         resolvedEn = e.Name;
                 }
 
-                return new
+                return new GmShopItem
                 {
-                    shopDf = e.ShopDf,
-                    categNo = e.CategNo,
-                    itemDf = e.ItemDf,
-                    icon = e.Icon,
-                    name = e.Name,
-                    kana = e.Kana,
-                    desc = e.Desc,
-                    count = e.Count,
-                    qty = e.Qty,
-                    qtExp = e.QtExp,
-                    priceWealthDf = (int)e.PriceWealthDf,
-                    priceAmount = e.PriceAmount,
-                    rewardKind = e.RewardKind.ToString(),
-                    rewardWealthDf = e.RewardWealthDf,
-                    rewardWealthCnt = e.RewardWealthCnt,
-                    limitKind = e.LimitKind.ToString(),
-                    limitNum = e.LimitNum,
-                    enabled = e.Enabled,
-                    requiredEventId = e.RequiredEventId,
-                    isAutoIcon = e.Icon <= 0,
-                    isAutoName = string.IsNullOrWhiteSpace(e.Name),
-                    isAutoQtExp = e.QtExp < 0,
-                    isAvailableNow = e.Enabled && (e.RequiredEventId <= 0 || activeEvents.Contains(e.RequiredEventId)),
-                    resolvedNameEn = resolvedEn,
-                    resolvedNameJp = resolvedJp,
-                    resolvedIconKind = iconKind,
-                    resolvedIconDf = iconDf
+                    ShopDf = e.ShopDf,
+                    CategNo = e.CategNo,
+                    ItemDf = e.ItemDf,
+                    Icon = e.Icon,
+                    Name = e.Name,
+                    Kana = e.Kana,
+                    Desc = e.Desc,
+                    Count = e.Count,
+                    Qty = e.Qty,
+                    QtExp = e.QtExp,
+                    PriceWealthDf = (int)e.PriceWealthDf,
+                    PriceAmount = e.PriceAmount,
+                    RewardKind = e.RewardKind.ToString(),
+                    RewardWealthDf = e.RewardWealthDf,
+                    RewardWealthCnt = e.RewardWealthCnt,
+                    LimitKind = e.LimitKind.ToString(),
+                    LimitNum = e.LimitNum,
+                    Enabled = e.Enabled,
+                    RequiredEventId = e.RequiredEventId,
+                    IsAutoIcon = e.Icon <= 0,
+                    IsAutoName = string.IsNullOrWhiteSpace(e.Name),
+                    IsAutoQtExp = e.QtExp < 0,
+                    IsAvailableNow = e.Enabled && (e.RequiredEventId <= 0 || activeEvents.Contains(e.RequiredEventId)),
+                    ResolvedNameEn = resolvedEn,
+                    ResolvedNameJp = resolvedJp,
+                    ResolvedIconKind = iconKind,
+                    ResolvedIconDf = iconDf
                 };
             })
             .ToList();
 
-        return new { ok = true, categories = cats, items };
+        return new GmShopResponse { Ok = true, Categories = cats, Items = items };
     }
 
-    public (bool Ok, object Body) SaveShopItem(GmShopSaveRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) SaveShopItem(GmShopSaveRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.ShopDf <= 0)
-            return (false, new { ok = false, error = "shopDf (>0) is required." });
+            return Fail("shopDf (>0) is required.");
 
         if (!ValidShopCategories.Contains(req.CategNo))
-            return (false, new { ok = false, error = "categNo must be in 1..12 (locked by master/shop.json)." });
+            return Fail("categNo must be in 1..12 (locked by master/shop.json).");
 
         var exists = _store.Config.ShopCatalog.Any(x => x.ShopDf == req.ShopDf);
         if (req.IsNew && exists)
-            return (false, new { ok = false, error = $"Duplicate ShopDF {req.ShopDf}." });
+            return Fail($"Duplicate ShopDF {req.ShopDf}.");
 
         var rawKind = (req.RewardKind ?? "Item").Trim();
         if (rawKind.Equals("Bundle", StringComparison.OrdinalIgnoreCase)) rawKind = "Pack";
         if (!Enum.TryParse<AoShopRewardKind>(rawKind, ignoreCase: true, out var rewardKind))
-            return (false, new { ok = false, error = $"Invalid rewardKind '{req.RewardKind}'. Allowed: Item, Wealth, Pack." });
+            return Fail($"Invalid rewardKind '{req.RewardKind}'. Allowed: Item, Wealth, Pack.");
 
         if (!Enum.TryParse<AoShopLimitKind>(req.LimitKind ?? "None", ignoreCase: true, out var limitKind))
-            return (false, new { ok = false, error = $"Invalid limitKind '{req.LimitKind}'. Allowed: None, Once, Daily, Monthly." });
+            return Fail($"Invalid limitKind '{req.LimitKind}'. Allowed: None, Once, Daily, Monthly.");
 
         var itemsByDf = _master.GetItemMasterLookup().ByDf;
         var wealthByDf = _master.GetWealthMasterLookup();
@@ -1498,9 +1441,9 @@ public sealed class GmToolService
         if (rewardKind == AoShopRewardKind.Wealth)
         {
             if (req.RewardWealthDf <= 0 || !wealthByDf.ContainsKey(req.RewardWealthDf))
-                return (false, new { ok = false, error = $"Invalid rewardWealthDf {req.RewardWealthDf}." });
+                return Fail($"Invalid rewardWealthDf {req.RewardWealthDf}.");
             if (req.RewardWealthCnt < 1)
-                return (false, new { ok = false, error = "rewardWealthCnt must be >= 1 for Wealth rewards." });
+                return Fail("rewardWealthCnt must be >= 1 for Wealth rewards.");
             effectiveItemDf = 0;
             effectiveCount = 0;
             effectiveQty = 50;
@@ -1509,14 +1452,14 @@ public sealed class GmToolService
         else
         {
             if (req.ItemDf <= 0 || !itemsByDf.TryGetValue(req.ItemDf, out var im))
-                return (false, new { ok = false, error = $"Invalid itemDf {req.ItemDf}." });
+                return Fail($"Invalid itemDf {req.ItemDf}.");
             if (req.Count is < 1 or > 99)
-                return (false, new { ok = false, error = $"count must be in 1..99 for Item/Pack rewards (got {req.Count})." });
+                return Fail($"count must be in 1..99 for Item/Pack rewards (got {req.Count}).");
             var itemMaxQty = PlayerStateStore.IsEquipCategory(im.Categ) ? maxQtyLimit : defaultQtyLimit;
             if (req.Qty < 1 || req.Qty > itemMaxQty)
-                return (false, new { ok = false, error = PlayerStateStore.IsEquipCategory(im.Categ)
+                return Fail(PlayerStateStore.IsEquipCategory(im.Categ)
                     ? $"Equipment qty must be in 1..{itemMaxQty} (got {req.Qty})."
-                    : $"Non-equipment qty must be in 1..{defaultQtyLimit} (got {req.Qty})." });
+                    : $"Non-equipment qty must be in 1..{defaultQtyLimit} (got {req.Qty}).");
 
             if (rewardKind == AoShopRewardKind.Item)
             {
@@ -1526,9 +1469,9 @@ public sealed class GmToolService
             else
             {
                 if (req.RewardWealthDf <= 0 || !wealthByDf.ContainsKey(req.RewardWealthDf))
-                    return (false, new { ok = false, error = $"Invalid rewardWealthDf {req.RewardWealthDf}." });
+                    return Fail($"Invalid rewardWealthDf {req.RewardWealthDf}.");
                 if (req.RewardWealthCnt < 1)
-                    return (false, new { ok = false, error = "rewardWealthCnt must be >= 1 for Pack rewards." });
+                    return Fail("rewardWealthCnt must be >= 1 for Pack rewards.");
             }
         }
 
@@ -1538,15 +1481,15 @@ public sealed class GmToolService
                 ? wealthByDf.ContainsKey(req.Icon)
                 : (itemsByDf.ContainsKey(req.Icon) || wealthByDf.ContainsKey(req.Icon));
             if (!iconValid)
-                return (false, new { ok = false, error = $"Invalid icon ID {req.Icon} (does not exist in master {(rewardKind == AoShopRewardKind.Wealth ? "wealth" : "item/wealth")})." });
+                return Fail($"Invalid icon ID {req.Icon} (does not exist in master {(rewardKind == AoShopRewardKind.Wealth ? "wealth" : "item/wealth")}).");
         }
 
         if (!wealthByDf.ContainsKey(req.PriceWealthDf))
-            return (false, new { ok = false, error = $"Invalid priceWealthDf {req.PriceWealthDf}." });
+            return Fail($"Invalid priceWealthDf {req.PriceWealthDf}.");
         if (req.PriceAmount < 0)
-            return (false, new { ok = false, error = "priceAmount must be >= 0." });
+            return Fail("priceAmount must be >= 0.");
         if (effectiveQtExp < -1)
-            return (false, new { ok = false, error = "qtExp must be -1 (auto-compute) or >= 0." });
+            return Fail("qtExp must be -1 (auto-compute) or >= 0.");
 
         int effectiveLimitNum;
         if (limitKind == AoShopLimitKind.None)
@@ -1556,12 +1499,12 @@ public sealed class GmToolService
         else
         {
             if (req.LimitNum < 1)
-                return (false, new { ok = false, error = $"limitNum must be >= 1 when limitKind is {limitKind}." });
+                return Fail($"limitNum must be >= 1 when limitKind is {limitKind}.");
             effectiveLimitNum = req.LimitNum;
         }
 
         if (req.RequiredEventId != 0 && !_store.Config.EventSchedules.Any(e => e.EventId == req.RequiredEventId))
-            return (false, new { ok = false, error = $"requiredEventId {req.RequiredEventId} not found in EventSchedule.csv." });
+            return Fail($"requiredEventId {req.RequiredEventId} not found in EventSchedule.csv.");
 
         // Serialize qtExp == -1 as blank "" so LoadShopCatalog auto-computes from Qty!
         var qtExpStr = effectiveQtExp == -1 ? string.Empty : effectiveQtExp.ToString(CultureInfo.InvariantCulture);
@@ -1621,21 +1564,23 @@ public sealed class GmToolService
         });
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed saving ShopCatalog.csv." });
+            return Fail(res.Error ?? "Failed saving ShopCatalog.csv.");
 
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            shopDf = req.ShopDf,
-            backupFile = res.BackupFiles.FirstOrDefault(),
-            reloadCount = res.ReloadCount
+            Ok = true,
+            ShopDf = req.ShopDf,
+            BackupFile = res.BackupFiles.FirstOrDefault(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public (bool Ok, object Body) DeleteShopItem(GmShopDeleteRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) DeleteShopItem(GmShopDeleteRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.ShopDf <= 0)
-            return (false, new { ok = false, error = "shopDf (>0) is required." });
+            return Fail("shopDf (>0) is required.");
 
         var found = false;
         var res = _backups.WriteTableAtomic("ShopCatalog", lines =>
@@ -1661,20 +1606,20 @@ public sealed class GmToolService
         });
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed deleting from ShopCatalog.csv." });
+            return Fail(res.Error ?? "Failed deleting from ShopCatalog.csv.");
         if (!found)
-            return (false, new { ok = false, error = $"ShopDF {req.ShopDf} not found." });
+            return Fail($"ShopDF {req.ShopDf} not found.");
 
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            shopDf = req.ShopDf,
-            backupFile = res.BackupFiles.FirstOrDefault(),
-            reloadCount = res.ReloadCount
+            Ok = true,
+            ShopDf = req.ShopDf,
+            BackupFile = res.BackupFiles.FirstOrDefault(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public object GetGacha()
+    public GmGachaResponse GetGacha()
     {
         var itemsByDf = _master.GetItemMasterLookup().ByDf;
         var charasByDf = _master.GetCharaMasterLookup().CharasByDf;
@@ -1691,47 +1636,47 @@ public sealed class GmToolService
                 var servable = isUrl ? !b.BannerImg.Contains('?') : _assets.HasServableGachaBanner(b.BannerImg);
                 var (nameEn, nameJp) = Bilingual($"SRV_GACHA_{b.GachaDf}_NAME", b.Name);
                 var (descEn, descJp) = Bilingual($"SRV_GACHA_{b.GachaDf}_DESC", b.Desc);
-                return new
+                return new GmGachaBanner
                 {
-                    categoryNo = b.CategoryNo,
-                    categoryName = b.CategoryName,
-                    gachaDf = b.GachaDf,
-                    categ = b.Categ,
-                    icon = b.Icon,
-                    img = b.Img,
-                    name = b.Name,
-                    nameEn,
-                    nameJp,
-                    desc = b.Desc,
-                    descEn,
-                    descJp,
-                    bannerImg = b.BannerImg,
-                    bannerServable = servable,
-                    priceWealthDf = (int)b.PriceWealthDf,
-                    price1 = b.Price1,
-                    price10 = b.Price10,
-                    priceP = b.PriceP,
-                    sellId = b.SellId,
-                    sellGrpId = b.SellGrpId,
-                    lotCount = b.LotCount,
-                    dispOrder = b.DispOrder,
-                    sellOptions = sells.Select(s => new
+                    CategoryNo = b.CategoryNo,
+                    CategoryName = b.CategoryName,
+                    GachaDf = b.GachaDf,
+                    Categ = b.Categ,
+                    Icon = b.Icon,
+                    Img = b.Img,
+                    Name = b.Name,
+                    NameEn = nameEn,
+                    NameJp = nameJp,
+                    Desc = b.Desc,
+                    DescEn = descEn,
+                    DescJp = descJp,
+                    BannerImg = b.BannerImg,
+                    BannerServable = servable,
+                    PriceWealthDf = (int)b.PriceWealthDf,
+                    Price1 = b.Price1,
+                    Price10 = b.Price10,
+                    PriceP = b.PriceP,
+                    SellId = b.SellId,
+                    SellGrpId = b.SellGrpId,
+                    LotCount = b.LotCount,
+                    DispOrder = b.DispOrder,
+                    SellOptions = sells.Select(s => new GmGachaSellOption
                     {
-                        sellId = s.SellId,
-                        sellGrpId = s.SellGrpId,
-                        wealthDf = s.WealthDf,
-                        wealthCnt = s.WealthCnt,
-                        lotCount = s.LotCount
+                        SellId = s.SellId,
+                        SellGrpId = s.SellGrpId,
+                        WealthDf = s.WealthDf,
+                        WealthCnt = s.WealthCnt,
+                        LotCount = s.LotCount
                     }).ToList(),
-                    tutorialOnly = b.TutorialOnly,
-                    enabled = b.Enabled,
-                    guaranteedMinGrade = b.GuaranteedMinGrade,
-                    isProtectedTutorial = b.GachaDf == 10000
+                    TutorialOnly = b.TutorialOnly,
+                    Enabled = b.Enabled,
+                    GuaranteedMinGrade = b.GuaranteedMinGrade,
+                    IsProtectedTutorial = b.GachaDf == 10000
                 };
             })
             .ToList();
 
-        var poolsByGacha = new Dictionary<string, object>();
+        var poolsByGacha = new Dictionary<string, List<GmGachaPoolEntry>>(StringComparer.Ordinal);
         foreach (var grp in _store.Config.GachaPools.GroupBy(p => p.GachaDf).OrderBy(g => g.Key))
         {
             var totalWeight = grp.Sum(p => Math.Max(0, p.Weight));
@@ -1755,74 +1700,76 @@ public sealed class GmToolService
                     var skFb = skillsById.TryGetValue(p.TraitId, out var sk) ? sk.Name : $"Trait {p.TraitId}";
                     (trtEn, trtJp) = Bilingual($"MST_skill_{p.TraitId}_name", skFb);
                 }
-                return new
+                return new GmGachaPoolEntry
                 {
-                    gachaDf = p.GachaDf,
-                    itemDf = p.ItemDf,
-                    entryKind = p.EntryKind.ToString(),
-                    nameEn = en,
-                    nameJp = jp,
-                    weight = p.Weight,
-                    ratePct = totalWeight > 0 ? Math.Round(p.Weight * 100.0 / totalWeight, 3) : 0.0,
-                    qty = p.Qty,
-                    qtExp = p.QtExp,
-                    grade = p.Grade,
-                    lv = p.Lv,
-                    traitId = p.TraitId,
-                    traitEn = trtEn,
-                    traitJp = trtJp,
-                    isPickup = p.IsPickup
+                    GachaDf = p.GachaDf,
+                    ItemDf = p.ItemDf,
+                    EntryKind = p.EntryKind.ToString(),
+                    NameEn = en,
+                    NameJp = jp,
+                    Weight = p.Weight,
+                    RatePct = totalWeight > 0 ? Math.Round(p.Weight * 100.0 / totalWeight, 3) : 0.0,
+                    Qty = p.Qty,
+                    QtExp = p.QtExp,
+                    Grade = p.Grade,
+                    Lv = p.Lv,
+                    TraitId = p.TraitId,
+                    TraitEn = trtEn,
+                    TraitJp = trtJp,
+                    IsPickup = p.IsPickup
                 };
             }).ToList();
         }
 
         var availableBanners = _assets.GetGachaBannerCatalog()
-            .Select(x => new { name = x.Name, source = x.Source, servable = x.Servable })
+            .Select(x => new GmGachaAvailableBanner { Name = x.Name, Source = x.Source, Servable = x.Servable })
             .ToList();
 
-        return new
+        return new GmGachaResponse
         {
-            ok = true,
-            banners,
-            poolsByGachaDf = poolsByGacha,
-            availableBanners
+            Ok = true,
+            Banners = banners,
+            PoolsByGachaDf = poolsByGacha,
+            AvailableBanners = availableBanners
         };
     }
 
-    public (bool Ok, object Body) SaveGachaBanner(GmGachaBannerSaveRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) SaveGachaBanner(GmGachaBannerSaveRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.GachaDf <= 0)
-            return (false, new { ok = false, error = "gachaDf (>0) is required." });
+            return Fail("gachaDf (>0) is required.");
 
         // Protect Tutorial Banner 10000
         if (req.GachaDf == 10000 && (!req.Enabled || !req.TutorialOnly))
-            return (false, new { ok = false, error = "Tutorial banner GachaDF=10000 is protected: enabled and tutorialOnly must remain true." });
+            return Fail("Tutorial banner GachaDF=10000 is protected: enabled and tutorialOnly must remain true.");
 
         var exists = _store.Config.GachaBanners.Any(b => b.GachaDf == req.GachaDf);
         if (req.IsNew && exists)
-            return (false, new { ok = false, error = $"Duplicate GachaDF {req.GachaDf}." });
+            return Fail($"Duplicate GachaDF {req.GachaDf}.");
 
         if (req.GuaranteedMinGrade is < 1 or > 5)
-            return (false, new { ok = false, error = "guaranteedMinGrade must be in 1..5." });
+            return Fail("guaranteedMinGrade must be in 1..5.");
 
         var wealthByDf = _master.GetWealthMasterLookup();
         if (!wealthByDf.ContainsKey(req.PriceWealthDf))
-            return (false, new { ok = false, error = $"Invalid priceWealthDf {req.PriceWealthDf}." });
+            return Fail($"Invalid priceWealthDf {req.PriceWealthDf}.");
 
         var sells = req.SellOptions ?? [];
         if (sells.Count == 0)
-            return (false, new { ok = false, error = "sellOptions must contain at least 1 valid entry." });
+            return Fail("sellOptions must contain at least 1 valid entry.");
 
         foreach (var opt in sells)
         {
             if (opt.SellId <= 0)
-                return (false, new { ok = false, error = "Every sellOption requires sellId > 0." });
+                return Fail("Every sellOption requires sellId > 0.");
             if (!wealthByDf.ContainsKey(opt.WealthDf))
-                return (false, new { ok = false, error = $"Invalid sellOption wealthDf {opt.WealthDf}." });
+                return Fail($"Invalid sellOption wealthDf {opt.WealthDf}.");
             if (opt.WealthCnt < 0)
-                return (false, new { ok = false, error = "sellOption wealthCnt must be >= 0." });
+                return Fail("sellOption wealthCnt must be >= 0.");
             if (opt.LotCount is not (1 or 10))
-                return (false, new { ok = false, error = $"sellOption lotCount must be 1 or 10 (got {opt.LotCount})." });
+                return Fail($"sellOption lotCount must be 1 or 10 (got {opt.LotCount}).");
         }
 
         var bannerImg = (req.BannerImg ?? string.Empty).Trim();
@@ -1830,7 +1777,7 @@ public sealed class GmToolService
         var isUrl = bannerImg.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
                     || bannerImg.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
         if (isUrl && bannerImg.Contains('?'))
-            return (false, new { ok = false, error = "bannerImg HTTP URL must not contain query strings ('?') per Pitfall #42." });
+            return Fail("bannerImg HTTP URL must not contain query strings ('?') per Pitfall #42.");
         if (!isUrl && !_assets.HasServableGachaBanner(bannerImg))
             warnings.Add($"BannerImg '{bannerImg}' is not currently served in CustomBundles/Caches and will display a blank spinner on client.");
         if (!_store.Config.GachaPools.Any(p => p.GachaDf == req.GachaDf))
@@ -1900,24 +1847,26 @@ public sealed class GmToolService
         });
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed saving GachaBanner.csv." });
+            return Fail(res.Error ?? "Failed saving GachaBanner.csv.");
 
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            gachaDf = req.GachaDf,
-            warnings,
-            backupFile = res.BackupFiles.FirstOrDefault(),
-            reloadCount = res.ReloadCount
+            Ok = true,
+            GachaDf = req.GachaDf,
+            Warnings = warnings,
+            BackupFile = res.BackupFiles.FirstOrDefault(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public (bool Ok, object Body) DeleteGachaBanner(GmGachaBannerDeleteRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) DeleteGachaBanner(GmGachaBannerDeleteRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.GachaDf <= 0)
-            return (false, new { ok = false, error = "gachaDf (>0) is required." });
+            return Fail("gachaDf (>0) is required.");
         if (req.GachaDf == 10000)
-            return (false, new { ok = false, error = "Tutorial banner 10000 is protected and cannot be deleted." });
+            return Fail("Tutorial banner 10000 is protected and cannot be deleted.");
 
         var mutations = new List<(string Stem, Func<List<string>, List<string>> Build)>
         {
@@ -1968,32 +1917,34 @@ public sealed class GmToolService
         }
 
         if (!_store.Config.GachaBanners.Any(b => b.GachaDf == req.GachaDf))
-            return (false, new { ok = false, error = $"GachaDF {req.GachaDf} not found." });
+            return Fail($"GachaDF {req.GachaDf} not found.");
 
         var res = _backups.WriteTablesAtomic(mutations);
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed deleting Gacha banner." });
+            return Fail(res.Error ?? "Failed deleting Gacha banner.");
 
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            gachaDf = req.GachaDf,
-            backupFiles = res.BackupFiles,
-            reloadCount = res.ReloadCount
+            Ok = true,
+            GachaDf = req.GachaDf,
+            BackupFiles = res.BackupFiles.ToList(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public (bool Ok, object Body) SaveGachaPool(GmGachaPoolSaveRequest? req)
+    public (bool Ok, GmSimpleActionResponse Body) SaveGachaPool(GmGachaPoolSaveRequest? req)
     {
+        static (bool, GmSimpleActionResponse) Fail(string err) => (false, new GmSimpleActionResponse { Ok = false, Error = err });
+
         if (req is null || req.GachaDf <= 0)
-            return (false, new { ok = false, error = "gachaDf (>0) is required." });
+            return Fail("gachaDf (>0) is required.");
 
         if (!_store.Config.GachaBanners.Any(b => b.GachaDf == req.GachaDf))
-            return (false, new { ok = false, error = $"GachaDF {req.GachaDf} does not exist in GachaBanner.csv." });
+            return Fail($"GachaDF {req.GachaDf} does not exist in GachaBanner.csv.");
 
         var entries = req.Entries ?? [];
         if (entries.Count == 0)
-            return (false, new { ok = false, error = "Pool entries cannot be empty (protects banner / Tutorial 10000 from empty rolls)." });
+            return Fail("Pool entries cannot be empty (protects banner / Tutorial 10000 from empty rolls).");
 
         var itemsByDf = _master.GetItemMasterLookup().ByDf;
         var charasByDf = _master.GetCharaMasterLookup().CharasByDf;
@@ -2003,37 +1954,37 @@ public sealed class GmToolService
         var normalized = new List<GachaPoolRow>(entries.Count);
         foreach (var e in entries)
         {
-            if (e is null) return (false, new { ok = false, error = "Null pool entry." });
+            if (e is null) return Fail("Null pool entry.");
             if (e.Weight <= 0)
-                return (false, new { ok = false, error = $"Every pool entry requires weight > 0 (got {e.Weight} for DF {e.ItemDf})." });
+                return Fail($"Every pool entry requires weight > 0 (got {e.Weight} for DF {e.ItemDf}).");
             if (!Enum.TryParse<AoGachaEntryKind>(e.EntryKind ?? "Item", ignoreCase: true, out var entryKind))
-                return (false, new { ok = false, error = $"Invalid entryKind '{e.EntryKind}'. Allowed: Item, Chara." });
+                return Fail($"Invalid entryKind '{e.EntryKind}'. Allowed: Item, Chara.");
 
             if (entryKind == AoGachaEntryKind.Chara)
             {
                 if (!charasByDf.TryGetValue(e.ItemDf, out var cm) || !cm.IsGachaRecruitable)
-                    return (false, new { ok = false, error = $"Character DF {e.ItemDf} is not Gacha-recruitable (DF=1,2,8,9 and NPCs are blocked)." });
+                    return Fail($"Character DF {e.ItemDf} is not Gacha-recruitable (DF=1,2,8,9 and NPCs are blocked).");
                 if (e.Grade is < 2 or > 5)
-                    return (false, new { ok = false, error = $"Character grade must be in 2..5 (got {e.Grade} for DF {e.ItemDf})." });
+                    return Fail($"Character grade must be in 2..5 (got {e.Grade} for DF {e.ItemDf}).");
                 if (e.Lv is < 1 or > 100)
-                    return (false, new { ok = false, error = $"Character lv must be in 1..100 (got {e.Lv} for DF {e.ItemDf})." });
+                    return Fail($"Character lv must be in 1..100 (got {e.Lv} for DF {e.ItemDf}).");
                 normalized.Add(new GachaPoolRow(req.GachaDf, e.ItemDf, e.Weight, 0, 0, e.Grade, e.Lv, 0, e.IsPickup, entryKind));
             }
             else
             {
                 if (e.Grade is < 1 or > 5)
-                    return (false, new { ok = false, error = $"grade must be in 1..5 (got {e.Grade})." });
+                    return Fail($"grade must be in 1..5 (got {e.Grade}).");
                 if (e.Lv < 1)
-                    return (false, new { ok = false, error = $"lv must be >= 1 (got {e.Lv})." });
+                    return Fail($"lv must be >= 1 (got {e.Lv}).");
                 if (!itemsByDf.TryGetValue(e.ItemDf, out var im))
-                    return (false, new { ok = false, error = $"Invalid item DF {e.ItemDf}." });
+                    return Fail($"Invalid item DF {e.ItemDf}.");
                 if (!PlayerStateStore.IsEquipCategory(im.Categ))
-                    return (false, new { ok = false, error = $"GachaPool Item entries must be equipment (CATEG 20..49); DF {e.ItemDf} has CATEG={im.Categ}." });
+                    return Fail($"GachaPool Item entries must be equipment (CATEG 20..49); DF {e.ItemDf} has CATEG={im.Categ}.");
                 var qty = e.Qty <= 0 ? 50 : e.Qty;
                 if (qty < 1 || qty > maxQtyLimit)
-                    return (false, new { ok = false, error = $"Item qty must be in 1..{maxQtyLimit} (got {qty})." });
+                    return Fail($"Item qty must be in 1..{maxQtyLimit} (got {qty}).");
                 if (e.TraitId != 0 && !_master.IsValidTraitForItem(e.TraitId, im.Categ, im.Df))
-                    return (false, new { ok = false, error = $"Invalid or incompatible traitId {e.TraitId} for equipment DF {im.Df}." });
+                    return Fail($"Invalid or incompatible traitId {e.TraitId} for equipment DF {im.Df}.");
                 var resolvedQtExp = e.QtExp > 0 ? e.QtExp : EnhanceService.ComputeQualityExp(qty, _store.Config);
                 normalized.Add(new GachaPoolRow(req.GachaDf, e.ItemDf, e.Weight, qty, resolvedQtExp, e.Grade, e.Lv, e.TraitId, e.IsPickup, entryKind));
             }
@@ -2041,7 +1992,7 @@ public sealed class GmToolService
         }
 
         if (totalWeight <= 0)
-            return (false, new { ok = false, error = "Total pool weight must be > 0." });
+            return Fail("Total pool weight must be > 0.");
 
         var res = _backups.WriteTableAtomic("GachaPool", lines =>
         {
@@ -2085,44 +2036,44 @@ public sealed class GmToolService
         });
 
         if (!res.Ok)
-            return (false, new { ok = false, error = res.Error ?? "Failed saving GachaPool.csv." });
+            return Fail(res.Error ?? "Failed saving GachaPool.csv.");
 
-        return (true, new
+        return (true, new GmSimpleActionResponse
         {
-            ok = true,
-            gachaDf = req.GachaDf,
-            entryCount = normalized.Count,
-            totalWeight,
-            backupFile = res.BackupFiles.FirstOrDefault(),
-            reloadCount = res.ReloadCount
+            Ok = true,
+            GachaDf = req.GachaDf,
+            EntryCount = normalized.Count,
+            TotalWeight = totalWeight,
+            BackupFile = res.BackupFiles.FirstOrDefault(),
+            ReloadCount = res.ReloadCount
         });
     }
 
-    public object GetBackups(string? table = null) => new
+    public GmBackupsResponse GetBackups(string? table = null) => new()
     {
-        ok = true,
-        backupDir = "config/backups",
-        backups = _backups.ListBackups(table).Select(b => new
+        Ok = true,
+        BackupDir = "config/backups",
+        Backups = _backups.ListBackups(table).Select(b => new GmBackupEntry
         {
-            fileName = b.FileName,
-            tableName = b.TableName,
-            createdUtc = b.CreatedUtc,
-            sizeBytes = b.SizeBytes
+            FileName = b.FileName,
+            TableName = b.TableName,
+            CreatedUtc = b.CreatedUtc,
+            SizeBytes = b.SizeBytes
         }).ToList()
     };
 
-    public (bool Ok, object Body) RestoreBackup(GmBackupRestoreRequest? req)
+    public (bool Ok, GmBackupRestoreResponse Body) RestoreBackup(GmBackupRestoreRequest? req)
     {
         var (ok, tableName, preRestoreBackup, reloadCount, error) = _backups.RestoreBackup(req?.FileName);
         if (!ok)
-            return (false, new { ok = false, error = error ?? "Restore failed." });
-        return (true, new
+            return (false, new GmBackupRestoreResponse { Ok = false, Error = error ?? "Restore failed." });
+        return (true, new GmBackupRestoreResponse
         {
-            ok = true,
-            tableName,
-            restoredFrom = req!.FileName!.Trim(),
-            preRestoreBackup,
-            reloadCount
+            Ok = true,
+            TableName = tableName,
+            RestoredFrom = req!.FileName!.Trim(),
+            PreRestoreBackup = preRestoreBackup,
+            ReloadCount = reloadCount
         });
     }
 }

@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "items": {
+    "20050001": {
+      "sourceDf": 20050018,
+      "mode": "force",
+      "applyToBundles": true,
+      "includeSmall": true,
+      "reason": "Common Rod: dummy dark sword in EN OBB / missing in JP -> blue-crystal staff 20050018"
+    },
+    "10330074": {
+      "sourceDf": 10330062,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "聖氷の輝石 missing in all OG sources -> sibling クリスマスの輝石"
+    },
+    "10330075": {
+      "sourceDf": 10330063,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "聖氷の神秘石 missing in all OG sources -> sibling クリスマスの神秘石"
+    },
+    "10330076": {
+      "sourceDf": 10330064,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "聖氷の宝石 missing in all OG sources -> sibling クリスマスの宝石"
+    },
+    "10330077": {
+      "sourceDf": 10330065,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "聖氷の晶石 missing in all OG sources -> sibling クリスマスの晶石"
+    },
+    "10920020": {
+      "sourceDf": 10920017,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "聖氷の雫 missing in all OG sources -> sibling クリスマスの氷雫"
+    },
+    "20010036": {
+      "sourceDf": 20010032,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の剣 missing in all OG sources -> base 妖精郷の剣"
+    },
+    "20030035": {
+      "sourceDf": 20030030,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の槍 missing in all OG sources -> base 妖精郷の槍"
+    },
+    "20040036": {
+      "sourceDf": 20040032,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の弓 missing in all OG sources -> base 妖精郷の弓"
+    },
+    "20050041": {
+      "sourceDf": 20050037,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の杖 missing in all OG sources -> base 妖精郷の杖"
+    },
+    "20090035": {
+      "sourceDf": 20090031,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷のメイス missing in all OG sources -> base 妖精郷のメイス"
+    },
+    "30010086": {
+      "sourceDf": 30010082,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の帽子 missing in all OG sources -> base 妖精郷の帽子"
+    },
+    "30020097": {
+      "sourceDf": 30020089,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の衣♂ missing in all OG sources -> base 妖精郷の衣♂"
+    },
+    "30020098": {
+      "sourceDf": 30020090,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の衣♀ missing in all OG sources -> base 妖精郷の衣♀"
+    },
+    "40020075": {
+      "sourceDf": 40020074,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の羽 missing in all OG sources -> base 妖精郷の羽"
+    },
+    "40030037": {
+      "sourceDf": 40030035,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "すばやさの指輪 missing in all OG sources -> neighbor 守護の指輪"
+    },
+    "40030074": {
+      "sourceDf": 40030064,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真オルビュースの指輪 missing in all OG sources -> base オルビュースの指輪"
+    },
+    "40030075": {
+      "sourceDf": 40030065,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真リブルムの指輪 missing in all OG sources -> base リブルムの指輪"
+    },
+    "40030076": {
+      "sourceDf": 40030066,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真アーテリアの指輪 missing in all OG sources -> base アーテリアの指輪"
+    },
+    "40030078": {
+      "sourceDf": 40030068,
+      "mode": "fallback",
+      "applyToBundles": false,
+      "includeSmall": false,
+      "reason": "真妖精郷の指輪 missing in all OG sources -> base 妖精郷の指輪"
+    }
+  }
+}

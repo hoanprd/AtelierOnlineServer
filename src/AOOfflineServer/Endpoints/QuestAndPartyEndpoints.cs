@@ -245,6 +245,7 @@ public static class QuestAndPartyEndpoints
             var account = ctx.ResolveAccount(sesBytes);
             var (_, scnt) = db.BumpSession(account.Id);
             var (qst, inv, invAdd, wth, pty, alc) = stateSvc.CompleteExtraQuest(account, parsed?.QUEST_DF ?? 0, parsed?.KEY_CHARA_NUM ?? 0);
+            var (dms, pnt, reg, gt) = stateSvc.GetCommonSyncState(account);
             ctx.Log($"    [RESP] ExtraQuestFinish (QUEST_DF={parsed?.QUEST_DF}, KEY_CHARA_NUM={parsed?.KEY_CHARA_NUM})");
             return AoEndpointContext.MsgPackResult(new ResponseDataCommon
             {
@@ -254,6 +255,10 @@ public static class QuestAndPartyEndpoints
                 USER = AoEndpointContext.ToUserInfo(account),
                 QST = qst,
                 WTH = wth,
+                GT = gt,
+                REG = reg,
+                PNT = pnt,
+                DMS = dms,
                 PTY = pty,
                 ALC = alc,
                 INV = inv,

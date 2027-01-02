@@ -63,6 +63,7 @@ internal static partial class Program
             ("22", RunGmToolStudioAuditSuiteAsync),
             ("23", RunDegreeTitleRewardsAuditSuiteAsync),
             ("24", RunDungeonQuestAreaFloorGateAuditSuiteAsync),
+            ("25", RunGlobalInvariantAuditSuiteAsync),
         };
 
         var sw = Stopwatch.StartNew();
@@ -72,12 +73,20 @@ internal static partial class Program
             Console.WriteLine($"  Filter: --suite {suiteFilter}");
         Console.WriteLine("============================================================");
 
+        var normalizedFilter = suiteFilter;
+        if (!string.IsNullOrEmpty(normalizedFilter)
+            && normalizedFilter.StartsWith("Suite", StringComparison.OrdinalIgnoreCase)
+            && normalizedFilter.Length > 5)
+        {
+            normalizedFilter = normalizedFilter[5..];
+        }
+
         var ran = 0;
         foreach (var (tag, run) in suites)
         {
-            if (!string.IsNullOrEmpty(suiteFilter)
-                && !tag.Equals(suiteFilter, StringComparison.OrdinalIgnoreCase)
-                && !tag.StartsWith(suiteFilter, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(normalizedFilter)
+                && !tag.Equals(normalizedFilter, StringComparison.OrdinalIgnoreCase)
+                && !tag.StartsWith(normalizedFilter, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
