@@ -58,10 +58,11 @@ Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_b
    ```powershell
    python scripts\ao_e2e.py audit
    ```
-7. **Mandatory Clean Teardown** (always restore active DB unless intentionally keeping test state):
+7. **Mandatory Clean Teardown** (always restore active DB unless intentionally keeping test state, and force-stop the game app **before** killing the server or removing `adb reverse` — **including ad-hoc/inline Python scripts**):
    ```powershell
    python scripts\ao_e2e.py stop --restore-db
    ```
+   - For any custom/inline script that does not call `ao_e2e.py stop`, wrap cleanup in `finally:` to run `adb -s <AdbSerial> shell am force-stop <PackageName>` **first**, verify `pidof <PackageName>` is empty, and only then shut down `AOOfflineServer.exe` and remove `adb reverse` (prevents leaving `"サーバに接続できませんでした"` hanging on MuMu).
 
 ## 3. Cross-Feature Live Smoke Matrix (Mandatory)
 - Never test only the single primary screen/button in isolation! Every Tier-2 live verification run MUST also smoke-check the directly coupled / adjacent flows on the isolated DB copy:
@@ -78,6 +79,7 @@ Built-in scenarios: `smoke_login`, `equipment_check`, `newgame_splash`, `albus_b
 - **Boundary, Wrap & Round-Trip Checks:** For cyclic/editor/config flows, explicitly test `0/1/Max`, wrap-around (`Day 7→1`), post-clear/cross-area, `GET → POST save → reload`, and legacy save clamping (`ID=1619` `QTY=120`).
 - **DPI-Aware UI Capture & Self-Swap Polling:** Capture Launcher/GMTool UI with built-in flags (`--capture-ui <dir>`, `--capture-gm-ui <dir>`) rather than non-DPI-aware external `PrintWindow` (crops ~20% right edge at `125%` DPI). Never use `Start-Process -Wait` across a self-replacing patch relaunch — use `-PassThru` and poll by executable path.
 - **Tunnel Stability & Overlay Hygiene:** Re-check `adb reverse --list` between long MuMu test stages, and dismiss startup overlays (`WebView: news/` `[X] (932, 26)`) before capturing clean Academy Relaunch #2 screenshots.
+- **Mandatory Emulator App Force-Stop on Exit (No Hanging Popups):** Always run `adb -s <AdbSerial> shell am force-stop <PackageName>` inside a `finally:` block **before** shutting down `AOOfflineServer.exe` or removing `adb reverse` — even for ad-hoc/inline Python scripts that skip `ao_e2e.py stop --restore-db` — and verify `adb -s <AdbSerial> shell pidof <PackageName>` returns empty before reporting test completion (prevents leaving `"サーバに接続できませんでした"` disconnect dialogs hanging on MuMu).
 - **Single-process `run` for automated flows:** Always put multi-step live verification inside `ao_e2e.py run <scenario>` (`NotificationTimeoutSeconds=180`) rather than calling `start` in one shell command and tapping in later commands — Windows `run_command` terminates non-daemon child processes spawned by finished commands.
 - **Post-Ch.1 Guide (`First_UnlockChapter`):** The `02_post_ch1_albus` checkpoint triggers Peppermint's unlock-condition tutorial, which closes its 2-page LESSON popup (`次へ>` `(745, 324)` -> `閉じる` `(905, 508)`) by sending `com/tuto/Finish` with `finishedDF=45` (not `46`).
 - **Always inspect proof PNGs visually** via `read_file` alongside `audit` — `EXIT=0` alone does not verify UI state if an ADB tap landed slightly off-timing.
