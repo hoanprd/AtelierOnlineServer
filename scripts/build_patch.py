@@ -63,6 +63,66 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest().lower()
 
 
+def normalize_text_lf(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n")
+
+
+def normalize_text_crlf(data: bytes) -> bytes:
+    return normalize_text_lf(data).replace(b"\n", b"\r\n")
+
+
+def should_normalize_csv_crlf(rel: str) -> bool:
+    low = rel.replace("\\", "/").lstrip("/").lower()
+    return low.endswith(".csv") and (low.startswith("config/table/") or low.startswith("config/master_override/"))
+
+
+def detect_dirty_tracked_files(repo_root: Path) -> set[str]:
+    proc = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode != 0:
+        return set()
+    dirty: set[str] = set()
+    for line in proc.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        raw_path = line[3:].strip()
+        if " -> " in raw_path:
+            raw_path = raw_path.split(" -> ", 1)[1].strip()
+        if len(raw_path) >= 2 and raw_path.startswith('"') and raw_path.endswith('"'):
+            raw_path = raw_path[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        norm = raw_path.replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.lstrip("/")
+        if norm:
+            dirty.add(norm)
+    return dirty
+
+
+def export_git_head_file(repo_root: Path, rel: str, dest: Path) -> None:
+    proc = subprocess.run(
+        ["git", "show", f"HEAD:{rel}"],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"Failed to read HEAD:{rel} via git show: {err}")
+    data = proc.stdout
+    if should_normalize_csv_crlf(rel):
+        data = normalize_text_crlf(data)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+
+
 def is_blacklisted(rel: str) -> bool:
     low = rel.replace("\\", "/").lstrip("/").lower()
     if low.endswith(".db") or low.endswith(".db-wal") or low.endswith(".db-shm") or low.endswith(".pdb"):
@@ -200,11 +260,15 @@ def main() -> None:
     ap.add_argument("--extra-delete", action="append", default=[], help="Explicit deleteFiles entry")
     ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--baseline-feed-only", action="store_true", help="Emit initial v1.0.0 latest.json without patch zip")
+    ap.add_argument("--from-git-head", action="store_true", help="Substitute dirty tracked candidate files with clean HEAD blobs (CSV normalized to CRLF)")
+    ap.add_argument("--allow-dirty", action="store_true", help="Allow packaging dirty tracked working-tree files directly (with warning)")
     ap.add_argument("--publish", action="store_true", help="Create GitHub Release via gh CLI after building")
     args = ap.parse_args()
 
     if args.include_launcher and args.skip_launcher:
         raise ValueError("Cannot pass both --include-launcher and --skip-launcher.")
+    if args.from_git_head and args.allow_dirty:
+        raise ValueError("Cannot pass both --from-git-head and --allow-dirty.")
 
     ver = args.version.lstrip("vV").strip()
     out_dir = (args.out_dir or (REPO_ROOT / "dist" / "patches" / f"v{ver}")).resolve()
@@ -241,6 +305,15 @@ def main() -> None:
     min_base = args.min_base_version or base_version
     base_files: dict[str, dict[str, object]] = baseline_doc["files"]
     paths = load_local_paths()
+
+    dirty_all = detect_dirty_tracked_files(REPO_ROOT)
+    dirty_src = sorted(r for r in dirty_all if r.startswith("src/")) if not args.no_build else []
+    if dirty_src and not args.allow_dirty:
+        print("[DIRTY TREE BLOCKED] Refusing dotnet publish while src/ has dirty tracked file(s):")
+        for r in dirty_src:
+            print(f"  - {r}")
+        print("Commit/stash src/ changes first, or pass --allow-dirty explicitly if intentional.", file=sys.stderr)
+        raise SystemExit(2)
 
     with tempfile.TemporaryDirectory(prefix="ao_patch_build_") as tmp_str:
         tmp_dir = Path(tmp_str)
@@ -302,6 +375,7 @@ def main() -> None:
             candidates["README_HUONG_DAN.txt"] = rel_readme
 
         # Extra test/manual file overrides
+        explicit_extra_rels: set[str] = set()
         for spec in args.extra_file:
             if "=" not in spec:
                 raise ValueError(f"Invalid --extra-file spec (expected rel=local): {spec}")
@@ -313,6 +387,7 @@ def main() -> None:
             if not local_p.is_file():
                 raise FileNotFoundError(f"--extra-file source not found: {local_p}")
             candidates[rel_norm] = local_p
+            explicit_extra_rels.add(rel_norm)
 
         # Optional Launcher executable (2A: only include if SHA-256 differs from baseline unless forced)
         includes_launcher = False
@@ -324,6 +399,25 @@ def main() -> None:
                 includes_launcher = True
             else:
                 print("[DIFF] AOOfflineServer.Launcher.exe unchanged — excluded (2A).")
+
+        # Guard against accidentally packaging dirty tracked working-tree files
+        dirty_candidates = sorted(r for r in dirty_all if r in candidates and r not in explicit_extra_rels)
+        if dirty_candidates:
+            if args.from_git_head:
+                head_stage_root = tmp_dir / "_git_head"
+                for rel in dirty_candidates:
+                    clean_path = head_stage_root / rel
+                    export_git_head_file(REPO_ROOT, rel, clean_path)
+                    candidates[rel] = clean_path
+                print(f"[GIT-HEAD] Replaced dirty working-tree file(s) with clean HEAD: {', '.join(dirty_candidates)}")
+            elif args.allow_dirty:
+                print(f"[WARN] Packaging dirty working-tree file(s) (--allow-dirty): {', '.join(dirty_candidates)}")
+            else:
+                print("[DIRTY TREE BLOCKED] Refusing to package dirty tracked file(s):")
+                for rel in dirty_candidates:
+                    print(f"  - {rel}")
+                print("Pass --from-git-head to use clean HEAD blobs, or --allow-dirty to package working tree.", file=sys.stderr)
+                raise SystemExit(2)
 
         # Compute cumulative delta against baseline
         changed: list[tuple[str, Path, str, int]] = []

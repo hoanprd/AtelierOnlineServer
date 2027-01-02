@@ -27,7 +27,7 @@ In **PRD Online Game Studio**, this skill is primarily executed by **`Game Desig
    - AssetRipper scripts/prefabs: `E:\PostGitHub\LastestAtelierOnlineDataJP\AssetRipperExportFinal\ExportedProject\Assets\`
    - **EN OBB Archive (Read-Only):** `E:\PostGitHub\LastestAtelierOnlineDataJP\com.boltrend.atelieren-1.0.0.6` (`Unity 2017.4.30f1`, `33,427` files) — check here for missing JP PC Cache `Scene/MapArea/*`, `Game/TownMap/*`, `Dungeon/*`, `Game/Gimmick/*`, `Effect/Particle/*`, `Banner/*`, `Sound/Vo/ADV/*` (JP voices), or EN `Master/*.dat` cross-reference (`adventbattle`, `shop`, `hardmodeinfo`) before assuming an asset is unavailable. Never replace JP `Master/` or `ADV/` with EN!
    - Historical rebuilds & transcripts (`E:\PostGitHub\AO` and chat `b548421c...` / `77fc9913...` artifacts/logs)
-   - User OG EN proof videos (`C:\Users\DELL\Videos\AtelierOnlineVideoDocument\`)
+   - User OG EN proof videos (`<LocalVideoReferenceDir>\AtelierOnlineVideoDocument\`, e.g., `%USERPROFILE%\Videos\AtelierOnlineVideoDocument\`)
 
 ## Pre-Implementation Spec Contract (Required Output)
 
@@ -53,6 +53,10 @@ Before writing server or bundle code, produce this concrete contract from verifi
      - **Server-Only / Missing OG Data:** Explicitly flag `[THIẾU DATA OG / SERVER-ONLY]` whenever the 5+3 sources do NOT contain authoritative values (e.g. per-spot field enemy levels, server RNG rates, unshipped backend formulas). NEVER fabricate approximations disguised as OG; present concrete CSV-configurable options for user sign-off.
 7. **OG Client Quirk Check (Before Patching):**
    - When investigating a visual/UI/rule anomaly, verify in `exportAOJP.c` / `master/*.json` whether it is original JP APK behavior (e.g. `#3EFFCF` Ether lerp color, `136/136` unisex hats, `未開放` quest ribbon before list rebuild). Report binary proof and let the user choose whether to preserve OG or patch.
+8. **State-Machine, Boundary, Omit-vs-Flag & Cross-Field Invariant Checks (Learned `v1.0.1–v1.0.5`):**
+   - **Full State-Machine & Cycle-Boundary Audit:** Never analyze only the reported symptom; inspect the entire lifecycle (`Idle → Running → Completed → Repeat`, `First / Mid / Last / Wrap (N→1) / Post-Clear / Cross-Area`, e.g., Treasure Hunt 4 waves, Day-7 LoginBonus sheet wrap `sheetId + 1`).
+   - **Client Omit-vs-Flag Audit:** Verify whether the client actually checks status flags like `STA=1` / `KILL=1` or unconditionally reads/spawns every entry present in `GIM` / `SpawnList` (e.g., `GetGimmickSpot_Pos` ignores `STA=1` on `PartsProcedural` dungeons → omit inactive `QuestArea`).
+   - **Cross-Field Invariant Audit:** For editors/GM tools/rewards, verify coupled field caps (`QTY ↔ QTYLM ↔ LVCAP ↔ LVBRK`, equip-only pools, `RCK` capacity guards, `int32` overflow, exact Client↔Server JSON DTO names/types).
 
 
 ## Cross-System Regression Impact Audit (Mandatory)

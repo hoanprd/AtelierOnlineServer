@@ -1,0 +1,7 @@
+* text=auto
+config/table/*.csv text eol=crlf
+config/master_override/*.csv text eol=crlf
+localization/Localization.csv text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.sh text eol=lf

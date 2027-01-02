@@ -350,6 +350,7 @@ def main() -> None:
                 str(REPO_ROOT / "scripts" / "build_patch.py"),
                 "--version", "1.0.1",
                 "--no-build",
+                "--from-git-head",
                 "--server-dir", str(RELEASE_DIR / "server"),
                 "--skip-launcher",
                 "--extra-file", f"server/_cli_probe.txt={cli_probe_src}",
@@ -364,13 +365,75 @@ def main() -> None:
             assert zip_mb < 10.0, f"Expected unchanged .NET 9 runtime DLLs to be skipped (<10 MB Discord limit), got {zip_mb:.2f} MB"
             with zipfile.ZipFile(cli_zip, "r") as zf:
                 names = set(zf.namelist())
+                gb_rel = "config/table/GachaBanner.csv"
+                gb_dirty = bool(
+                    subprocess.run(
+                        ["git", "status", "--porcelain", "--untracked-files=no", gb_rel],
+                        cwd=str(REPO_ROOT),
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        check=False,
+                    ).stdout.strip()
+                )
+                if gb_rel in names and gb_dirty:
+                    import hashlib
+                    zip_gb_sha = hashlib.sha256(zf.read(gb_rel)).hexdigest().lower()
+                    wt_gb_sha = sha256_file(REPO_ROOT / gb_rel)
+                    head_raw = subprocess.run(
+                        ["git", "show", f"HEAD:{gb_rel}"],
+                        cwd=str(REPO_ROOT),
+                        capture_output=True,
+                        check=True,
+                    ).stdout
+                    head_crlf_sha = hashlib.sha256(head_raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")).hexdigest().lower()
+                    assert zip_gb_sha != wt_gb_sha, "Case 5 leaked dirty GachaBanner.csv into patch zip!"
+                    assert zip_gb_sha == head_crlf_sha, f"Case 5 GachaBanner.csv SHA mismatch vs HEAD CRLF ({zip_gb_sha} != {head_crlf_sha})"
             assert "server/_cli_probe.txt" in names, "Extra probe file missing from CLI patch zip"
             assert "server/appsettings.json" not in names, "server/appsettings.json leaked into CLI patch zip!"
             assert "server/System.Private.CoreLib.dll" not in names, "Unchanged .NET 9 runtime DLL leaked into CLI patch zip!"
             rc5, res5 = run_launcher_headless(launcher_exe, ["--apply-patch-headless", str(cli_zip)])
             assert rc5 == 0 and res5.get("Ok") is True, f"Case 5 apply failed: rc={rc5}, res={res5}"
             assert (SANDBOX_DIR / "server" / "_cli_probe.txt").read_bytes() == b"cli-diff-probe-ok"
-            print(f"  [PASS] Case 5 OK (build_patch.py delta={zip_mb:.3f} MB, 0 runtime DLLs, 0 appsettings leak, applied cleanly).")
+            print(f"  [PASS] Case 5 OK (build_patch.py --from-git-head delta={zip_mb:.3f} MB, 0 runtime DLLs, 0 appsettings/dirty leak, applied cleanly).")
+
+            # ---- CASE 5B: Dirty working-tree guard blocks default build_patch.py ----
+            print("[CASE 5B] build_patch.py dirty working-tree block guard...")
+            dirty_cand = subprocess.run(
+                ["git", "status", "--porcelain", "--untracked-files=no", "config/", "localization/"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if dirty_cand.returncode == 0 and dirty_cand.stdout.strip():
+                proc_blk = subprocess.run(
+                    [
+                        sys.executable,
+                        str(REPO_ROOT / "scripts" / "build_patch.py"),
+                        "--version", "1.0.1",
+                        "--no-build",
+                        "--skip-launcher",
+                        "--server-dir", str(RELEASE_DIR / "server"),
+                        "--out-dir", str(tmp_dir / "cli_patch_blocked"),
+                    ],
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
+                combined_out = (proc_blk.stdout or "") + (proc_blk.stderr or "")
+                assert proc_blk.returncode != 0 and "DIRTY TREE BLOCKED" in combined_out, (
+                    f"Case 5B failed: rc={proc_blk.returncode}, out={combined_out[:400]}"
+                )
+                print("  [PASS] Case 5B OK (dirty working tree blocked without --from-git-head/--allow-dirty).")
+            else:
+                print("  [SKIP] Case 5B (no dirty tracked files under config/ or localization/).")
 
             # ---- CASE 2: Offline Discord .zip (v1.0.1 -> v1.0.2, WITH real rebuilt Launcher.exe self-swap + APK notice) ----
             print("[CASE 2] Offline .zip v1.0.1 -> v1.0.2 (real PE Launcher self-swap + APK v1.1.0 notice)...")

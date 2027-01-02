@@ -44,7 +44,8 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"town\s*map|village|làng|lang|hầm ngục|ham nguc|thế giới gương|the gioi guong|"
             r"鏡界|hard\s*mode|login\s*bonus|fairy\s*pick|restore|hoàn nguyên|hoan nguyen|"
             r"advent|giáng lâm|giang lam|ranking|revive|hồi sinh|hoi sinh|profile|hồ sơ|"
-            r"localization|dịch|dich|apk|relaunch|gdd|game\s*design|thiết\s*kế\s*hệ\s*thống|thiet\s*ke\s*he\s*thong)",
+            r"localization|dịch|dich|apk|relaunch|gdd|game\s*design|thiết\s*kế\s*hệ\s*thống|thiet\s*ke\s*he\s*thong|"
+            r"gm\s*tool|gmtool|gm\s*console|degree|danh\s*hiệu|title\s*reward|login\s*bonus|điểm\s*danh|出席簿|mirror_clone)",
             re.IGNORECASE,
         ),
     ),
@@ -60,7 +61,8 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"roadmap|lộ trình|lo trinh|giai đoạn|giai doan|\bgđ\s*[1-5]|shop|gacha|login\s*bonus|"
             r"fairy\s*pick|restore|village|townmap|dungeon|鏡界|hard\s*mode|advent|ranking|revive|profile|"
             r"launcher|winforms|localization|dịch|dich|release|build_patch|update|apk|adb|"
-            r"job\s*object|shutdown|clean-machine)",
+            r"job\s*object|shutdown|clean-machine|gm\s*tool|gmtool|gm\s*console|degree|danh\s*hiệu|title\s*reward|"
+            r"login\s*bonus|điểm\s*danh|出席簿|patch|v1\.\d|gm_icons)",
             re.IGNORECASE,
         ),
     ),
@@ -71,7 +73,7 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
             r"(bundle|custombundles|assetbundle|unitypy|build_tutorial_bundles|fx_aura|"
             r"00_field_title|splash|aura|vfx|particle|effect|shader|sprite|texture|adv|"
             r"spawnlist|maparea|voice|bgm|audio|icon|prefab|animation|"
-            r"en\s*obb|boltrend|town\s*map|townmap|dungeon|field_title|banner|gimmick)",
+            r"en\s*obb|boltrend|town\s*map|townmap|dungeon|field_title|banner|gimmick|gm_icons|mirror_clone)",
             re.IGNORECASE,
         ),
     ),
@@ -81,7 +83,7 @@ SKILL_ROUTES: list[tuple[str, str, re.Pattern[str]]] = [
         re.compile(
             r"(mumu|gia lap|giả lập|emulator|frida|adb|logcat|e2e|ao_e2e|checkpoint|"
             r"screencap|screenshot|live\s*test|kiem thu|kiểm thử|test\s*thuc te|test\s*thực tế|"
-            r"nghiệm thu|nghiem thu|video|cap\s*anh|relaunch|clean-machine|launcher)",
+            r"nghiệm thu|nghiem thu|video|cap\s*anh|relaunch|clean-machine|launcher|patch|v1\.\d|gate\s*#?4)",
             re.IGNORECASE,
         ),
     ),
@@ -105,20 +107,32 @@ ROADMAP_PATH = str(Path(__file__).resolve().parent.parent.parent / "docs" / "fea
 HANDOFF_PATH = str(Path(__file__).resolve().parent.parent.parent / "HANDOFF.md")
 
 
+PROTECTED_FILE_TOKENS = (
+    "base_snapshot_v1.0.0.json.gz",
+    "ao_jp_v3.15.3_offline.apk",
+    "ao_en_v3.15.3_offline.apk",
+)
+
+GIT_MAIN_MUTATE_RE = re.compile(
+    r"\bgit\b.*\b(?:push|merge)\b.*\b(?:origin[/\s]+)?main\b",
+    re.IGNORECASE,
+)
+
+SAFE_DB_CONTEXT_RE = re.compile(
+    r"(ao_e2e\.py|%temp%|\\temp\\|/temp/|tests[/\\]e2e_run|backups?[/\\]|\.bak\b|pre_e2e|clone|copy)",
+    re.IGNORECASE,
+)
+
+
 def handle_session_start() -> dict:
     msg = (
-        "[PRD Online Game Studio Auto-Activate] Operating in AOPrivateServer with global plugin "
-        "PRD Online Game Studio v2.0.0 "
-        "(~/.gemini/config/plugins/prd-online-game-studio/skills/prd-online-studio/SKILL.md, /prd-online-studio). "
+        "[PRD Online Game Studio v2.2.1 Auto-Activate] Operating in AOPrivateServer with global plugin "
+        "PRD Online Game Studio v2.2.1 (/prd-online-studio). "
         "Main Agent = PM; reuse ONLY the 7 fixed prd-online-* agents via send_message "
-        "(bridge: PM -> prd-online-gd [GDD/AC-xx in docs/gdd/*.md only] -> Dev/Art/Tech-Art -> prd-online-tester -> prd-online-qa; "
-        "prd-online-gd & prd-online-qa = Gemini Neon matching chat effort; "
-        "prd-online-dev-server, prd-online-dev-client [incl. client/Launcher UI display, GDI+ & audio per TA-2], "
-        "prd-online-artist [static UI art assets only], prd-online-tech-artist [FX/VFX/shaders/tech-art], "
-        "prd-online-tester = Gemini Helium matching chat effort; "
-        "prd-online-tester & prd-online-qa are read-only; QA cross-audits GDD <-> Diff <-> Evidence). "
-        "Test every feasible real-world flow to completion. "
-        f"Sync {HANDOFF_PATH} before starting work."
+        "(GD & QA = Gemini Neon matching chat effort; 5 execution roles = Gemini Helium matching chat effort; "
+        "wake artist for static UI art/icons/banners & tech-artist for FX/shaders/mirror_clone/render NREs). "
+        "Sync studio_board in parallel on ALL Scale S/M/L tasks (passing project_root). "
+        f"Pre-flight: read {HANDOFF_PATH} and docs/p2_debt_register.md before starting work."
     )
     return {
         "injectSteps": [
@@ -190,6 +204,32 @@ def handle_pre_tool(payload: dict) -> dict:
             "reason": (
                 "Blocked by AO workspace policy: "
                 "com.boltrend.atelieren-1.0.0.6 (33,427 EN OBB archive files) is strictly READ-ONLY."
+            ),
+        }
+    if DESTRUCTIVE_RE.search(cmd):
+        for tok in PROTECTED_FILE_TOKENS:
+            if tok in low:
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"Blocked by AO workspace policy: protected release artifact '{tok}' "
+                        "cannot be deleted or overwritten by destructive shell commands."
+                    ),
+                }
+        if "ao_private.db" in low and not SAFE_DB_CONTEXT_RE.search(cmd):
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Blocked by AO workspace policy: direct destructive command against active "
+                    "ao_private.db is forbidden. Use isolated %TEMP% / tests/e2e_run copies or ao_e2e.py."
+                ),
+            }
+    if GIT_MAIN_MUTATE_RE.search(cmd):
+        return {
+            "decision": "ask",
+            "reason": (
+                "AO workspace policy: commits go to origin/Develop only unless the user explicitly "
+                "asked to push/merge 'main'. Please confirm."
             ),
         }
     return {"decision": "allow"}

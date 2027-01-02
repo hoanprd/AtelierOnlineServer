@@ -29,6 +29,7 @@ Settings read automatically from `launcher_settings.json` in the workspace root 
   - `AlterExecuteWindow`: `[? 特性継承]` (`PickTrait`) `(230, 360)`, `[調合する]` on cauldron **`(480, 325)`** (cauldron center is `(480, 270)`; `y=378` hits stars below the button).
   - `PickTrait` chooser: `アイテム／材料` `(650, 350)`; item rows `y ≈ 140, 215, 290, 365` (`x ≈ 280` left / `650` right); green `[決定]` `(795, 512)`, `[戻る]` `(180, 512)`.
 - **Battle Result Pitfall:** Avoid tapping blindly near bottom-right `(905, 505)` when polling for battle completion — it clicks through `OK` before you can capture rewards. Use `ao_e2e.py battle-auto` which stops immediately upon `[RESP] BattleFinish`!
+- **Dungeon `20001` (`リブルム`) WayPoint:** `5F` button `(800, 210)` -> confirm `はい` `(595, 398)`.
 
 ## Windows ADB / Frida Persistence Pitfalls
 0. **`adb` is NOT on default shell PATH:** Always call MuMu's `adb.exe` via `ao_e2e.load_settings()["AdbExePath"]` (`Program Files\Netease\MuMuPlayer\nx_main\adb.exe`), and ensure `frida-server` is running before `cmd_start` (`ao_e2e.py start` now runs `su -c 'pidof frida-server || nohup /data/local/tmp/frida-server -D >/dev/null 2>&1 &'`).
