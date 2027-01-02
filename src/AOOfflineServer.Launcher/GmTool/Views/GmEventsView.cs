@@ -40,6 +40,8 @@ public sealed class GmEventsView : UserControl
     private List<GmAdventSeasonEntry> _adventSeasons = [];
     private List<string> _bannerFiles = [];
     private int _selectedEventId;
+    private string? _unboundBannerFile;
+    private bool _bindingEvent;
 
     private int S(int px) => _scalePx(px);
 
@@ -153,7 +155,15 @@ public sealed class GmEventsView : UserControl
         _chkGateBanner = new AtelierCheckBox { Text = "Gate/Map Banner", Size = new Size(S(142), S(28)), ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo };
         bnrFlags.Controls.AddRange([_chkHomeBanner, _chkGateBanner]);
         _cmbBannerFile = new AtelierDropdown { Dock = DockStyle.Fill, ScalePx = _scalePx, BackColor = AtelierPalette.CardIndigo, Margin = new Padding(0, S(2), 0, S(4)) };
-        _cmbBannerFile.SelectedIndexChanged += async (_, _) => await UpdateBannerPreviewAsync(_cmbBannerFile.SelectedItem, null);
+        _cmbBannerFile.SelectedIndexChanged += async (_, _) =>
+        {
+            if (_bindingEvent) return;
+            if (_cmbBannerFile.SelectedIndex >= 0)
+            {
+                _unboundBannerFile = null;
+                await UpdateBannerPreviewAsync(_cmbBannerFile.SelectedItem, null);
+            }
+        };
 
         form.Controls.Add(MakeLbl("Status:"), 0, 0); form.Controls.Add(_chkEnabled, 1, 0);
         form.Controls.Add(MakeLbl("Start JST:"), 0, 1); form.Controls.Add(_txtStartJst, 1, 1);
@@ -288,7 +298,24 @@ public sealed class GmEventsView : UserControl
         _chkHomeBanner.Checked = ev.ShowHomeBanner;
         _chkGateBanner.Checked = ev.ShowGateMapBanner;
         var bIdx = _bannerFiles.FindIndex(f => string.Equals(f, ev.BannerFile, StringComparison.OrdinalIgnoreCase));
-        if (bIdx >= 0) _cmbBannerFile.SelectedIndex = bIdx;
+        _bindingEvent = true;
+        try
+        {
+            if (bIdx >= 0)
+            {
+                _unboundBannerFile = null;
+                _cmbBannerFile.SelectedIndex = bIdx;
+            }
+            else
+            {
+                _unboundBannerFile = ev.BannerFile;
+                _cmbBannerFile.SelectedIndex = -1;
+            }
+        }
+        finally
+        {
+            _bindingEvent = false;
+        }
         _lblEvMeta.Text = $"JP: {ev.NameJp}   •   Kind: {ev.Kind}   •   Override: {(ev.RuntimeOverride.HasValue ? ev.RuntimeOverride.Value.ToString() : "None")}\n" +
                           $"ShopCateg: {ev.ShopCategNo}  •  MinChapter: {ev.MinMainChapter}  •  Dungeon: {ev.LinkedDungeonId}  •  Area: {ev.LinkedAreaId}  •  Rerun: {ev.IsRerun}";
         _ = UpdateBannerPreviewAsync(ev.BannerFile, ev.BannerPreviewUrl);
@@ -355,7 +382,9 @@ public sealed class GmEventsView : UserControl
                 req.Priority = (int)_numPriority.Value;
                 req.ShowHomeBanner = _chkHomeBanner.Checked;
                 req.ShowGateMapBanner = _chkGateBanner.Checked;
-                req.BannerFile = _cmbBannerFile.SelectedItem ?? ev.BannerFile;
+                req.BannerFile = _cmbBannerFile.SelectedIndex >= 0
+                    ? _cmbBannerFile.SelectedItem
+                    : (_unboundBannerFile ?? ev.BannerFile);
             }
             var res = await _api.UpdateEventAsync(req);
             if (res.Warnings.Count > 0)

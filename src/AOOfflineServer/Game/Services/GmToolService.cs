@@ -1447,7 +1447,7 @@ public sealed class GmToolService
             effectiveItemDf = 0;
             effectiveCount = 0;
             effectiveQty = 50;
-            effectiveQtExp = -1;
+            effectiveQtExp = 0;
         }
         else
         {
@@ -1784,10 +1784,9 @@ public sealed class GmToolService
             warnings.Add("Banner has an empty pool — add at least 1 pool entry before enabling.");
 
         var sellsSpec = string.Join("|", sells.Select(s => $"{s.SellId}:{s.SellGrpId}:{s.WealthDf}:{s.WealthCnt}:{s.LotCount}"));
-        var priceWealthEnum = ((AoWealthType)req.PriceWealthDf).ToString();
         var firstSell = sells[0];
-        var opt1 = sells.FirstOrDefault(s => s.LotCount == 1);
-        var opt10 = sells.FirstOrDefault(s => s.LotCount == 10);
+        var opt1 = sells.FirstOrDefault(s => s.LotCount == 1 && s.WealthDf == req.PriceWealthDf);
+        var opt10 = sells.FirstOrDefault(s => s.LotCount == 10 && s.WealthDf == req.PriceWealthDf);
         var syncedPrice1 = opt1?.WealthCnt ?? Math.Max(0, req.Price1);
         var syncedPrice10 = opt10?.WealthCnt ?? Math.Max(0, req.Price10);
 
@@ -1803,13 +1802,13 @@ public sealed class GmToolService
             ["Name"] = req.Name?.Trim() ?? string.Empty,
             ["Desc"] = req.Desc?.Trim() ?? string.Empty,
             ["BannerImg"] = bannerImg,
-            ["PriceWealthDF"] = priceWealthEnum,
+            ["PriceWealthDF"] = req.PriceWealthDf.ToString(CultureInfo.InvariantCulture),
             ["Price1"] = syncedPrice1.ToString(CultureInfo.InvariantCulture),
             ["Price10"] = syncedPrice10.ToString(CultureInfo.InvariantCulture),
             ["PriceP"] = Math.Max(0, req.PriceP).ToString(CultureInfo.InvariantCulture),
             ["SellID"] = (req.SellId > 0 ? req.SellId : firstSell.SellId).ToString(CultureInfo.InvariantCulture),
             ["SellGrpID"] = (req.SellGrpId > 0 ? req.SellGrpId : firstSell.SellGrpId).ToString(CultureInfo.InvariantCulture),
-            ["LotCount"] = (firstSell.LotCount is 1 or 10 ? firstSell.LotCount : 1).ToString(CultureInfo.InvariantCulture),
+            ["LotCount"] = (req.LotCount is 1 or 10 ? req.LotCount : (firstSell.LotCount is 1 or 10 ? firstSell.LotCount : 1)).ToString(CultureInfo.InvariantCulture),
             ["DispOrder"] = string.IsNullOrWhiteSpace(req.DispOrder) ? "1" : req.DispOrder.Trim(),
             ["SellOptions"] = sellsSpec,
             ["TutorialOnly"] = req.TutorialOnly ? "1" : "0",
@@ -1999,6 +1998,7 @@ public sealed class GmToolService
             var headers = CsvBackupService.SplitCsvLine(lines[0]).ToArray();
             var dfIdx = Array.FindIndex(headers, h => h.Equals("GachaDF", StringComparison.OrdinalIgnoreCase));
             var output = new List<string>(lines.Count + normalized.Count) { lines[0], lines[1] };
+            var insertAt = -1;
 
             for (var i = 2; i < lines.Count; i++)
             {
@@ -2009,11 +2009,13 @@ public sealed class GmToolService
                     && int.TryParse(cols[dfIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out var df)
                     && df == req.GachaDf)
                 {
+                    if (insertAt < 0) insertAt = output.Count;
                     continue;
                 }
                 output.Add(line);
             }
 
+            var newRows = new List<string>(normalized.Count);
             foreach (var p in normalized)
             {
                 var vals = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -2030,8 +2032,10 @@ public sealed class GmToolService
                     ["IsPickup"] = p.IsPickup ? "1" : "0",
                     ["EntryKind"] = p.EntryKind.ToString()
                 };
-                output.Add(CsvBackupService.JoinCsvLine(headers.Select(h => vals.TryGetValue(h, out var v) ? v : string.Empty)));
+                newRows.Add(CsvBackupService.JoinCsvLine(headers.Select(h => vals.TryGetValue(h, out var v) ? v : string.Empty)));
             }
+            if (insertAt >= 0) output.InsertRange(insertAt, newRows);
+            else output.AddRange(newRows);
             return output;
         });
 

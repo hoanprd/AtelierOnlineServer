@@ -453,3 +453,14 @@
   - **Phạm vi chưa kiểm:** Chưa đi bộ thu hoạch vật lý tại `Area 6 Grass` và chưa tap hoàn thành 1 ExtraQuest live trên UI MuMu (đã phủ bởi `Suite25 25A` + `QuestAndPartyEndpoints.cs` + `SmokeTest 263/263`); chưa đóng gói `AO_Patch_v1.0.6.zip` theo đúng yêu cầu user.
   - **Đóng sổ `docs/p2_debt_register.md`:** `18` `DONE (v1.0.6)` + `DEBT-022` (`P2-4/6/8/9 DONE, P2-5 WONTFIX`) + `3` `CLOSED/WONTFIX` (`014, 015, 024`); giữ `OPEN` đúng `4` mục (`DEBT-010, 016, 023, 027`).
   - **Protected SHA-256 & Hygiene:** `4/4` file bảo vệ + `GachaBanner.csv` (`E60B1ABF...`) khớp nguyên 100%, `dist/patches/v1.0.6/` không tồn tại, `0` hardcoded drive path trên `36/36` file non-doc mới/sửa.
+
+### §64.1 — Vá 6 Lỗi Lệch Định Dạng / Ghi Đè Âm Thầm Khi Save Trong GMTool (`Scale S`, `Develop`-only)
+- **Phạm vi (5 file code/test):** Hoàn sạch `config/table/GachaBanner.csv` về `HEAD` sau khi xác định chính nút Save Banner gây lệch `PriceWealthDF: 1 → Cole` & `SellGrpID: 20004 → 200041`. Vá trọn 6 mục:
+  1. `GmToolService.SaveGachaBanner` ghi số ID `PriceWealthDF` thay tên enum; `GameConfigStore.LoadGachaBanners` chuyển sang `ParseFlexibleWealthType`.
+  2. `GmShopGachaView.SaveBannerAsync` bảo toàn `SellId`, `SellGrpId`, `LotCount` gốc của banner (server ưu tiên `req.LotCount` hợp lệ).
+  3. Lọc `opt1`/`opt10` theo `WealthDf == PriceWealthDF` ở cả `GmToolService` & `GmShopGachaView` (không còn đổi `Price10: 0 → 1` trên banner `20002`).
+  4. `GmShopGachaView` bảo toàn `Categ`, `Icon`, `Img` và hỗ trợ `BannerImg` custom/unbound (`SelectedIndex = -1` + `_unboundBannerImg`).
+  5. `SaveShopItem` & `GmShopGachaView` chuẩn hóa `Wealth` `QtExp = 0` (khớp `90/90` dòng CSV gốc, giữ `""` cho auto-compute `Item`/`Pack`).
+  6. `SaveGachaPool` chèn lại đúng vị trí cũ (`InsertRange`), không đẩy xuống cuối file; `GmEventsView` bổ sung `_bindingEvent` + `_unboundBannerFile` tránh stale dropdown ghi đè `BannerFile`.
+- **Kiểm chứng (`prd-online-tester` `5/5 PASS`):** `dotnet build 0W/0E (29.02s)`, `Suite22 PASS=19/0` (`22M` `QtExp: 0`, **`22S` byte-for-byte zero-diff trên cả 5 bảng CSV**: `gb=True, sh=True, gp=True, ev=True, adv=True`), Full `SmokeTest` **`PASS=264, FAIL=0` (`98.30s`, `CatchAllCount=0`)**, `--capture-gm-ui` (`gm_05/06/07` sạch, `Catch-All: 0`), `0` dirty CSVs, `4/4` SHA-256 bảo vệ khớp nguyên, `dist/patches/v1.0.6/` không tồn tại.
+- **Docs đồng bộ:** `HANDOFF.md`, `docs/gdd/gm_tool_hardening_v104.md` (`QtExp = 0` cho `Wealth`).

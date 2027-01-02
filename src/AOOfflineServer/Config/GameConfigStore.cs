@@ -897,7 +897,7 @@ public sealed class GameConfigStore : IGameConfigProvider, IDisposable
             r.GetString("Name"),
             r.GetString("Desc"),
             r.GetString("BannerImg"),
-            r.GetEnum("PriceWealthDF", AoWealthType.Cole),
+            ParseFlexibleWealthType(r, "PriceWealthDF", AoWealthType.Cole),
             r.GetInt("Price1", 0),
             r.GetInt("Price10", 0),
             r.GetInt("PriceP", 10),

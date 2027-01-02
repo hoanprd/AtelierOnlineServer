@@ -829,7 +829,7 @@ internal static partial class Program
                 shLim0.StatusCode == HttpStatusCode.BadRequest
                 && shBadIcon.StatusCode == HttpStatusCode.BadRequest
                 && shCnt100.StatusCode == HttpStatusCode.BadRequest
-                && shWthClean.IsSuccessStatusCode && wRow is { ItemDf: 0, Count: 0, Qty: 50, QtExp: -1, LimitNum: 0 }
+                && shWthClean.IsSuccessStatusCode && wRow is { ItemDf: 0, Count: 0, Qty: 50, QtExp: 0, LimitNum: 0 }
                 && shItClean.IsSuccessStatusCode && iRow is { RewardWealthDf: 0, RewardWealthCnt: 0, LimitNum: 0 }
                 && emptyDetailResp.ERR == 0 && (emptyDetailResp.API?.ITM.Length ?? -1) == 0,
                 $"lim0={shLim0.StatusCode}, icon={shBadIcon.StatusCode}, cnt100={shCnt100.StatusCode}, emptyErr={emptyDetailResp.ERR}");
@@ -1092,6 +1092,159 @@ internal static partial class Program
             Check("22R GMTool DTO alignment (Gacha DispOrder string save, MailWithdraw nullables, AdventSeasons bilingual fields)",
                 banner20004Ok && wdNullOk && advBilingualOk,
                 $"banner20004={saveBanner20004Resp.StatusCode}/{banner20004Ok}, wdNull={wdNullResp.StatusCode}/{wdNullOk}, advBilingual={advBilingualOk} (n={advListR.Count})");
+
+            // --- 22S: Zero-diff byte-for-byte CSV round-trip across all 5 GMTool-writable tables ---
+            var tblDir = Path.Combine(tempCfg, "table");
+            var gachaBannerFile = Path.Combine(tblDir, "GachaBanner.csv");
+            var shopCatalogFile = Path.Combine(tblDir, "ShopCatalog.csv");
+            var gachaPoolFile = Path.Combine(tblDir, "GachaPool.csv");
+            var eventScheduleFile = Path.Combine(tblDir, "EventSchedule.csv");
+            var adventSeasonFile = Path.Combine(tblDir, "AdventSeason.csv");
+
+            // 1) GachaBanner.csv: 20002 (PriceWealthDF=21, Price10=0) & 20004 (PriceWealthDF=1, SellGrpID=20004)
+            var gbBefore = await File.ReadAllBytesAsync(gachaBannerFile);
+            var gachaDocS = JsonDocument.Parse(await http.GetStringAsync($"{baseUrl}/admin/gm/gacha")).RootElement;
+            bool gb20002Ok = false, gb20004Ok = false;
+            foreach (var targetDf in new[] { 20002, 20004 })
+            {
+                var b = gachaDocS.GetProperty("banners").EnumerateArray().First(x => x.GetProperty("gachaDf").GetInt32() == targetDf);
+                var opts = b.GetProperty("sellOptions").EnumerateArray().Select(s => new
+                {
+                    sellId = s.GetProperty("sellId").GetInt32(),
+                    sellGrpId = s.GetProperty("sellGrpId").GetInt32(),
+                    wealthDf = s.GetProperty("wealthDf").GetInt32(),
+                    wealthCnt = s.GetProperty("wealthCnt").GetInt32(),
+                    lotCount = s.GetProperty("lotCount").GetInt32()
+                }).ToList();
+                var resp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/gacha/banner/save", new
+                {
+                    isNew = false,
+                    categoryNo = b.GetProperty("categoryNo").GetInt32(),
+                    categoryName = b.GetProperty("categoryName").GetString() ?? string.Empty,
+                    gachaDf = targetDf,
+                    categ = b.GetProperty("categ").GetInt32(),
+                    icon = b.GetProperty("icon").GetInt32(),
+                    img = b.GetProperty("img").GetString() ?? string.Empty,
+                    name = b.GetProperty("name").GetString() ?? string.Empty,
+                    desc = b.GetProperty("desc").GetString() ?? string.Empty,
+                    bannerImg = b.GetProperty("bannerImg").GetString() ?? string.Empty,
+                    priceWealthDf = b.GetProperty("priceWealthDf").GetInt32(),
+                    price1 = b.GetProperty("price1").GetInt32(),
+                    price10 = b.GetProperty("price10").GetInt32(),
+                    priceP = b.GetProperty("priceP").GetInt32(),
+                    sellId = b.GetProperty("sellId").GetInt32(),
+                    sellGrpId = b.GetProperty("sellGrpId").GetInt32(),
+                    lotCount = b.GetProperty("lotCount").GetInt32(),
+                    dispOrder = b.GetProperty("dispOrder").GetString() ?? "1",
+                    sellOptions = opts,
+                    tutorialOnly = b.GetProperty("tutorialOnly").GetBoolean(),
+                    enabled = b.GetProperty("enabled").GetBoolean(),
+                    guaranteedMinGrade = b.GetProperty("guaranteedMinGrade").GetInt32()
+                });
+                if (targetDf == 20002) gb20002Ok = resp.IsSuccessStatusCode;
+                else gb20004Ok = resp.IsSuccessStatusCode;
+            }
+            var gbAfter = await File.ReadAllBytesAsync(gachaBannerFile);
+            var gbZeroDiff = gb20002Ok && gb20004Ok && gbBefore.SequenceEqual(gbAfter);
+
+            // 2) ShopCatalog.csv: Wealth 404 (QtExp=0) & Item 101
+            var shBefore = await File.ReadAllBytesAsync(shopCatalogFile);
+            var shopDocS = JsonDocument.Parse(await http.GetStringAsync($"{baseUrl}/admin/gm/shop")).RootElement;
+            bool sh404Ok = false, sh101Ok = false;
+            foreach (var targetShop in new[] { 404, 101 })
+            {
+                var it = shopDocS.GetProperty("items").EnumerateArray().First(x => x.GetProperty("shopDf").GetInt32() == targetShop);
+                var resp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/shop/save", new
+                {
+                    isNew = false,
+                    shopDf = targetShop,
+                    categNo = it.GetProperty("categNo").GetInt32(),
+                    itemDf = it.GetProperty("itemDf").GetInt32(),
+                    icon = it.GetProperty("icon").GetInt32(),
+                    name = it.GetProperty("name").GetString() ?? string.Empty,
+                    kana = it.GetProperty("kana").GetString() ?? string.Empty,
+                    desc = it.GetProperty("desc").GetString() ?? string.Empty,
+                    count = it.GetProperty("count").GetInt32(),
+                    qty = it.GetProperty("qty").GetInt32(),
+                    qtExp = it.GetProperty("qtExp").GetInt32(),
+                    priceWealthDf = it.GetProperty("priceWealthDf").GetInt32(),
+                    priceAmount = it.GetProperty("priceAmount").GetInt32(),
+                    rewardKind = it.GetProperty("rewardKind").GetString() ?? "Item",
+                    rewardWealthDf = it.GetProperty("rewardWealthDf").GetInt32(),
+                    rewardWealthCnt = it.GetProperty("rewardWealthCnt").GetInt32(),
+                    limitKind = it.GetProperty("limitKind").GetString() ?? "None",
+                    limitNum = it.GetProperty("limitNum").GetInt32(),
+                    enabled = it.GetProperty("enabled").GetBoolean(),
+                    requiredEventId = it.GetProperty("requiredEventId").GetInt32()
+                });
+                if (targetShop == 404) sh404Ok = resp.IsSuccessStatusCode;
+                else sh101Ok = resp.IsSuccessStatusCode;
+            }
+            var shAfter = await File.ReadAllBytesAsync(shopCatalogFile);
+            var shZeroDiff = sh404Ok && sh101Ok && shBefore.SequenceEqual(shAfter);
+
+            // 3) GachaPool.csv: 10000 (top) & 20001 (in-place position check)
+            var gpBefore = await File.ReadAllBytesAsync(gachaPoolFile);
+            bool gp10000Ok = false, gp20001Ok = false;
+            var poolsS = gachaDocS.GetProperty("poolsByGachaDf");
+            foreach (var targetDf in new[] { 10000, 20001 })
+            {
+                var entries = poolsS.GetProperty(targetDf.ToString()).EnumerateArray().Select(p => new
+                {
+                    itemDf = p.GetProperty("itemDf").GetInt32(),
+                    weight = p.GetProperty("weight").GetInt32(),
+                    qty = p.GetProperty("qty").GetInt32(),
+                    qtExp = p.GetProperty("qtExp").GetInt32(),
+                    grade = p.GetProperty("grade").GetInt32(),
+                    lv = p.GetProperty("lv").GetInt32(),
+                    traitId = p.GetProperty("traitId").GetInt32(),
+                    isPickup = p.GetProperty("isPickup").GetBoolean(),
+                    entryKind = p.GetProperty("entryKind").GetString() ?? "Item"
+                }).ToList();
+                var resp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/gacha/pool/save", new
+                {
+                    gachaDf = targetDf,
+                    entries
+                });
+                if (targetDf == 10000) gp10000Ok = resp.IsSuccessStatusCode;
+                else gp20001Ok = resp.IsSuccessStatusCode;
+            }
+            var gpAfter = await File.ReadAllBytesAsync(gachaPoolFile);
+            var gpZeroDiff = gp10000Ok && gp20001Ok && gpBefore.SequenceEqual(gpAfter);
+
+            // 4) EventSchedule.csv: EV=14
+            var evBefore = await File.ReadAllBytesAsync(eventScheduleFile);
+            var evDocS = JsonDocument.Parse(await http.GetStringAsync($"{baseUrl}/admin/gm/events")).RootElement;
+            var ev14 = evDocS.GetProperty("events").EnumerateArray().First(e => e.GetProperty("eventId").GetInt32() == 14);
+            var ev14Resp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/events/update", new
+            {
+                eventId = 14,
+                enabled = ev14.GetProperty("csvEnabled").GetBoolean(),
+                startJst = ev14.GetProperty("startJst").GetString(),
+                endJst = ev14.GetProperty("endJst").GetString(),
+                priority = ev14.GetProperty("priority").GetInt32(),
+                showHomeBanner = ev14.GetProperty("showHomeBanner").GetBoolean(),
+                showGateMapBanner = ev14.GetProperty("showGateMapBanner").GetBoolean(),
+                bannerFile = ev14.GetProperty("bannerFile").GetString(),
+                persistCsv = true
+            });
+            var evAfter = await File.ReadAllBytesAsync(eventScheduleFile);
+            var evZeroDiff = ev14Resp.IsSuccessStatusCode && evBefore.SequenceEqual(evAfter);
+
+            // 5) AdventSeason.csv: active season (0 or active EventId)
+            var advBefore = await File.ReadAllBytesAsync(adventSeasonFile);
+            var activeAdvId = evDocS.GetProperty("activeAdventEventId").GetInt32();
+            var advSaveResp = await http.PostAsJsonAsync($"{baseUrl}/admin/gm/events/advent", new
+            {
+                eventId = activeAdvId,
+                persistCsv = true
+            });
+            var advAfter = await File.ReadAllBytesAsync(adventSeasonFile);
+            var advZeroDiff = advSaveResp.IsSuccessStatusCode && advBefore.SequenceEqual(advAfter);
+
+            Check("22S Zero-diff byte-for-byte CSV round-trip (GachaBanner 20002/20004, ShopCatalog 404/101, GachaPool 10000/20001 in-place, EventSchedule 14, AdventSeason)",
+                gbZeroDiff && shZeroDiff && gpZeroDiff && evZeroDiff && advZeroDiff,
+                $"gb={gbZeroDiff}, sh={shZeroDiff}, gp={gpZeroDiff}, ev={evZeroDiff}, adv={advZeroDiff} (active={activeAdvId})");
         }
         finally
         {

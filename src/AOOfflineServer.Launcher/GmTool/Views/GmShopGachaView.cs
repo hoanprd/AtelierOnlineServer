@@ -83,6 +83,8 @@ public sealed class GmShopGachaView : UserControl
     private bool _gachaIsNew;
     private bool _syncingPoolEditor;
     private bool _syncingSellEditor;
+    private GmGachaBanner? _selectedBanner;
+    private string? _unboundBannerImg;
 
     // Backing data
     private List<GmShopCategory> _shopCats = [];
@@ -295,7 +297,12 @@ public sealed class GmShopGachaView : UserControl
         _numGachaCatNo = MakeNum(1, 99, 1);
         _txtGachaCatName = MakeTxt("Category");
         _cmbBannerImg = MakeDrop([]);
-        _cmbBannerImg.SelectedIndexChanged += (_, _) => UpdateBannerWarning();
+        _cmbBannerImg.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_syncingSellEditor && _cmbBannerImg.SelectedIndex >= 0)
+                _unboundBannerImg = null;
+            UpdateBannerWarning();
+        };
         _lblBannerWarn = new Label { Dock = DockStyle.Fill, ForeColor = AtelierPalette.Amber, Font = new Font(AtelierPalette.UiFamily, 7.8f, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
         _numPriceWthG = MakeNum(1, 99999, 1);
         _numPrice1 = MakeNum(0, 999999, 300);
@@ -540,7 +547,7 @@ public sealed class GmShopGachaView : UserControl
                     SetNumSafe(_numShopItemDf, 0);
                     SetNumSafe(_numShopCount, 0);
                     SetNumSafe(_numShopQty, 50);
-                    SetNumSafe(_numShopQtExp, -1);
+                    SetNumSafe(_numShopQtExp, 0);
                 }
                 _numShopItemDf.Enabled = _numShopCount.Enabled = _numShopQty.Enabled = _numShopQtExp.Enabled = false;
                 _numShopWthDf.Enabled = _numShopWthCnt.Enabled = true;
@@ -935,6 +942,7 @@ public sealed class GmShopGachaView : UserControl
         int idx = _gridBanners.CurrentRow.Index;
         if (idx < 0 || idx >= _banners.Count) return;
         var b = _banners[idx];
+        _selectedBanner = b;
         _gachaIsNew = false;
         bool isProtected = b.GachaDf == 10000;
         _btnDeleteBanner.Enabled = !isProtected;
@@ -956,11 +964,21 @@ public sealed class GmShopGachaView : UserControl
             _chkTutOnly.Enabled = !isProtected;
             _chkGachaEnabled.Checked = b.Enabled;
             _chkGachaEnabled.Enabled = !isProtected;
+
+            int bIdx = _availBanners.FindIndex(x => string.Equals(x.Name, b.BannerImg, StringComparison.OrdinalIgnoreCase));
+            if (bIdx >= 0)
+            {
+                _unboundBannerImg = null;
+                _cmbBannerImg.SelectedIndex = bIdx;
+            }
+            else
+            {
+                _unboundBannerImg = b.BannerImg;
+                _cmbBannerImg.SelectedIndex = -1;
+            }
         }
         finally { _syncingSellEditor = false; }
 
-        int bIdx = _availBanners.FindIndex(x => string.Equals(x.Name, b.BannerImg, StringComparison.OrdinalIgnoreCase));
-        if (bIdx >= 0) _cmbBannerImg.SelectedIndex = bIdx;
         UpdateBannerWarning();
 
         _editSellOpts = b.SellOptions.Select(s => new GmGachaSellOption { SellId = s.SellId, SellGrpId = s.SellGrpId, WealthDf = s.WealthDf, WealthCnt = s.WealthCnt, LotCount = s.LotCount }).ToList();
@@ -1040,9 +1058,10 @@ public sealed class GmShopGachaView : UserControl
         _syncingSellEditor = true;
         try
         {
-            var s1 = _editSellOpts.FirstOrDefault(x => x.LotCount == 1);
+            int priceWth = (int)_numPriceWthG.Value;
+            var s1 = _editSellOpts.FirstOrDefault(x => x.LotCount == 1 && x.WealthDf == priceWth);
             if (s1 is not null) SetNumSafe(_numPrice1, s1.WealthCnt);
-            var s10 = _editSellOpts.FirstOrDefault(x => x.LotCount == 10);
+            var s10 = _editSellOpts.FirstOrDefault(x => x.LotCount == 10 && x.WealthDf == priceWth);
             if (s10 is not null) SetNumSafe(_numPrice10, s10.WealthCnt);
         }
         finally { _syncingSellEditor = prev; }
@@ -1051,7 +1070,8 @@ public sealed class GmShopGachaView : UserControl
     private void SyncSellOptionCostFromPrice(int lotCount, int cost)
     {
         if (_syncingSellEditor) return;
-        int idx = _editSellOpts.FindIndex(x => x.LotCount == lotCount);
+        int priceWth = (int)_numPriceWthG.Value;
+        int idx = _editSellOpts.FindIndex(x => x.LotCount == lotCount && x.WealthDf == priceWth);
         if (idx < 0) return;
         _editSellOpts[idx].WealthCnt = cost;
         _gridSellOpts.InvalidateRow(idx);
@@ -1072,11 +1092,21 @@ public sealed class GmShopGachaView : UserControl
             _lblBannerWarn.Text = ab.Servable ? "✓ Servable" : "⚠ Unserved bundle";
             _lblBannerWarn.ForeColor = ab.Servable ? AtelierPalette.EmeraldBright : AtelierPalette.Amber;
         }
-        else _lblBannerWarn.Text = string.Empty;
+        else if (!string.IsNullOrWhiteSpace(_unboundBannerImg))
+        {
+            _lblBannerWarn.Text = "⚠ Custom/unlisted";
+            _lblBannerWarn.ForeColor = AtelierPalette.Amber;
+        }
+        else
+        {
+            _lblBannerWarn.Text = string.Empty;
+        }
     }
 
     private void PrepareNewBanner()
     {
+        _selectedBanner = null;
+        _unboundBannerImg = null;
         _gachaIsNew = true;
         int nextDf = _banners.Count > 0 ? Math.Max(20001, _banners.Max(b => b.GachaDf) + 1) : 20001;
         SetNumSafe(_numGachaDf, nextDf);
@@ -1085,6 +1115,9 @@ public sealed class GmShopGachaView : UserControl
         _chkTutOnly.Enabled = _chkGachaEnabled.Enabled = _btnDeleteBanner.Enabled = true;
         _chkTutOnly.Checked = false;
         _chkGachaEnabled.Checked = true;
+        int defIdx = _availBanners.FindIndex(x => string.Equals(x.Name, "banner_gacha_event_tutorial", StringComparison.OrdinalIgnoreCase));
+        _cmbBannerImg.SelectedIndex = defIdx >= 0 ? defIdx : (_availBanners.Count > 0 ? 0 : -1);
+        UpdateBannerWarning();
         _editSellOpts = [new GmGachaSellOption { SellId = nextDf * 10 + 1, SellGrpId = nextDf * 10 + 1, WealthDf = (int)_numPriceWthG.Value, WealthCnt = 300, LotCount = 1 }];
         _gridSellOpts.RowCount = _editSellOpts.Count;
         _gridSellOpts.ClearSelection();
@@ -1099,8 +1132,13 @@ public sealed class GmShopGachaView : UserControl
 
     private async Task SaveBannerAsync()
     {
+        var existing = !_gachaIsNew && _selectedBanner is not null && _selectedBanner.GachaDf == (int)_numGachaDf.Value
+            ? _selectedBanner
+            : null;
         int bIdx = _cmbBannerImg.SelectedIndex;
-        string bannerImg = bIdx >= 0 && bIdx < _availBanners.Count ? _availBanners[bIdx].Name : "banner_gacha_event_tutorial";
+        string bannerImg = bIdx >= 0 && bIdx < _availBanners.Count
+            ? _availBanners[bIdx].Name
+            : (!string.IsNullOrWhiteSpace(_unboundBannerImg) ? _unboundBannerImg : "banner_gacha_event_tutorial");
         var firstSell = _editSellOpts.FirstOrDefault() ?? new GmGachaSellOption { SellId = (int)_numGachaDf.Value * 10 + 1, SellGrpId = (int)_numGachaDf.Value, WealthDf = 1, WealthCnt = 300, LotCount = 1 };
         var req = new GmGachaBannerSaveRequest
         {
@@ -1108,17 +1146,19 @@ public sealed class GmShopGachaView : UserControl
             GachaDf = (int)_numGachaDf.Value,
             CategoryNo = (int)_numGachaCatNo.Value,
             CategoryName = _txtGachaCatName.Text.Trim(),
+            Categ = existing?.Categ ?? 1,
+            Icon = existing?.Icon ?? 1,
             Name = _txtGachaName.Text.Trim(),
             Desc = _txtGachaDesc.Text.Trim(),
             BannerImg = bannerImg,
-            Img = "banner_shop_event_S_00004",
+            Img = !string.IsNullOrWhiteSpace(existing?.Img) ? existing.Img : "banner_shop_event_S_00004",
             PriceWealthDf = (int)_numPriceWthG.Value,
             Price1 = (int)_numPrice1.Value,
             Price10 = (int)_numPrice10.Value,
             PriceP = (int)_numPriceP.Value,
-            SellId = firstSell.SellId,
-            SellGrpId = firstSell.SellGrpId,
-            LotCount = firstSell.LotCount,
+            SellId = existing is not null && existing.SellId > 0 ? existing.SellId : firstSell.SellId,
+            SellGrpId = existing is not null && existing.SellGrpId > 0 ? existing.SellGrpId : (int)_numGachaDf.Value,
+            LotCount = existing is not null && existing.LotCount > 0 ? existing.LotCount : firstSell.LotCount,
             DispOrder = ((int)_numDispOrder.Value).ToString(System.Globalization.CultureInfo.InvariantCulture),
             SellOptions = _editSellOpts,
             TutorialOnly = _chkTutOnly.Checked,
